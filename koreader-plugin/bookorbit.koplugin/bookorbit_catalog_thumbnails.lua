@@ -46,7 +46,7 @@ local PREFETCH_PAGE_DELAY = 1.0
 
 -- Bumped when a cache layout change needs a one-off cleanup; each version runs
 -- once and is then recorded in settings.
-local CACHE_CLEANUP_VERSION = 1
+local CACHE_CLEANUP_VERSION = 2
 
 local CatalogThumbnails = {}
 local next_cache_session_id = 0
@@ -55,11 +55,17 @@ local function now()
     return UIManager:getElapsedTimeSinceBoot()
 end
 
--- Cover cache files are versioned by the book's updatedAt so a server-side
--- cover change or a library rescan (which reassigns book ids) invalidates the
--- cached image instead of showing the previous book's cover.
+-- A server that says when the cover itself changed. An older one only says when
+-- the book did, which every edit moves.
+local function hasCoverVersion(book)
+    return type(book) == "table" and type(book.coverVersion) == "string"
+end
+
+-- Cover cache files are versioned so a cover change or a library rescan (which
+-- reassigns book ids) invalidates the cached image instead of showing the
+-- previous book's cover.
 local function coverToken(book)
-    local value = book and book.updatedAt
+    local value = hasCoverVersion(book) and book.coverVersion or book and book.updatedAt
     if not value then return "0" end
     local token = tostring(value):gsub("%D", "")
     if #token > 32 then
@@ -129,6 +135,19 @@ function CatalogThumbnails:ensureThumbnailCacheDir()
     return self.thumbnail_cache_ready
 end
 
+-- Book lists were kept beside the covers, a file each, before there was a store
+-- for what this device knows (bookorbit_offline_store).
+local function removeSavedLists(dir)
+    local lists = dir .. "/lists"
+    if lfs.attributes(lists, "mode") ~= "directory" then return end
+    local names = {}
+    for name in lfs.dir(lists) do
+        if name:match("^%x+%.lua") then table.insert(names, name) end
+    end
+    for _i, name in ipairs(names) do os.remove(lists .. "/" .. name) end
+    lfs.rmdir(lists)
+end
+
 -- Removes pre-versioning cache files ("<id>.jpg"). They were keyed by book id
 -- only, so after a library rescan reassigned ids they showed the wrong cover.
 -- Recorded in settings so the same obsolete walk is not repeated forever.
@@ -151,6 +170,7 @@ function CatalogThumbnails:cleanLegacyThumbnails()
     end
 
     if not self.thumbnail_cleanup_state then
+        removeSavedLists(dir)
         local iterator, iterator_state = lfs.dir(dir)
         self.thumbnail_cleanup_state = {
             iterator = iterator,
@@ -196,6 +216,12 @@ function CatalogThumbnails:thumbnailEntry(book)
     return entry
 end
 
+-- The name a book's cover is kept under.
+function CatalogThumbnails:thumbnailName(book)
+    local key = book and book.hasCover and memoKey(book)
+    return key and key .. ".jpg" or nil
+end
+
 function CatalogThumbnails:thumbnailPath(book)
     local entry = self:thumbnailEntry(book)
     return entry and entry.path or nil
@@ -233,10 +259,12 @@ function CatalogThumbnails:resetThumbnailMemo()
 end
 
 -- Deletes cached covers for the given books so a refresh re-downloads them,
--- guaranteeing fresh covers even if the cover changed without a new version.
+-- guaranteeing fresh covers even if the cover changed without a new version. A
+-- cover with a version of its own cannot be stale, so it stays; only a failed
+-- download of it is tried again.
 function CatalogThumbnails:evictCachedCovers(books)
     for _, book in ipairs(books or {}) do
-        local path = self:thumbnailPath(book)
+        local path = not hasCoverVersion(book) and self:thumbnailPath(book)
         if path then
             os.remove(path)
             self:invalidateThumbnail(book, false)
@@ -333,20 +361,7 @@ function CatalogThumbnails:runThumbnailWorker(generation)
             return
         end
 
-        local written = false
-        for _, book in ipairs(batch) do
-            local key = memoKey(book)
-            if key and results[key] then
-                self.thumbnail_failures[key] = nil
-                self:invalidateThumbnail(book, true)
-                self.thumbnail_cache_files = (self.thumbnail_cache_files or 0) + 1
-                written = true
-            elseif key then
-                self.thumbnail_failures[key] = true
-                self:invalidateThumbnail(book, false)
-            end
-        end
-        if written then self.thumbnail_cache_written = true end
+        local written = self:noteThumbnails(batch, results)
 
         -- One coalesced rebuild per completed visible batch. Prefetch never
         -- repaints, so warming the next page costs no e-ink refresh.
@@ -358,6 +373,34 @@ function CatalogThumbnails:runThumbnailWorker(generation)
             self:runThumbnailWorker(generation)
         end)
     end)
+end
+
+-- Remembers what a finished batch brought; true when it wrote any cover.
+function CatalogThumbnails:noteThumbnails(batch, results)
+    local written = false
+    for _, book in ipairs(batch) do
+        local key = memoKey(book)
+        if key and results[key] then
+            self.thumbnail_failures[key] = nil
+            self:invalidateThumbnail(book, true)
+            self.thumbnail_cache_files = (self.thumbnail_cache_files or 0) + 1
+            written = true
+        elseif key then
+            self.thumbnail_failures[key] = true
+            self:invalidateThumbnail(book, false)
+        end
+    end
+    if written then self.thumbnail_cache_written = true end
+    return written
+end
+
+-- Downloads one batch of covers for the books on this device, off to the side of
+-- the page's own queue and without redrawing anything. Returns whether any
+-- arrived, or nil when the batch was interrupted.
+function CatalogThumbnails:keepCovers(batch)
+    local results = self:downloadThumbnailBatch(batch, "keep")
+    if not results or self.catalog_closed then return nil end
+    return self:noteThumbnails(batch, results)
 end
 
 -- Runs a whole batch inside one API subprocess. The child writes each cover to
@@ -477,6 +520,8 @@ local function heapReplaceOldest(heap, value)
 end
 
 -- Keeps the newest soft-cap covers with bounded wall-clock work per callback.
+-- Covers of books on this device are never dropped and do not count: without a
+-- connection they are the ones there is no getting back.
 function CatalogThumbnails:pruneThumbnailCache()
     if self.catalog_closed then
         local state = self.thumbnail_prune_state
@@ -497,6 +542,7 @@ function CatalogThumbnails:pruneThumbnailCache()
             newest = {},
             removed = 0,
             removal_failures = 0,
+            kept = self.offlineCoverNames and self:offlineCoverNames() or {},
         }
     end
 
@@ -523,7 +569,7 @@ function CatalogThumbnails:pruneThumbnailCache()
         end
 
         processed = processed + 1
-        if name:match("%.jpg$") then
+        if name:match("%.jpg$") and not state.kept[name] then
             local item = {
                 path = dir .. "/" .. name,
                 mtime = lfs.attributes(dir .. "/" .. name, "modification"),
@@ -566,17 +612,12 @@ function CatalogThumbnails:prefetchNextPage(query, next_page, next_offset)
             local q = cloneParams(query)
             q.page = next_page or q.page
             q.offset = next_offset
-            -- The same page number paging will send, so the saved copy matches.
-            if next_offset and tonumber(q.size) then q.page = math.floor(next_offset / tonumber(q.size)) + 1 end
             local completed, result = self.client:runInSubprocess(function()
                 return self.client:catalogBooks(q)
             end)
             if not completed or generation ~= self.thumbnail_generation then return end
             local body = result and result.body
-            if body and body.items then
-                if self.listSavePage then self:listSavePage(q, body) end
-                self:prefetchThumbnails(body.items, generation)
-            end
+            if body and body.items then self:prefetchThumbnails(body.items, generation) end
         end)
     end)
 end

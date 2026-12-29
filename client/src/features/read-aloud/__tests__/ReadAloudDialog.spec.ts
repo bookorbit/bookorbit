@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, nextTick } from 'vue'
-import { Permission, type CreateReadAloudJobRequest, type ReadAloudCapability, type ReadAloudJobInput } from '@bookorbit/types'
+import { Permission, type CreateReadAloudJobRequest, type ReadAloudCapability, type ReadAloudJobInput, type ReadAloudOutput } from '@bookorbit/types'
 import { activateI18nLocale, i18n } from '@/i18n'
 import { formatLanguageName } from '@/i18n/formatters'
 import ReadAloudDialog from '../components/ReadAloudDialog.vue'
@@ -55,7 +55,14 @@ afterEach(() => {
   wrapper = null
 })
 
-function mountDialog(props: { capability?: ReadAloudCapability; initial?: ReadAloudJobInput | null; defaultLanguage?: string | null } = {}) {
+function mountDialog(
+  props: {
+    capability?: ReadAloudCapability
+    initial?: ReadAloudJobInput | null
+    defaultLanguage?: string | null
+    defaultOutput?: ReadAloudOutput
+  } = {},
+) {
   wrapper = mount(ReadAloudDialog, {
     attachTo: document.body,
     props: {
@@ -63,6 +70,7 @@ function mountDialog(props: { capability?: ReadAloudCapability; initial?: ReadAl
       capability: props.capability ?? makeCapability(),
       defaultLanguage: props.defaultLanguage === undefined ? 'en-GB' : props.defaultLanguage,
       initial: props.initial ?? null,
+      defaultOutput: props.defaultOutput,
       busy: false,
       error: null,
     },
@@ -284,13 +292,123 @@ describe('ReadAloudDialog', () => {
     expect((await submit(dialog)).replaceFileId).toBe(300)
   })
 
-  it('names the speech model the server reports, and shows an unknown id as sent', async () => {
-    const known = mountDialog()
-    expect(known.text()).toContain(t('book.detail.files.readAloud.dialog.model', { model: 'QuartzNet15x5' }))
-    known.unmount()
+  describe('what to make', () => {
+    const outputs = (target: VueWrapper) => target.findAll<HTMLInputElement>('[data-test="read-aloud-output"] input[type="radio"]')
+    const choose = (target: VueWrapper, value: string) =>
+      outputs(target)
+        .find((input) => input.element.value === value)!
+        .setValue()
+    const readOnly = { eligible: false, reason: 'library_read_only' as const, syncOnly: { eligible: true, reason: null } }
 
-    const unknown = mountDialog({ capability: makeCapability({ model: 'wav2vec2-base' as ReadAloudCapability['model'] }) })
-    expect(unknown.text()).toContain(t('book.detail.files.readAloud.dialog.model', { model: 'wav2vec2-base' }))
+    it('makes a read-aloud EPUB unless the one without a new file is picked, which adds and replaces nothing', async () => {
+      const existing = { fileId: 300, filename: 'a.epub', sizeBytes: 1, generatedByJobId: 'job' }
+      const dialog = mountDialog({ capability: makeCapability({ existingReadAlongs: [existing] }) })
+      await flushPromises()
+      expect(outputs(dialog).map((input) => [input.element.value, input.element.checked])).toEqual([
+        ['read_along', true],
+        ['sync_only', false],
+      ])
+      expect(await submit(dialog)).not.toHaveProperty('output')
+      expect(dialog.text()).toContain('Estimated size')
+
+      await choose(dialog, 'sync_only')
+      expect(dialog.text()).toContain('Highlights each word. Takes longer.')
+      expect(dialog.text()).not.toContain('This book already has a read-aloud')
+      expect(dialog.text()).not.toContain('Estimated size')
+      await buttonByText(dialog, t('book.detail.files.readAloud.dialog.start')).trigger('click')
+      expect(dialog.emitted('create')!.at(-1)).toEqual([
+        { epubFileId: 101, audioFileIds: [102, 103, 104], language: 'en', granularity: 'sentence', output: 'sync_only' },
+      ])
+    })
+
+    it('offers only the one without a new file where the library takes no new file, and says why', async () => {
+      const dialog = mountDialog({ capability: makeCapability(readOnly) })
+      await flushPromises()
+      const [readAlong, syncOnly] = outputs(dialog)
+      expect(readAlong!.element.disabled).toBe(true)
+      expect(syncOnly!.element.checked).toBe(true)
+      const reason = dialog.get(`[id="${readAlong!.attributes('aria-describedby')}"]`)
+      expect(reason.text()).toBe(t('library.readOnly.reason'))
+      expect((await submit(dialog)).output).toBe('sync_only')
+    })
+
+    it('says when timings were already saved', async () => {
+      const dialog = mountDialog({ capability: makeCapability({ alignedAt: '2026-11-20T12:00:00.000Z' }) })
+      expect(dialog.text()).not.toContain('Already set up')
+      await choose(dialog, 'sync_only')
+      expect(dialog.text()).toContain('Already set up on Nov 20, 2026.')
+    })
+
+    it('starts on the one without a new file when opened to set it up again', async () => {
+      expect((await submit(mountDialog({ defaultOutput: 'sync_only' }))).output).toBe('sync_only')
+    })
+
+    it('repeats what the previous job made on "Start over"', async () => {
+      const initial = {
+        epubFileId: 101,
+        audioFileIds: [102, 103, 104],
+        language: 'en',
+        granularity: 'sentence' as const,
+        sourceBytes: 1,
+        replaceFileId: null,
+        output: 'sync_only' as const,
+      }
+      expect((await submit(mountDialog({ initial }))).output).toBe('sync_only')
+    })
+
+    it('needs less working space when the worker can leave the narration out', async () => {
+      const audioFiles = makeCapability().audioFiles.map((file) => ({ ...file, sizeBytes: 1e9 }))
+      const capability = { audioFiles, workerFreeBytes: 9e9 }
+      const dialog = mountDialog({ capability: makeCapability(capability) })
+      expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.lowDiskLabel'))
+      await choose(dialog, 'sync_only')
+      expect(dialog.text()).not.toContain(t('book.detail.files.readAloud.dialog.lowDiskLabel'))
+      await dialog.setProps({ capability: makeCapability({ ...capability, workerOmitsAudio: false }) })
+      expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.lowDiskLabel'))
+    })
+
+    it('offers no choice from a server that makes only read-alouds', () => {
+      const older: Partial<ReadAloudCapability> = makeCapability()
+      delete older.syncOnly
+      const dialog = mountDialog({ capability: older as ReadAloudCapability })
+      expect(outputs(dialog)).toHaveLength(0)
+      expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.description'))
+    })
+  })
+
+  it('names the speech model for the chosen language, and explains MMS when it is used', async () => {
+    const dialog = mountDialog({ capability: makeCapability({ supportedLanguages: ['en', 'nl'] }) })
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.model', { model: 'QuartzNet15x5' }))
+    expect(dialog.text()).not.toContain(t('book.detail.files.readAloud.dialog.mmsNote'))
+
+    const select = dialog.find('select')
+    await select.setValue('nl')
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.model', { model: 'MMS' }))
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.mmsNote'))
+    expect(select.attributes('aria-describedby')).toContain('mms-note')
+
+    await select.setValue('en')
+    expect(dialog.text()).not.toContain(t('book.detail.files.readAloud.dialog.mmsNote'))
+  })
+
+  it('shows MMS for a resumed job in a language QuartzNet has no model for', () => {
+    const dialog = mountDialog({
+      capability: makeCapability({ supportedLanguages: ['en', 'nl'] }),
+      initial: { epubFileId: 101, audioFileIds: [102, 103, 104], language: 'nl-NL', granularity: 'sentence', sourceBytes: 0, replaceFileId: null },
+    })
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.model', { model: 'MMS' }))
+  })
+
+  it('names no speech model until a language is chosen', async () => {
+    const dialog = mountDialog({ defaultLanguage: null })
+    await flushPromises()
+    expect(dialog.find('select').element.value).toBe('')
+    expect(dialog.text()).not.toContain(t('book.detail.files.readAloud.dialog.model', { model: 'QuartzNet15x5' }))
+  })
+
+  it('asks for a worker update when the book language needs MMS and the worker predates it', () => {
+    const dialog = mountDialog({ defaultLanguage: 'Dutch' })
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.languageNeedsWorkerUpdate', { language: formatLanguageName('nl') }))
   })
 
   it('offers word highlighting without a disclosure, and submits it only when chosen', async () => {
@@ -331,10 +449,10 @@ describe('ReadAloudDialog', () => {
   })
 
   it('leaves the language unset and says why when the book language has no model', async () => {
-    const dialog = mountDialog({ defaultLanguage: 'nl' })
+    const dialog = mountDialog({ defaultLanguage: 'gd' })
 
     expect(dialog.find('select').element.value).toBe('')
-    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.languageUnsupported', { language: formatLanguageName('nl') }))
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.languageUnsupported', { language: formatLanguageName('gd') }))
     const start = buttonByText(dialog, t('book.detail.files.readAloud.dialog.start'))
     expect(start.attributes('disabled')).toBeDefined()
   })
@@ -360,11 +478,11 @@ describe('ReadAloudDialog', () => {
 
   it('uses the saved default for an unsupported book language and still says why', async () => {
     mocks.savedLanguage = 'en'
-    const dialog = mountDialog({ defaultLanguage: 'nl' })
+    const dialog = mountDialog({ defaultLanguage: 'gd' })
     await flushPromises()
 
     expect(dialog.find('select').element.value).toBe('en')
-    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.languageUnsupported', { language: formatLanguageName('nl') }))
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.languageUnsupported', { language: formatLanguageName('gd') }))
   })
 
   it('never overrides a language picked before the saved default arrives', async () => {

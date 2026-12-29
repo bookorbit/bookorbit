@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { alias } from 'drizzle-orm/pg-core';
 
 import { AUDIO_FORMAT_LIST, BOOK_FORMATS, isAudioFormat, isOptInReaderFormat, type NotebookEntryKind } from '@bookorbit/types';
 
@@ -244,6 +245,7 @@ export class NotebookRepository {
 
   async findHighlights(userId: number, ids: readonly number[]): Promise<NotebookHighlightRow[]> {
     if (ids.length === 0) return [];
+    const pdfPositions = alias(annotationPositions, 'pdf_positions');
     return this.db
       .select({
         id: annotations.id,
@@ -261,9 +263,14 @@ export class NotebookRepository {
         starredAt: annotations.starredAt,
         cfi: annotationPositions.pos0,
         cfiStatus: annotationPositions.status,
+        pageno: sql<number | null>`(${pdfPositions.extras} ->> 'pageno')::int`,
+        jumpFileId: pdfPositions.bookFileId,
+        jumpFileFormat: bookFiles.format,
       })
       .from(annotations)
       .leftJoin(annotationPositions, and(eq(annotationPositions.annotationId, annotations.id), eq(annotationPositions.format, 'cfi')))
+      .leftJoin(pdfPositions, and(eq(pdfPositions.annotationId, annotations.id), eq(pdfPositions.format, 'pdf')))
+      .leftJoin(bookFiles, eq(bookFiles.id, pdfPositions.bookFileId))
       .where(and(eq(annotations.userId, userId), inArray(annotations.id, [...ids])));
   }
 

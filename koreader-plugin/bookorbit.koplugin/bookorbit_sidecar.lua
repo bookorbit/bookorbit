@@ -154,8 +154,8 @@ function BookOrbitSidecar.normalizeAnnotations(raw)
                     datetimeUpdated = isDeviceDatetime(a.datetime_updated) and a.datetime_updated or nil,
                     drawer = a.drawer,
                     color = truncate(a.color, 30),
-                    text = truncate(a.text, 10000),
-                    note = truncate(a.note, 5000),
+                    text = type(a.text) == "string" and a.text or nil,
+                    note = type(a.note) == "string" and a.note or nil,
                     chapter = truncate(a.chapter, 500),
                     pageno = type(a.pageno) == "number" and math.floor(a.pageno) or nil,
                     posFormat = pos_format,
@@ -175,6 +175,16 @@ function BookOrbitSidecar.normalizeAnnotations(raw)
     end
     return annotations, max_datetime,
         string.format("%d:%s:%d:%d", #annotations, max_datetime, sum, mix)
+end
+
+function BookOrbitSidecar.legacyAnnotation(annotation)
+    if #(annotation.text or "") <= 10000 and #(annotation.note or "") <= 5000 then return annotation end
+    local util = require("util")
+    local copy = {}
+    for key, value in pairs(annotation) do copy[key] = value end
+    copy.text = annotation.text and util.fixUtf8(annotation.text:sub(1, 10000), "")
+    copy.note = annotation.note and util.fixUtf8(annotation.note:sub(1, 5000), "")
+    return copy
 end
 
 -- Position-only bookmarks carry no text, so a rename is only visible in the
@@ -273,14 +283,35 @@ function BookOrbitSidecar.stateFromServerResult(result)
     return state
 end
 
+-- Whether a position in KOReader's record is the one last sent (nil: none was).
+function BookOrbitSidecar.positionSent(percent, sent)
+    return percent == nil or sent ~= nil and math.abs(percent - sent) <= 0.001
+end
+
+-- A status or a rating the reader set by hand in the catalog, and when (epoch
+-- seconds). KOReader's record keeps only the day, which cannot say which of two
+-- changes made on one day came last. Kept until the server has answered it.
+function BookOrbitSidecar.rememberEdit(book, state, at)
+    if not book or not state then return end
+    if state.status_known then book.statusEdit = { value = state.status, at = at } end
+    if state.rating_known then book.ratingEdit = { value = state.rating, at = at } end
+end
+
+-- When this value was set by hand; nil when it was not, or has changed since.
+local function editedAt(edit, value)
+    return edit and edit.value == value and edit.at or nil
+end
+
 function BookOrbitSidecar.rememberServerState(book, state)
     if not book or not state then return end
     if state.status_known then
+        book.statusEdit = nil
         book.statusSyncedKnown = true
         book.statusSynced = state.status
         book.statusSyncedModified = state.status_modified
     end
     if state.rating_known then
+        book.ratingEdit = nil
         book.ratingSyncedKnown = true
         book.ratingSynced = state.rating
     end
@@ -293,11 +324,13 @@ end
 function BookOrbitSidecar.rememberUploadedState(book, summary, payload)
     if not book or not payload then return end
     if payload.status then
+        book.statusEdit = nil
         book.statusSyncedKnown = true
         book.statusSynced = payload.status
         book.statusSyncedModified = payload.statusModified
     end
     if payload.rating ~= nil or payload.ratingCleared then
+        book.ratingEdit = nil
         book.ratingSyncedKnown = true
         book.ratingSynced = summary.rating
     end
@@ -308,13 +341,20 @@ function BookOrbitSidecar.rememberUploadedState(book, summary, payload)
 end
 
 function BookOrbitSidecar.buildStatePayload(hash, book, summary, force_pull)
+    -- A change made by hand is sent even when the device last synced that same
+    -- value: the reader chose it over what the server has had since.
+    local status_edited_at = summary.status and editedAt(book.statusEdit, summary.status)
+    local rating_edited_at = editedAt(book.ratingEdit, summary.rating)
     local status_changed = summary.status ~= nil
-        and (book.statusSyncedKnown ~= true
+        and (status_edited_at ~= nil
+            or book.statusSyncedKnown ~= true
             or summary.status ~= book.statusSynced)
 
     local rating_known = book.ratingSyncedKnown == true or book.ratingSynced ~= nil
     local rating_changed = false
-    if summary.rating ~= nil then
+    if rating_edited_at then
+        rating_changed = true
+    elseif summary.rating ~= nil then
         rating_changed = not rating_known or summary.rating ~= book.ratingSynced
     elseif rating_known and book.ratingSynced ~= nil then
         rating_changed = true
@@ -336,6 +376,7 @@ function BookOrbitSidecar.buildStatePayload(hash, book, summary, force_pull)
     if status_changed then
         payload.status = summary.status
         payload.statusModified = summary.status_modified
+        payload.statusEditedAt = status_edited_at
     end
     if rating_changed then
         if summary.rating ~= nil then
@@ -344,6 +385,7 @@ function BookOrbitSidecar.buildStatePayload(hash, book, summary, force_pull)
             payload.ratingCleared = true
         end
         payload.statusModified = payload.statusModified or summary.status_modified
+        payload.ratingEditedAt = rating_edited_at
     end
     if review_changed then
         if summary.review_note ~= nil then
@@ -375,10 +417,12 @@ function BookOrbitSidecar.markStatePulled(book, now)
     book.statePulledAt = now or os.time()
 end
 
+-- state.edited: the reader set these by hand, which dates the record even when
+-- it held the same values.
 local function applySummary(doc_settings, state)
     if not doc_settings or not state then return false end
     local summary = doc_settings:readSetting("summary") or {}
-    local touched = false
+    local touched = state.edited == true
     if state.status_known and summary.status ~= state.status then
         summary.status = state.status
         touched = true

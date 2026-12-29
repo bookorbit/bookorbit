@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Download, Loader2, MoreHorizontal, Rows2, Rows3, RotateCcw, Search, SlidersHorizontal, StickyNote, Trash2, X } from '@lucide/vue'
+import { Download, Loader2, MoreHorizontal, Rows2, Rows3, RotateCcw, Search, SlidersHorizontal, StickyNote, Trash2, Upload, X } from '@lucide/vue'
 import { ANNOTATION_HIGHLIGHT_COLORS, type AnnotationHubBookFacet } from '@bookorbit/types'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -43,6 +43,8 @@ const props = defineProps<{
   showStyleFilter?: boolean
   /** True while the group rule already names the chapter, so the margin stops repeating it. */
   chapterInRule?: boolean
+  /** Only the library hub takes a file in; a book page leaves this out. */
+  importState?: 'ready' | 'running'
 }>()
 
 const search = defineModel<string>('search', { required: true })
@@ -62,6 +64,7 @@ const emit = defineEmits<{
   clearTrash: []
   resetFilters: []
   loadMore: []
+  import: []
   export: [format: 'md' | 'csv' | 'json']
   selectAll: []
   clearSelection: []
@@ -148,6 +151,10 @@ function handleBulkTrash() {
 
 function handleBulkRestore() {
   emit('bulkRestore')
+}
+
+function handleImport() {
+  emit('import')
 }
 
 function handleExportMarkdown() {
@@ -310,6 +317,17 @@ function handleClearFilters() {
           @click="handleToggleDensity"
         >
           <component :is="compact ? Rows3 : Rows2" :size="12" />
+        </button>
+        <button
+          v-if="importState"
+          type="button"
+          class="grid size-7 place-items-center rounded-md border border-border bg-muted/40 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+          :aria-label="t('annotations.import.title')"
+          :title="t('annotations.import.title')"
+          :disabled="importState === 'running'"
+          @click="handleImport"
+        >
+          <Upload :size="12" />
         </button>
         <DropdownMenu>
           <DropdownMenuTrigger as-child>

@@ -268,7 +268,16 @@ export interface AudiobookPlaybackState {
   capturedAt: string;
   revision: number;
   manifestRevision: string;
+  /**
+   * What kind of client saved this position, worked out by the server from the saving request.
+   * Absent from servers before it was added, and null for positions saved before then.
+   */
+  clientKind?: AudiobookClientKind | null;
 }
+
+/** `app` is the BookOrbit iOS or watchOS app, `browser` the web app, `other` anything else. */
+export const AUDIOBOOK_CLIENT_KINDS = ["app", "browser", "other"] as const;
+export type AudiobookClientKind = (typeof AUDIOBOOK_CLIENT_KINDS)[number];
 
 export interface PutAudiobookPlaybackState {
   assetId: string;
@@ -301,6 +310,42 @@ export interface CreateAudiobookBookmark {
 export interface UpdateAudiobookBookmark {
   title?: string;
   note?: string | null;
+}
+
+/** The most books one account can keep in Up Next. */
+export const AUDIOBOOK_UP_NEXT_MAX = 200;
+
+/**
+ * One audiobook waiting in Up Next, with what a queue row shows of it. A book the account can no
+ * longer open, or one with no audio left, is left out of the list rather than returned.
+ */
+export interface AudiobookUpNextItem {
+  bookId: number;
+  title: string;
+  /** Author names joined with ", "; empty when the book has none. */
+  author: string;
+  hasCover: boolean;
+  /** Same value as `BookDetail.coverVersion`, for cover cache busting. */
+  coverVersion: string | null;
+  durationMs: number | null;
+  addedAt: string;
+}
+
+/** `GET /audiobooks/up-next`, and the answer to every change: the whole queue, in play order. */
+export interface AudiobookUpNext {
+  items: AudiobookUpNextItem[];
+}
+
+/** `POST /audiobooks/up-next/items`. A book already queued moves to the new place. */
+export interface AddAudiobookUpNextItem {
+  bookId: number;
+  /** `last` (default) appends; `next` puts the book first. */
+  placement?: "next" | "last";
+}
+
+/** `PUT /audiobooks/up-next`: the whole queue in play order, for reordering and first upload. */
+export interface ReplaceAudiobookUpNext {
+  bookIds: number[];
 }
 
 export interface NarratorRef {

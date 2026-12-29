@@ -5,9 +5,9 @@ import { useAuth } from '@/features/auth/composables/useAuth'
 import { api } from '@/lib/api'
 
 /**
- * A place whose collapse state is remembered. `authorPages` and `taxonomyPages` are single flags
- * rather than ids, so every author page, and every genre and tag page, shares one - see the type in
- * `@bookorbit/types` for why.
+ * A place whose collapse state is remembered. `authorPages`, `taxonomyPages` and `statisticsPages`
+ * are single flags rather than ids, so every author page, every genre and tag page, and every page of
+ * books behind a Library Stats number shares one - see the type in `@bookorbit/types` for why.
  */
 export type CollapseScope = {
   libraryId?: number
@@ -15,6 +15,7 @@ export type CollapseScope = {
   smartScopeId?: number
   authorPages?: boolean
   taxonomyPages?: boolean
+  statisticsPages?: boolean
 }
 
 export function useSeriesCollapsePreference() {
@@ -44,6 +45,8 @@ export function useSeriesCollapsePreference() {
       body = { authorPages: value === null ? false : value }
     } else if (ctx.taxonomyPages) {
       body = { taxonomyPages: value === null ? false : value }
+    } else if (ctx.statisticsPages) {
+      body = { statisticsPages: value === null ? false : value }
     } else if (ctx.smartScopeId !== undefined) {
       body = { smartScopes: { [String(ctx.smartScopeId)]: value } }
     } else if (ctx.collectionId !== undefined) {
@@ -77,6 +80,7 @@ export function useSeriesCollapsePreference() {
       smartScopes: nextSmartScopes as Record<string, boolean>,
       authorPages: body.authorPages !== undefined ? (body.authorPages as boolean) : (current.authorPages ?? false),
       taxonomyPages: body.taxonomyPages !== undefined ? (body.taxonomyPages as boolean) : (current.taxonomyPages ?? false),
+      statisticsPages: body.statisticsPages !== undefined ? (body.statisticsPages as boolean) : (current.statisticsPages ?? false),
     }
 
     const previous = user.value?.settings ? { ...user.value.settings } : undefined

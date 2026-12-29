@@ -28,6 +28,7 @@ function makeUser(overrides: Partial<RequestUser> = {}): RequestUser {
 function makeService() {
   const dashboardRepo = {
     findRecentlyAddedBookIds: vi.fn(),
+    findRecentArrivals: vi.fn(),
     findContinueReadingBookIds: vi.fn(),
     findContinueListeningBookIds: vi.fn(),
     findWantToReadBookIds: vi.fn(),
@@ -48,6 +49,10 @@ function makeService() {
     executeSmartScope: vi.fn(),
     executeSmartScopeBookIds: vi.fn(),
   };
+  const collectionService = {
+    findShelfBooks: vi.fn(),
+    findShelfBookIds: vi.fn(),
+  };
 
   const coverStore = { enrichCardFaces: vi.fn().mockResolvedValue(undefined) };
   const service = new DashboardService(
@@ -56,8 +61,9 @@ function makeService() {
     libraryService as never,
     smartScopeService as never,
     coverStore as never,
+    collectionService as never,
   );
-  return { service, dashboardRepo, bookReadService, libraryService, smartScopeService };
+  return { service, dashboardRepo, bookReadService, libraryService, smartScopeService, collectionService };
 }
 
 function makeFindCardsResult(idsInRowOrder: number[]) {
@@ -83,6 +89,7 @@ function makeFindCardsResult(idsInRowOrder: number[]) {
     narratorRows: [],
     progressRows: [],
     statusRows: [],
+    seriesMembershipRows: [],
     total: idsInRowOrder.length,
   };
 }
@@ -140,6 +147,28 @@ describe('DashboardService', () => {
     expect(result).toEqual({ books: items, total: 2 });
   });
 
+  it('rejects a collection shelf without a usable collection id', async () => {
+    const { service, collectionService } = makeService();
+
+    await expect(service.getScroller(ScrollerType.COLLECTION, makeUser(), 20, 88)).rejects.toThrow(BadRequestException);
+    await expect(service.getScroller(ScrollerType.COLLECTION, makeUser(), 20, 0, -2)).rejects.toThrow(BadRequestException);
+
+    expect(collectionService.findShelfBooks).not.toHaveBeenCalled();
+  });
+
+  it('serves a collection shelf inside the clamped limit and the dashboard libraries, with its size', async () => {
+    const { service, collectionService, libraryService } = makeService();
+    const user = makeUser({ id: 7, settings: { dashboardConfig: { libraryIds: [12] } } });
+    const items = [{ id: 11 }, { id: 12 }];
+    libraryService.findAccessibleLibraryIds.mockResolvedValue([10, 12]);
+    collectionService.findShelfBooks.mockResolvedValue({ items, total: 64, page: 0, size: 50 });
+
+    const result = await service.getScroller(ScrollerType.COLLECTION, user, 999, 0, 6);
+
+    expect(collectionService.findShelfBooks).toHaveBeenCalledWith(6, user, 50, [12]);
+    expect(result).toEqual({ books: items, total: 64 });
+  });
+
   it('intersects standard shelves with the saved dashboard library selection', async () => {
     const { service, dashboardRepo, bookReadService, libraryService } = makeService();
     const user = makeUser({ id: 5, settings: { dashboardConfig: { libraryIds: [200, 999] } } });
@@ -190,6 +219,37 @@ describe('DashboardService', () => {
     expect(dashboardRepo.countBooksAddedThisMonth).toHaveBeenCalledWith([100, 200], EMPTY_CONTENT_FILTER_RULES);
     expect(result.books.map((card) => card.id)).toEqual([9, 3]);
     expect(result.books[0]?.readStatus?.status).toBe('reading');
+  });
+
+  it('says which issue of its magazine a book on a shelf is, and leaves the card of a series book as it was', async () => {
+    const { service, dashboardRepo, bookReadService, libraryService } = makeService();
+    libraryService.findAccessibleLibraryIds.mockResolvedValue([100]);
+    dashboardRepo.findRecentlyAddedBookIds.mockResolvedValue([1, 2, 3]);
+    const cards = makeFindCardsResult([1, 2, 3]);
+    const membership = { seriesIndex: '4', displayOrder: 0, publishedDate: '1928-07-01', publishedYear: 1928, publishedDatePrecision: 'month' };
+    const found = {
+      ...cards,
+      fileRows: cards.fileRows.map((file) => ({ ...file, relPath: `Amazing Stories/scan-${file.bookId}.pdf` })),
+      seriesMembershipRows: [
+        { ...membership, bookId: 1, seriesId: 5, seriesName: 'Amazing Stories', kind: 'periodical' },
+        { bookId: 2, seriesId: 5, seriesName: 'Amazing Stories', seriesIndex: null, displayOrder: 0, kind: 'periodical' },
+        { ...membership, bookId: 3, seriesId: 6, seriesName: 'Dune', kind: 'books' },
+      ],
+    };
+    bookReadService.findCardsByBookIds.mockResolvedValue(found);
+
+    const { books } = await service.getScroller(ScrollerType.RECENTLY_ADDED, makeUser(), 20);
+    const { items } = await service.getScrollers({ items: [{ id: 'a', type: ScrollerType.RECENTLY_ADDED, limit: 20 }] }, makeUser());
+
+    expect(books[0]).toMatchObject({
+      issue: { date: '1928-07-01', precision: 'month', number: '4' },
+      seriesMemberships: [{ seriesId: 5, seriesName: 'Amazing Stories', kind: 'periodical' }],
+    });
+    expect(books[0]).not.toHaveProperty('issueFileName');
+    expect(books[1]).toMatchObject({ issue: { date: null, number: null }, issueFileName: 'scan-2.pdf' });
+    expect(books[2]).not.toHaveProperty('issue');
+    expect(books[2]!.seriesMemberships).toEqual([]);
+    expect(items[0]!.books).toEqual(books);
   });
 
   it('routes continue reading requests to repository with clamped max limit', async () => {
@@ -316,18 +376,40 @@ describe('DashboardService', () => {
     ]);
   });
 
-  it('uses one intersected library scope for every shelf in a batch, including smart scopes', async () => {
-    const { service, dashboardRepo, bookReadService, libraryService, smartScopeService } = makeService();
+  it('gathers a magazine import behind one cover only for a shelf that asks', async () => {
+    const { service, dashboardRepo, bookReadService, libraryService } = makeService();
+    const user = makeUser({ id: 8 });
+    const addedAt = new Date('2026-12-14T10:00:00Z');
+    libraryService.findAccessibleLibraryIds.mockResolvedValue([10]);
+    dashboardRepo.findRecentArrivals.mockResolvedValue([
+      { id: 9, addedAt, seriesId: 4, seriesName: 'Wired' },
+      { id: 7, addedAt, seriesId: 4, seriesName: 'Wired' },
+      { id: 3, addedAt, seriesId: null, seriesName: null },
+    ]);
+    bookReadService.findCardsByBookIds.mockResolvedValue(makeFindCardsResult([3, 9]));
+
+    const { items } = await service.getScrollers({ items: [{ id: 'recent', type: 'recently-added', limit: 20, stackIssues: true }] }, user);
+
+    expect(dashboardRepo.findRecentArrivals).toHaveBeenCalledWith([10], 1_000, EMPTY_CONTENT_FILTER_RULES);
+    expect(dashboardRepo.findRecentlyAddedBookIds).not.toHaveBeenCalled();
+    expect(items[0]?.books.map((book) => book.id)).toEqual([9, 3]);
+    expect(items[0]?.stacks).toEqual([{ bookId: 9, seriesId: 4, name: 'Wired', count: 2 }]);
+  });
+
+  it('uses one intersected library scope for every shelf in a batch, including smart scopes and collections', async () => {
+    const { service, dashboardRepo, bookReadService, libraryService, smartScopeService, collectionService } = makeService();
     const user = makeUser({ id: 8, settings: { dashboardConfig: { libraryIds: [11] } } });
     libraryService.findAccessibleLibraryIds.mockResolvedValue([10, 11]);
     dashboardRepo.findRecentlyAddedBookIds.mockResolvedValue([]);
     smartScopeService.executeSmartScopeBookIds.mockResolvedValue([]);
+    collectionService.findShelfBookIds.mockResolvedValue([]);
 
     await service.getScrollers(
       {
         items: [
           { id: 'recent', type: 'recently-added', limit: 20 },
           { id: 'scope', type: 'smart-scope', limit: 20, smartScopeId: 7 },
+          { id: 'collection', type: 'collection', limit: 20, collectionId: 6 },
         ],
       },
       user,
@@ -336,6 +418,7 @@ describe('DashboardService', () => {
     expect(libraryService.findAccessibleLibraryIds).toHaveBeenCalledOnce();
     expect(dashboardRepo.findRecentlyAddedBookIds).toHaveBeenCalledWith([11], 20, EMPTY_CONTENT_FILTER_RULES, {});
     expect(smartScopeService.executeSmartScopeBookIds).toHaveBeenCalledWith(7, user, 20, [11]);
+    expect(collectionService.findShelfBookIds).toHaveBeenCalledWith(6, user, 20, [11]);
     expect(bookReadService.findCardsByBookIds).not.toHaveBeenCalled();
   });
 
@@ -360,6 +443,33 @@ describe('DashboardService', () => {
     expect(result.items[0]).toMatchObject({ id: 'recent', failed: false });
     expect(result.items[0]?.books.map((book) => book.id)).toEqual([9]);
     expect(result.items[1]).toEqual({ id: 'scope', books: [], failed: true });
+  });
+
+  it('keeps the order of a collection, and fails only the shelf whose collection cannot be read or is not named', async () => {
+    const { service, bookReadService, libraryService, collectionService } = makeService();
+    libraryService.findAccessibleLibraryIds.mockResolvedValue([10]);
+    collectionService.findShelfBookIds.mockImplementation((id: number) =>
+      id === 6 ? Promise.resolve([9, 3, 5]) : Promise.reject(new Error('no access')),
+    );
+    bookReadService.findCardsByBookIds.mockResolvedValue(makeFindCardsResult([3, 5, 9]));
+
+    const { items } = await service.getScrollers(
+      {
+        items: [
+          { id: 'mine', type: 'collection', limit: 20, collectionId: 6 },
+          { id: 'theirs', type: 'collection', limit: 20, collectionId: 8 },
+          { id: 'unnamed', type: 'collection', limit: 20 },
+        ],
+      },
+      makeUser(),
+    );
+
+    expect(items[0]).toMatchObject({ failed: false });
+    expect(items[0]?.books.map((book) => book.id)).toEqual([9, 3, 5]);
+    expect(items.slice(1)).toEqual([
+      { id: 'theirs', books: [], failed: true },
+      { id: 'unnamed', books: [], failed: true },
+    ]);
   });
 
   it('rejects duplicate batch item ids', async () => {

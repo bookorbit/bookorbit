@@ -62,10 +62,16 @@ export function otherFormatKeys(scanId: number, row: OtherFormatBookRow): ScanKe
   const openLibrary = row.open_library_id?.trim().toLowerCase();
   if (openLibrary) push('of_work', digest(`openlibrary:${openLibrary}`));
 
-  const title = crossFormatTitleKey(row.title);
+  // Every issue of a magazine may carry one title and one author, so only its date or number pairs it.
+  const title = row.is_magazine ? '' : crossFormatTitleKey(row.title);
   if (title) {
     const people = new Set([...row.authors, ...row.narrators].map(crossFormatPersonKey).filter((person) => person.length > 0));
     for (const person of people) push('of_title', digest(`${title}\u001f${person}`));
+  }
+
+  if (row.is_magazine && row.series_order_date) {
+    push('of_series', `${row.series_id}|d${row.series_order_date}`);
+    return keys;
   }
 
   const seriesIndex = canonicalSeriesIndex(row.series_index);

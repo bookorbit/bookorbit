@@ -158,6 +158,19 @@
   {
     "file": "server/src/modules/cover/cover.controller.ts",
     "className": "CoverController",
+    "methodName": "listProviders",
+    "httpMethod": "GET",
+    "path": "/books/cover/providers",
+    "permissions": ["Permission.LibraryEditMetadata"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/cover/cover.controller.ts",
+    "className": "CoverController",
     "methodName": "searchCovers",
     "httpMethod": "GET",
     "path": "/books/cover/search",

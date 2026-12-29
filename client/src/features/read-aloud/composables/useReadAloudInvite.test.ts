@@ -91,6 +91,24 @@ describe('useReadAloudInvite', () => {
     expect(invite.value).toBe(false)
   })
 
+  it('stops inviting once progress sync is set up, while a job can still be started', async () => {
+    mocks.api.mockResolvedValue(jsonResponse(makeCapability({ alignedAt: '2026-11-20T12:00:00.000Z' })))
+    const { invite, available } = setup()
+    await flushPromises()
+
+    expect(invite.value).toBe(false)
+    expect(available.value).toBe(true)
+  })
+
+  it('invites to a read-aloud without a new file where the library takes no new file', async () => {
+    mocks.api.mockResolvedValue(jsonResponse(makeCapability({ eligible: false, reason: 'library_read_only' })))
+    const { invite, syncOnly } = setup()
+    await flushPromises()
+
+    expect(invite.value).toBe(true)
+    expect(syncOnly.value).toBe(true)
+  })
+
   it('offers nothing when the lookup fails', async () => {
     mocks.api.mockResolvedValue(errorResponse(500))
     const { invite } = setup()

@@ -1,0 +1,1 @@
+ALTER TABLE "reading_progress" ADD COLUMN "saved_from" varchar(100);

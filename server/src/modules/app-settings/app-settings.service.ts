@@ -2,6 +2,9 @@ import { BadRequestException, Inject, Injectable, Logger, NotFoundException } fr
 import { ConfigService, type ConfigType } from '@nestjs/config';
 
 import {
+  AUDIBLE_DOMAINS,
+  DEFAULT_DISCOVERY_CONFIG,
+  type DiscoveryConfig,
   INVITATION_LIFETIMES_MINUTES,
   type InvitationLifetimeMinutes,
   Permission,
@@ -105,7 +108,32 @@ export class AppSettingsService {
     this.clearRuntimeSettingCache(key);
   }
 
+  async getDiscoveryConfig(): Promise<DiscoveryConfig> {
+    const raw = await this.getValue(APP_SETTING_KEYS.DISCOVERY_CONFIG);
+    if (raw === null) return structuredClone(DEFAULT_DISCOVERY_CONFIG);
+    const stored = parseSafe<Partial<DiscoveryConfig> | null>(APP_SETTING_KEYS.DISCOVERY_CONFIG, raw, null, this.logger);
+    const domain = stored?.audible?.domain;
+    return {
+      enabled: stored?.enabled === true,
+      book: stored?.book !== false,
+      dashboard: stored?.dashboard !== false,
+      audible: {
+        enabled: stored?.audible?.enabled !== false,
+        domain: domain && AUDIBLE_DOMAINS.includes(domain) ? domain : DEFAULT_DISCOVERY_CONFIG.audible.domain,
+      },
+      goodreads: { enabled: stored?.goodreads?.enabled === true },
+    };
+  }
+
+  async setDiscoveryConfig(config: DiscoveryConfig): Promise<DiscoveryConfig> {
+    await this.setValue(APP_SETTING_KEYS.DISCOVERY_CONFIG, JSON.stringify(config));
+    return config;
+  }
+
   async update(key: string, value: string) {
+    if (key === APP_SETTING_KEYS.DISCOVERY_CONFIG) {
+      throw new BadRequestException('Use the discovery config endpoint to update this setting');
+    }
     if (key === APP_SETTING_KEYS.INVITATION_LIFETIME_MINUTES) {
       throw new BadRequestException('Use the invitation lifetime endpoint to update this setting');
     }

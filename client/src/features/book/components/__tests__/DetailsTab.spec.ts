@@ -1,5 +1,7 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+enableAutoUnmount(afterEach)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -331,17 +333,20 @@ describe('DetailsTab - present state', () => {
     })
 
     const wrapper = mount(DetailsTab, {
-      props: { book: makeBook({ id: 1 }) },
+      props: { book: makeBook({ personalNote: 'First impressions.' }) },
       global: globalStubs,
+      attachTo: document.body,
     })
     await flushPromises()
 
-    await wrapper.find('button[aria-label="Toggle personal review"]').trigger('click')
-    await wrapper.find('button[aria-label="Edit personal review"]').trigger('click')
-    await wrapper.find('textarea').setValue('  Loved it.  ')
-    const saveButton = wrapper.findAll('button').find((button) => button.text().includes('Save'))
-    expect(saveButton).toBeTruthy()
-    await saveButton!.trigger('click')
+    await wrapper.get('[data-test="review-open"]').trigger('click')
+    await flushPromises()
+    const review = new DOMWrapper(document.body).get('[data-test="review-popover"]')
+    await review.get('[data-test="review-edit"]').trigger('click')
+    const editor = review.get('textarea')
+    expect(editor.element.value).toBe('First impressions.')
+    await editor.setValue('  Loved it.  ')
+    await review.get('[data-test="review-save"]').trigger('click')
     await flushPromises()
 
     expect(personalNoteRequest).toEqual({
@@ -352,190 +357,102 @@ describe('DetailsTab - present state', () => {
     expect(wrapper.emitted('saved')?.[0]).toEqual([updated])
   })
 
-  it('opens the personal review editor from the review summary', async () => {
+  it('opens the personal review editor from the review summary when there is no saved review', async () => {
     const wrapper = mount(DetailsTab, {
       props: { book: makeBook() },
       global: globalStubs,
+      attachTo: document.body,
     })
     await flushPromises()
 
-    const writeButton = wrapper.findAll('button').find((button) => button.text() === 'Write')
-    expect(writeButton).toBeTruthy()
-    await writeButton!.trigger('click')
+    await wrapper.get('[data-test="review-open"]').trigger('click')
+    await flushPromises()
 
-    expect(wrapper.find('textarea').isVisible()).toBe(true)
+    const review = new DOMWrapper(document.body).get('[data-test="review-popover"]')
+    expect(review.get('textarea').element.value).toBe('')
   })
 
-  it('opens the full saved review from the synopsis without entering edit mode', async () => {
+  it('opens the full saved review in a popover without entering edit mode', async () => {
     const note = 'The first paragraph.\n\nThe second paragraph.'
     const wrapper = mount(DetailsTab, {
       props: { book: makeBook({ personalNote: note }) },
       global: globalStubs,
+      attachTo: document.body,
     })
     await flushPromises()
 
-    const toggle = wrapper.get('button[aria-label="Toggle personal review"]')
-    const review = wrapper.get(`[id="${toggle.attributes('aria-controls')}"]`)
-    expect(review.find('p.line-clamp-4').exists()).toBe(true)
-    await toggle.trigger('click')
-    expect(toggle.attributes('aria-expanded')).toBe('false')
-    expect(review.attributes('style')).toContain('display: none')
+    const body = new DOMWrapper(document.body)
+    const trigger = wrapper.get('[data-test="review-open"]')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(body.find('[data-test="review-popover"]').exists()).toBe(false)
+    await trigger.trigger('click')
+    await flushPromises()
 
-    const readButton = wrapper.findAll('button').find((button) => button.text() === 'Read review')
-    expect(readButton).toBeDefined()
-    await readButton!.trigger('click')
-
-    expect(toggle.attributes('aria-expanded')).toBe('true')
-    expect(review.isVisible()).toBe(true)
-    expect(review.get('p[dir="auto"]').element.textContent).toBe(note)
-    expect(review.find('p.line-clamp-4').exists()).toBe(false)
+    const review = body.get('[data-test="review-popover"]')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    expect(review.get('[data-test="review-text"]').element.textContent?.trim()).toBe(note)
     expect(review.find('textarea').exists()).toBe(false)
   })
 
-  it('shows reading date fields when both dates are null and status is null', () => {
-    const wrapper = mount(DetailsTab, {
-      props: { book: makeBook({ status: 'present', readStatus: null }) },
-      global: globalStubs,
-    })
-
-    expect(wrapper.findAll('input[type="date"]')).toHaveLength(0)
-    expect(wrapper.text()).toContain('Date Started')
-    expect(wrapper.text()).toContain('Date Finished')
-    expect(wrapper.text()).toContain('Date Started-')
-  })
-
-  it('saves reading date edits with partial update semantics', async () => {
+  it('saves only the edited finish date when it matches the start date', async () => {
+    const readStatus = {
+      status: 'read' as const,
+      source: 'manual' as const,
+      startedAt: '2026-04-10',
+      finishedAt: null,
+      updatedAt: '2026-04-10T00:00:00.000Z',
+    }
+    const updated = { ...readStatus, finishedAt: '2026-04-10' }
     vi.mocked(api).mockImplementation(async (input, init) => {
-      if (input === '/api/v1/books/1/status' && init?.method === 'PATCH') {
-        return makeApiResponse({
-          status: 'reading',
-          source: 'manual',
-          startedAt: null,
-          finishedAt: '2026-04-10',
-          updatedAt: '2026-04-11T00:00:00.000Z',
-        })
-      }
+      if (input === '/api/v1/books/1/status' && init?.method === 'PATCH') return makeApiResponse(updated)
       if (input === '/api/v1/collections/membership') return makeApiResponse([])
       return makeApiResponse({}, false)
     })
-
     const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'reading',
-            source: 'manual',
-            startedAt: '2026-04-01',
-            finishedAt: null,
-            updatedAt: '2026-04-02T00:00:00.000Z',
-          },
-        }),
-      },
+      props: { book: makeBook({ readStatus }) },
       global: globalStubs,
+      attachTo: document.body,
     })
-
-    const pencilButton = wrapper.find('button[title="Edit date finished"]')
-    expect(pencilButton.exists()).toBe(true)
-    await pencilButton.trigger('click')
-
-    const finishedInput = wrapper.find('input[type="date"]')
-    await finishedInput.setValue('2026-04-10')
-
-    const saveButton = wrapper.findAll('button').find((button) => button.text() === 'Save')
-    expect(saveButton?.exists()).toBe(true)
-    await saveButton!.trigger('click')
     await flushPromises()
 
-    expect(vi.mocked(api)).toHaveBeenCalledWith(
+    const body = new DOMWrapper(document.body)
+    await wrapper.get('[data-test="reading-dates-edit"]').trigger('click')
+    expect(body.get<HTMLInputElement>('[data-test="reading-dates-started"]').element.value).toBe('2026-04-10')
+    await body.get('[data-test="reading-dates-finished"]').setValue('2026-04-10')
+    await body.get('[data-test="reading-dates-save"]').trigger('click')
+    await flushPromises()
+
+    expect(api).toHaveBeenCalledWith(
       '/api/v1/books/1/status',
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({ finishedAt: '2026-04-10' }),
-      }),
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ finishedAt: '2026-04-10' }) }),
     )
+    expect(body.find('[data-test="reading-dates-finished"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="reading-headline"]').text()).toContain('Apr 10')
   })
 
-  it('allows the finished date to match the started date', async () => {
-    vi.mocked(api).mockImplementation(async (input, init) => {
-      if (input === '/api/v1/books/1/status' && init?.method === 'PATCH') {
-        return makeApiResponse({
-          status: 'read',
-          source: 'manual',
-          startedAt: '2026-04-10',
-          finishedAt: '2026-04-10',
-          updatedAt: '2026-04-10T00:00:00.000Z',
-        })
-      }
-      if (input === '/api/v1/collections/membership') return makeApiResponse([])
-      return makeApiResponse({}, false)
-    })
-
+  it('opens both empty reading dates and discards edits on cancel', async () => {
     const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'reading',
-            source: 'manual',
-            startedAt: '2026-04-10',
-            finishedAt: null,
-            updatedAt: '2026-04-10T00:00:00.000Z',
-          },
-        }),
-      },
+      props: { book: makeBook({ readStatus: null }) },
       global: globalStubs,
+      attachTo: document.body,
     })
-
-    await wrapper.find('button[title="Edit date finished"]').trigger('click')
-    await wrapper.find('input[type="date"]').setValue('2026-04-10')
-
-    const saveButton = wrapper.findAll('button').find((button) => button.text() === 'Save')
-    expect(saveButton?.exists()).toBe(true)
-    await saveButton!.trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).not.toContain('Date Finished must be on or after Date Started')
-    expect(vi.mocked(api)).toHaveBeenCalledWith(
-      '/api/v1/books/1/status',
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({ finishedAt: '2026-04-10' }),
-      }),
-    )
-  })
+    const body = new DOMWrapper(document.body)
+    const trigger = wrapper.get('[data-test="reading-dates-edit"]')
+    expect(body.find('[data-test="reading-dates-started"]').exists()).toBe(false)
+    await trigger.trigger('click')
+    const started = body.get<HTMLInputElement>('[data-test="reading-dates-started"]')
+    const finished = body.get<HTMLInputElement>('[data-test="reading-dates-finished"]')
+    expect(started.element.value).toBe('')
+    expect(finished.element.value).toBe('')
+    await started.setValue('2026-04-10')
+    await new DOMWrapper(started.element.form!).get('button[type="button"]').trigger('click')
 
-  it('shows validation for finished date earlier than started date and blocks save', async () => {
-    vi.mocked(api).mockImplementation(async (input) => {
-      if (input === '/api/v1/collections/membership') return makeApiResponse([])
-      return makeApiResponse({}, false)
-    })
-
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'reading',
-            source: 'manual',
-            startedAt: '2026-04-10',
-            finishedAt: null,
-            updatedAt: '2026-04-11T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    await wrapper.find('button[title="Edit date finished"]').trigger('click')
-
-    const finishedInput = wrapper.find('input[type="date"]')
-    await finishedInput.setValue('2026-04-05')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('Date Finished must be on or after Date Started (Apr 10, 2026).')
-    const saveButton = wrapper.findAll('button').find((button) => button.text() === 'Save')
-    expect(saveButton?.exists()).toBe(true)
-    await saveButton!.trigger('click')
-    await flushPromises()
-    expect(vi.mocked(api)).not.toHaveBeenCalledWith('/api/v1/books/1/status', expect.anything())
+    expect(body.find('[data-test="reading-dates-started"]').exists()).toBe(false)
+    expect(api).not.toHaveBeenCalledWith('/api/v1/books/1/status', expect.anything())
+    await trigger.trigger('click')
+    expect(body.get<HTMLInputElement>('[data-test="reading-dates-started"]').element.value).toBe('')
   })
 
   it('formats tiny non-zero progress as <1%', async () => {
@@ -791,302 +708,5 @@ describe('DetailsTab - metadata score and hero progress', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="hero-progress"]').exists()).toBe(false)
-  })
-})
-
-describe('DetailsTab - reading dates compact display', () => {
-  it('shows date fields when both dates are null and status is reading', () => {
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'reading',
-            source: 'manual',
-            startedAt: null,
-            finishedAt: null,
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    expect(wrapper.findAll('input[type="date"]')).toHaveLength(0)
-    expect(wrapper.text()).toContain('Date Started')
-    expect(wrapper.text()).toContain('Date Finished')
-    expect(wrapper.text()).toContain('Date Started-')
-  })
-
-  it('shows date fields when status is reading and no dates set', () => {
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'reading',
-            source: 'manual',
-            startedAt: null,
-            finishedAt: null,
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    expect(wrapper.text()).toContain('Date Started')
-    expect(wrapper.text()).toContain('Date Finished')
-    expect(wrapper.text()).toContain('Date Started-')
-  })
-
-  it('shows date fields when status is read and no dates set', () => {
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'read',
-            source: 'manual',
-            startedAt: null,
-            finishedAt: null,
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    expect(wrapper.text()).toContain('Date Started')
-    expect(wrapper.text()).toContain('Date Finished')
-    expect(wrapper.text()).toContain('Date Started-')
-  })
-
-  it('shows reading date fields when status is unread and no dates set', () => {
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'unread',
-            source: 'manual',
-            startedAt: null,
-            finishedAt: null,
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    expect(wrapper.text()).toContain('Date Started')
-    expect(wrapper.text()).toContain('Date Finished')
-    expect(wrapper.text()).toContain('Date Started-')
-  })
-
-  it('shows reading date fields when readStatus is null', () => {
-    const wrapper = mount(DetailsTab, {
-      props: { book: makeBook({ readStatus: null }) },
-      global: globalStubs,
-    })
-
-    expect(wrapper.text()).toContain('Date Started')
-    expect(wrapper.text()).toContain('Date Finished')
-    expect(wrapper.text()).toContain('Date Started-')
-  })
-
-  it('shows compact dates when startedAt is set', () => {
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'reading',
-            source: 'manual',
-            startedAt: '2026-04-01',
-            finishedAt: null,
-            updatedAt: '2026-04-02T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    expect(wrapper.text()).toContain('Date Started')
-    expect(wrapper.text()).toContain('Apr 1, 2026')
-    expect(wrapper.findAll('input[type="date"]')).toHaveLength(0)
-  })
-
-  it('shows compact dates when finishedAt is set', () => {
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'read',
-            source: 'manual',
-            startedAt: null,
-            finishedAt: '2026-05-20',
-            updatedAt: '2026-05-21T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    expect(wrapper.text()).toContain('Date Finished')
-    expect(wrapper.text()).toContain('May 20, 2026')
-    expect(wrapper.findAll('input[type="date"]')).toHaveLength(0)
-  })
-
-  it('shows both compact dates when both dates are set', () => {
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'read',
-            source: 'manual',
-            startedAt: '2026-04-01',
-            finishedAt: '2026-05-20',
-            updatedAt: '2026-05-21T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    expect(wrapper.text()).toContain('Apr 1, 2026')
-    expect(wrapper.text()).toContain('May 20, 2026')
-  })
-
-  it('shows em dash for missing date in compact view', () => {
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'reading',
-            source: 'manual',
-            startedAt: '2026-04-01',
-            finishedAt: null,
-            updatedAt: '2026-04-02T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    expect(wrapper.text()).toContain('Date Finished-')
-  })
-
-  it('clicking Date Started edit enters edit mode and shows one date input', async () => {
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'reading',
-            source: 'manual',
-            startedAt: '2026-04-01',
-            finishedAt: null,
-            updatedAt: '2026-04-02T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    expect(wrapper.findAll('input[type="date"]')).toHaveLength(0)
-
-    const pencilButton = wrapper.find('button[title="Edit date started"]')
-    expect(pencilButton.exists()).toBe(true)
-    await pencilButton.trigger('click')
-
-    expect(wrapper.findAll('input[type="date"]')).toHaveLength(1)
-  })
-
-  it('cancel closes Date Started edit mode and hides date input', async () => {
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'read',
-            source: 'manual',
-            startedAt: '2026-04-01',
-            finishedAt: '2026-05-01',
-            updatedAt: '2026-05-02T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    await wrapper.find('button[title="Edit date started"]').trigger('click')
-    expect(wrapper.findAll('input[type="date"]')).toHaveLength(1)
-
-    const cancelButton = wrapper.find('button[title="Cancel date started edit"]')
-    expect(cancelButton.exists()).toBe(true)
-    await cancelButton.trigger('click')
-
-    expect(wrapper.findAll('input[type="date"]')).toHaveLength(0)
-    expect(wrapper.text()).toContain('Apr 1, 2026')
-  })
-
-  it('save on Date Finished closes edit mode on success and shows updated value', async () => {
-    vi.mocked(api).mockImplementation(async (input, init) => {
-      if (input === '/api/v1/books/1/status' && init?.method === 'PATCH') {
-        return makeApiResponse({
-          status: 'read',
-          source: 'manual',
-          startedAt: '2026-04-01',
-          finishedAt: '2026-05-20',
-          updatedAt: '2026-05-21T00:00:00.000Z',
-        })
-      }
-      if (input === '/api/v1/collections/membership') return makeApiResponse([])
-      return makeApiResponse({}, false)
-    })
-
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'reading',
-            source: 'manual',
-            startedAt: '2026-04-01',
-            finishedAt: null,
-            updatedAt: '2026-04-02T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    await wrapper.find('button[title="Edit date finished"]').trigger('click')
-
-    const finishedInput = wrapper.find('input[type="date"]')
-    await finishedInput.setValue('2026-05-20')
-
-    const saveButton = wrapper.findAll('button').find((b) => b.text() === 'Save')
-    await saveButton!.trigger('click')
-    await flushPromises()
-
-    expect(wrapper.findAll('input[type="date"]')).toHaveLength(0)
-    expect(wrapper.text()).toContain('May 20, 2026')
-  })
-
-  it('clicking Date Started edit opens edit mode when no dates are set', async () => {
-    const wrapper = mount(DetailsTab, {
-      props: {
-        book: makeBook({
-          readStatus: {
-            status: 'reading',
-            source: 'manual',
-            startedAt: null,
-            finishedAt: null,
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          },
-        }),
-      },
-      global: globalStubs,
-    })
-
-    const editStartedButton = wrapper.find('button[title="Edit date started"]')
-    expect(editStartedButton.exists()).toBe(true)
-    await editStartedButton.trigger('click')
-
-    expect(wrapper.findAll('input[type="date"]')).toHaveLength(1)
   })
 })

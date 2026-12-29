@@ -41,6 +41,8 @@ describe("HTTP surface", () => {
     assert.equal(status, 200);
     assert.equal(body.status, "ok");
     assert.equal(body.protocol, 1);
+    assert.deepEqual(body.models, ["quartznet15x5", "mms"]);
+    assert.equal(body.omitsAudio, true);
     assert.equal(body.activeJobId, null);
     assert.equal(body.activeJobs, 0);
     assert.equal(body.capacity, 1);
@@ -86,8 +88,11 @@ describe("HTTP surface", () => {
     ["a folder as source", () => ({ ...jobRequest(sandbox), epubPath: sandbox.book }), "invalid_source"],
     ["a relative source", () => ({ ...jobRequest(sandbox), epubPath: "book.epub" }), "invalid_source"],
     ["a language QuartzNet lacks", () => ({ ...jobRequest(sandbox), language: "nl" }), "unsupported_language"],
+    ["a language MMS is not set up for", () => ({ ...jobRequest(sandbox), model: "mms", language: "gd" }), "unsupported_language"],
+    ["an unknown model", () => ({ ...jobRequest(sandbox), model: "citrinet512" }), "worker_incompatible"],
     ["an invalid language tag", () => ({ ...jobRequest(sandbox), language: "not a tag" }), "unsupported_language"],
     ["a bad decision", () => ({ ...jobRequest(sandbox), decisions: { chapters: { "a.xhtml": "maybe" }, audio: [] } }), "worker_incompatible"],
+    ["a request to omit audio that is not a boolean", () => ({ ...jobRequest(sandbox), omitAudio: "yes" }), "worker_incompatible"],
     // Paths are joined by hand below: path.join would resolve the `..` before the worker sees it.
     [
       "an EPUB reached through `..`",
@@ -127,6 +132,23 @@ describe("HTTP surface", () => {
       assert.equal((await client.call("GET", "/health")).body.activeJobId, null);
     });
   }
+});
+
+describe("speech models", () => {
+  test("accepts an MMS job for a language QuartzNet has no model for", async () => {
+    const sandbox = makeSandbox();
+    const client = await startTestWorker(sandbox);
+    try {
+      const request = jobRequest(sandbox, { model: "mms", language: "nl-NL" });
+      const created = await client.call("POST", "/v1/jobs", request);
+      assert.equal(created.status, 202, JSON.stringify(created.body));
+      const job = await waitForJob(client, request.jobId, (body) => TERMINAL.has(body.status));
+      assert.equal(job.status, "completed", JSON.stringify(job));
+    } finally {
+      await client.close();
+      sandbox.cleanup();
+    }
+  });
 });
 
 describe("paths inside a root", () => {
@@ -434,6 +456,16 @@ describe("resume from the work folder", () => {
     const { stages, job } = await rerun({ decisions: { chapters: { "chapter-1.xhtml": "excluded" }, audio: [] } });
     assert.deepEqual(stages, ["aligning"]);
     assert.equal(job.progress, 100);
+  });
+
+  test("asking for no narration reruns only alignment, which is told to leave it out", async () => {
+    const decisions = { chapters: { "chapter-1.xhtml": "excluded" }, audio: [] };
+    const omitted = await rerun({ decisions, omitAudio: true });
+    assert.deepEqual(omitted.stages, ["aligning"]);
+    assert.equal(stagesRun(sandbox, request.jobId).at(-1).omitAudio, true);
+    const full = await rerun({ decisions });
+    assert.deepEqual(full.stages, ["aligning"]);
+    assert.equal(stagesRun(sandbox, request.jobId).at(-1).omitAudio, false);
   });
 
   test("resumeFrom forces that stage and every later one", async () => {

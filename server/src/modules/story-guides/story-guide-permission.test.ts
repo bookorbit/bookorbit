@@ -9,7 +9,7 @@ describe('LibraryGenerateStoryGuide', () => {
     expect(PERMISSION_LABELS[Permission.LibraryGenerateStoryGuide]).toBe('Build story guides');
     expect(RESTRICTIVE_PERMISSIONS).not.toContain(Permission.LibraryGenerateStoryGuide);
     expect(PERMISSION_REQUIRES[Permission.LibraryGenerateStoryGuide]).toBeUndefined();
-    expect(API_KEY_GRANTABLE_PERMISSIONS).toContain(Permission.LibraryGenerateStoryGuide);
+    expect(API_KEY_GRANTABLE_PERMISSIONS).not.toContain(Permission.LibraryGenerateStoryGuide);
   });
 
   it('is off for every existing account: no migration grants it', () => {

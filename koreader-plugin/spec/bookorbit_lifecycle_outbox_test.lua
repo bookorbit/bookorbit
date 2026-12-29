@@ -22,17 +22,20 @@ end
 
 local fixture = TempFilesystem.new()
 local now = 1000
-local outbox = Outbox.open{
-    settings_dir = fixture.path,
-    now = function() return now end,
-    rename = function(from, to) return fixture:rename(from, to) end,
-    remove = os.remove,
-    write_file = function(content, path) return fixture:write(content, path) end,
-    make_path = function(path) return fixture:makePath(path) end,
-    list_dir = function(path) return fixture:list(path) end,
-    attributes = function(path, attribute) return fixture:attributes(path, attribute) end,
-    serialize = function(value) return fixture:serialize(value) end,
-}
+local function open(settings_dir)
+    return Outbox.open{
+        settings_dir = settings_dir or fixture.path,
+        now = function() return now end,
+        rename = function(from, to) return fixture:rename(from, to) end,
+        remove = os.remove,
+        write_file = function(content, path) return fixture:write(content, path) end,
+        make_path = function(path) return fixture:makePath(path) end,
+        list_dir = function(path) return fixture:list(path) end,
+        attributes = function(path, attribute) return fixture:attributes(path, attribute) end,
+        serialize = function(value) return fixture:serialize(value) end,
+    }
+end
+local outbox = open()
 
 local snapshot = {
     digest = "abcdef1234",
@@ -72,6 +75,17 @@ collision_snapshot.stats_ids = { 41 }
 local collision = assert(outbox:enqueue(collision_snapshot, { reason = "close", annotation_sync = true }))
 assert(collision.id ~= replacement.id, "colliding files keep independent outbox entries")
 assertEqual(outbox:status().count, 2, "a shared digest cannot coalesce distinct files")
+
+-- What waits for a book can be read, unless it is being sent right now.
+local queued = outbox:queuedEntry("abcdef1234", "/books/moved.epub")
+assertEqual(queued.id .. queued.generation, replacement.id .. replacement.generation, "the latest entry of a book is found")
+assertEqual(queued.snapshot.progress, "/4/2", "with what it is going to send")
+assertEqual(outbox:queuedEntry("abcdef1234", "/books/collision.epub").id, collision.id, "for the file asked about")
+assertEqual(outbox:queuedEntry("abcdef1234", "/books/other.epub"), nil, "a file with nothing queued has none")
+assertEqual(outbox:queuedEntry("fedcba4321", "/books/moved.epub"), nil, "nor has a digest")
+outbox.folder.sending[replacement.id] = true
+assertEqual(outbox:queuedEntry("abcdef1234", "/books/moved.epub"), nil, "an entry being sent is not one to add to")
+outbox:markFinished(replacement.id)
 outbox:removeEntry(collision.id)
 
 fixture.fail_write = true
@@ -143,6 +157,26 @@ local blocked, blocked_err = outbox:enqueue({
 }, { annotation_sync = false })
 assertEqual(blocked, nil, "hard threshold applies user-visible backpressure")
 assertEqual(blocked_err, "hard_limit", "hard threshold never evicts pending entries")
+
+-- The reader's plugin and the file browser's each open the outbox. What one of
+-- them sent was still "waiting to send" in the other until a restart (#2710).
+local reader, browser = open(fixture.path .. "/two"), open(fixture.path .. "/two")
+assertEqual(browser:status().count, 0, "nothing waits at first")
+local closed = assert(reader:enqueue(snapshot, { reason = "close" }))
+assertEqual(browser:status().count, 1, "what the reader queued waits in the file browser too")
+assertEqual(browser:nextEntry().id, closed.id, "which can send it")
+local sending = assert(reader:markStarted(closed.id, closed.generation))
+now = now + 3600
+assertEqual(browser:nextEntry{ include_blocked = true }, nil, "what is being sent is not sent twice, whoever asks and however long it takes")
+local edited = assert(browser:enqueue(snapshot, { reason = "close" }))
+assert(edited.id ~= closed.id, "a change made meanwhile is not lost in it")
+assert(reader:acknowledge(closed.id, sending.generation, "match"), "and does not get in its way")
+reader:removeEntry(closed.id)
+assertEqual(browser:status().count, 1, "once sent it no longer waits")
+assertEqual(browser:nextEntry().id, edited.id, "the change made meanwhile still does")
+browser:removeEntry(edited.id)
+assertEqual(reader:diagnostics().count + reader:diagnostics().bytes, 0, "it holds the other way round")
+assertEqual(outbox:status().count > 1, true, "another folder keeps its own")
 
 fixture:cleanup()
 print("bookorbit_lifecycle_outbox_test.lua: ok")

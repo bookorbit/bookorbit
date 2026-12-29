@@ -419,6 +419,32 @@ describe('useReaderProgress', () => {
         expect(await progress.checkForNewerPosition()).toBeNull()
       })
 
+      it('saves no page the audiobook turned, and does not offer the place its player saved', async () => {
+        const progress = await openAt('epubcfi(/6/4!/4/2/1:0)')
+        progress.onRelocate({ cfi: 'epubcfi(/6/4!/4/8/1:0)', fraction: 0.21, reason: 'page' } as never)
+        progress.cancelScheduledSave()
+        progress.onRelocate({ cfi: 'epubcfi(/6/4!/4/10/1:0)', fraction: 0.22, reason: 'navigation' } as never, 'audiobook')
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(mockApi.mock.calls.some(([, opts]) => (opts as RequestInit | undefined)?.method === 'PUT')).toBe(false)
+        expect(progress.cfi.value).toBe('epubcfi(/6/4!/4/10/1:0)')
+
+        const saved = makeOkResponse({ cfi: 'epubcfi(/6/4!/4/10/1:12)', percentage: 24, textUpdatedAt: LATER })
+        mockApi.mockResolvedValueOnce(saved)
+        expect(await progress.checkForNewerPosition()).not.toBeNull()
+        progress.noteAudiobookSave(Date.parse(LATER))
+        mockApi.mockResolvedValueOnce(saved)
+        expect(await progress.checkForNewerPosition()).toBeNull()
+      })
+
+      it('does not offer a place again that it was told is known', async () => {
+        const progress = await openAt('epubcfi(/6/4!/4/2/1:0)')
+        const elsewhere = makeOkResponse({ cfi: 'epubcfi(/6/4!/4/90/1:0)', percentage: 31.6, textUpdatedAt: LATER })
+        mockApi.mockResolvedValueOnce(elsewhere)
+        progress.noteNewerPosition((await progress.checkForNewerPosition())!)
+        mockApi.mockResolvedValueOnce(elsewhere)
+        expect(await progress.checkForNewerPosition()).toBeNull()
+      })
+
       it('does not ask while a save is waiting', async () => {
         const progress = await openAt('epubcfi(/6/4!/4/2/1:0)')
         progress.onRelocate({ cfi: 'epubcfi(/6/4!/4/8/1:0)', fraction: 0.21, reason: 'page' } as never)

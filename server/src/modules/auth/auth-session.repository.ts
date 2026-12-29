@@ -47,9 +47,9 @@ export class AuthSessionRepository {
     return this.db.query.authSessions.findFirst({ where: eq(schema.authSessions.id, id) });
   }
 
-  async isActive(id: number, userId: number, tokenVersion: number, authenticationMethod: string) {
+  async findActive(id: number, userId: number, tokenVersion: number, authenticationMethod: string) {
     const [row] = await this.db
-      .select({ id: schema.authSessions.id })
+      .select({ id: schema.authSessions.id, deviceLabel: schema.authSessions.deviceLabel })
       .from(schema.authSessions)
       .where(
         and(
@@ -62,7 +62,24 @@ export class AuthSessionRepository {
         ),
       )
       .limit(1);
-    return !!row;
+    return row ?? null;
+  }
+
+  /** Of these sign-ins of one user on the web, those nobody ended, and that ran out after `ranOutAfter` if they did. Never lets anybody in. */
+  async findForDeviceAlerts(ids: readonly number[], userId: number, tokenVersion: number, ranOutAfter: Date) {
+    return this.db
+      .select({ id: schema.authSessions.id, authenticationMethod: schema.authSessions.authenticationMethod })
+      .from(schema.authSessions)
+      .where(
+        and(
+          inArray(schema.authSessions.id, [...ids]),
+          eq(schema.authSessions.userId, userId),
+          eq(schema.authSessions.tokenVersion, tokenVersion),
+          eq(schema.authSessions.clientKind, 'web'),
+          isNull(schema.authSessions.revokedAt),
+          gt(schema.authSessions.expiresAt, ranOutAfter),
+        ),
+      );
   }
 
   async exchange(params: {
@@ -71,10 +88,9 @@ export class AuthSessionRepository {
     tokenVersion: number;
     tokenHashes: string[];
     expiresAt: Date;
-    now: Date;
     graceMs: number;
   }): Promise<ExchangeResult> {
-    const { sessionId, userId, tokenVersion, tokenHashes, expiresAt, now, graceMs } = params;
+    const { sessionId, userId, tokenVersion, tokenHashes, expiresAt, graceMs } = params;
     return this.db.transaction(async (tx) => {
       // Account security changes lock the user first. Use the same order for issuance/rotation.
       const [user] = await tx
@@ -87,6 +103,8 @@ export class AuthSessionRepository {
         .from(schema.authSessions)
         .where(and(eq(schema.authSessions.id, sessionId), eq(schema.authSessions.userId, userId)))
         .for('update');
+      // Read after the locks: stamped any earlier, a request queued behind a rotation looks older than it and reads as reuse.
+      const now = new Date();
       if (
         !user?.active ||
         user.tokenVersion !== tokenVersion ||

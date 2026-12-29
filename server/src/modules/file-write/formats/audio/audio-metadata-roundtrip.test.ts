@@ -8,7 +8,7 @@ import { promisify } from 'util';
 import { createRequire } from 'module';
 
 import { createBookWriteFieldMask } from '../../file-write.constants';
-import { M4aAudioFormatWriter, M4bAudioFormatWriter, Mp3AudioFormatWriter } from './audio-format-writer';
+import { FlacAudioFormatWriter, M4aAudioFormatWriter, M4bAudioFormatWriter, Mp3AudioFormatWriter } from './audio-format-writer';
 import { AudioMetadataEmbedder } from './audio-metadata-embedder';
 import { writeMp4FreeformTags } from './mp4-freeform-tags';
 
@@ -104,6 +104,35 @@ describe('audio metadata round-trip', () => {
       }),
     );
     expect(extracted.authors).toEqual([{ name: 'Author One', sortName: null }]);
+  });
+
+  it.each([
+    ['flac', FlacAudioFormatWriter],
+    ['mp3', Mp3AudioFormatWriter],
+  ] as const)('reads back the edited date despite an older RELEASEDATE tag in %s', async (extension, Writer) => {
+    const filePath = join(tempDir, 'date.' + extension);
+    await execFile(ffmpegPath, [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=44100:cl=mono',
+      '-t',
+      '1',
+      '-metadata',
+      'releasedate=1998',
+      filePath,
+    ]);
+    const writer = new Writer(new AudioMetadataEmbedder({ ffmpegPath, ffprobePath, scanReader: 'builtin' }));
+    await writer.write(
+      filePath,
+      { publishedDate: '2025-09-08', publishedYear: 2025 },
+      { dryRun: false, fieldMask: new Set(['publishedDate', 'publishedYear']) },
+    );
+
+    const { extractAudioMetadata } = await import('../../../metadata/extractors/audio.extractor.js');
+    expect(await extractAudioMetadata(filePath)).toMatchObject({ publishedDate: '2025-09-08', publishedYear: 2025 });
   });
 
   it('preserves MP3 chapter boundaries across repeated metadata writes', async () => {

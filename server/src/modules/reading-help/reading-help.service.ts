@@ -50,7 +50,7 @@ const CAREFUL_MAX_OUTPUT_TOKENS = 6_000;
 const CACHE_UNUSED_DAYS = 180;
 const CACHE_MAX_BYTES = 64 * 1024 * 1024;
 /** A recap reads one stretch of pages; the other kinds read passages gathered across the book. */
-const ONE_PASSAGE_KINDS: readonly ReadingHelpKind[] = ['recap-note', 'recap-stop'];
+const ONE_PASSAGE_KINDS: readonly ReadingHelpKind[] = ['recap-note', 'recap-stop', 'recap-beat'];
 
 export function readingHelpError(code: ReadingHelpErrorCode, message: string): HttpException {
   const body = { message, errorCode: code };
@@ -85,6 +85,9 @@ export function readingHelpCacheKey(request: ReadingHelpRequest, choice: Pick<Ai
     term: request.term ?? null,
     scope: request.scope ?? 'book',
     passages: request.passages,
+    // Only a question has these, so the other kinds hash as they always have.
+    ...(request.question === undefined ? {} : { question: request.question }),
+    ...(request.notes === undefined || request.notes.length === 0 ? {} : { notes: request.notes }),
   };
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
@@ -115,6 +118,11 @@ export class ReadingHelpService {
       careful: hasModel(slots.careful),
       passageTokens: READING_HELP_PASSAGE_TOKENS,
     };
+  }
+
+  /** Whether an answer could be written now, for a caller inside the server. */
+  async isOn(): Promise<boolean> {
+    return this.appInfo(await this.settings.snapshot()).enabled;
   }
 
   /**
@@ -201,6 +209,8 @@ export class ReadingHelpService {
       term: request.term,
       scope: request.scope ?? 'book',
       passages: request.passages,
+      question: request.question,
+      notes: request.notes,
     });
     const timeout = AbortSignal.timeout(careful ? READING_HELP_CAREFUL_TIMEOUT_MS : READING_HELP_FAST_TIMEOUT_MS);
     const signal = AbortSignal.any([timeout, hangUp]);
@@ -289,8 +299,14 @@ function checkShape(request: ReadingHelpRequest): void {
   if ((request.kind === 'term' || request.kind === 'description') && !request.term?.trim()) {
     throw new BadRequestException('A term or description needs the term asked about');
   }
+  if (request.kind === 'question') {
+    if (!request.question?.trim()) throw new BadRequestException('A question needs the question asked');
+    if (request.term !== undefined || request.scope !== undefined) throw new BadRequestException('A question takes no term or scope');
+  } else if (request.question !== undefined || request.notes !== undefined) {
+    throw new BadRequestException('Only a question takes a question or notes');
+  }
   if (ONE_PASSAGE_KINDS.includes(request.kind) && request.passages.length !== 1) {
-    throw new BadRequestException('A recap note or stop carries exactly one passage');
+    throw new BadRequestException('A recap carries exactly one passage');
   }
   const total = request.passages.reduce((sum, passage) => sum + passage.length, 0);
   if (total > READING_HELP_MAX_TOTAL_LENGTH) throw new BadRequestException('The passages are longer than one answer reads');

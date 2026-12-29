@@ -16,6 +16,7 @@ import {
 } from '@bookorbit/types';
 
 import { DB } from '../../db';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import type { NewAuditLog } from '../../db/schema';
 
@@ -92,6 +93,11 @@ const TARGET_LABELS: Partial<Record<AuditResource, { table: PgTable; id: PgColum
   },
   [AuditResource.Author]: { table: schema.authors, id: schema.authors.id, label: sql`${schema.authors.name}` },
   [AuditResource.ApiKey]: { table: schema.apiKeys, id: schema.apiKeys.id, label: sql`${schema.apiKeys.name}` },
+  [AuditResource.NotificationChannel]: {
+    table: schema.notificationChannels,
+    id: schema.notificationChannels.id,
+    label: sql`${schema.notificationChannels.name}`,
+  },
   [AuditResource.AiConnection]: { table: schema.aiConnections, id: schema.aiConnections.id, label: sql`${schema.aiConnections.name}` },
 };
 
@@ -235,7 +241,7 @@ export class AuditRepository {
       query.dateTo ? lte(log.createdAt, query.dateTo) : undefined,
       pattern ? or(ilike(log.actorUsername, pattern), ilike(log.ip, pattern), sql`${log.meta}->>'attemptedUsername' ILIKE ${pattern}`) : undefined,
     );
-    const day = sql<string>`to_char(${log.createdAt} at time zone ${query.tz}, 'YYYY-MM-DD')`;
+    const day = sql<string>`to_char(${log.createdAt} at time zone ${postgresTimeZone(query.tz)}, 'YYYY-MM-DD')`;
     const groups = this.db
       .select({
         day: day.as('day'),

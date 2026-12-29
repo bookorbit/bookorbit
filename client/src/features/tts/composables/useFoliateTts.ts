@@ -1,17 +1,9 @@
 import { ref } from 'vue'
+import { createPageMarker, type PageContent } from '@/features/reader/epub/lib/page-marker'
 import * as ttsApi from '../api/tts.api'
 
-interface FoliateContent {
-  index: number
-  doc?: Document
-  overlayer?: {
-    add(key: string, range: Range, draw: (rects: DOMRectList, opts: unknown) => Element, options: unknown): void
-    remove(key: string): void
-  }
-}
-
 interface FoliateRenderer extends EventTarget {
-  getContents?: () => FoliateContent[]
+  getContents?: () => PageContent[]
   scrollToAnchor?: (anchor: Range, select?: boolean) => Promise<void>
 }
 
@@ -21,7 +13,6 @@ interface FoliateViewElement extends HTMLElement {
 }
 
 const TTS_HIGHLIGHT_KEY = '__tts_highlight__'
-const TTS_HIGHLIGHT_COLOR = '#4FC3F7'
 
 // Block-level tags, kept identical to Foliate's TTS block segmentation
 // (public/assets/foliate/tts.js) and the server extractor
@@ -71,25 +62,7 @@ let chapterBlockRanges: Range[] = []
 let cachedVisibleRange: Range | null = null
 let relocateCleanup: (() => void) | null = null
 
-function createSvgElement(tag: string): SVGElement {
-  return document.createElementNS('http://www.w3.org/2000/svg', tag)
-}
-
-function drawHighlight(rects: DOMRectList, options?: { color?: string }): Element {
-  const g = createSvgElement('g')
-  g.setAttribute('fill', options?.color ?? 'red')
-  ;(g as SVGGElement).style.opacity = 'var(--overlayer-highlight-opacity, .3)'
-  ;(g as SVGGElement).style.mixBlendMode = 'var(--overlayer-highlight-blend-mode, normal)'
-  for (const { left, top, height, width } of rects) {
-    const rect = createSvgElement('rect')
-    rect.setAttribute('x', String(left))
-    rect.setAttribute('y', String(top))
-    rect.setAttribute('height', String(height))
-    rect.setAttribute('width', String(width))
-    g.append(rect)
-  }
-  return g
-}
+const marker = createPageMarker(TTS_HIGHLIGHT_KEY, () => rendererRef?.getContents?.() ?? [])
 
 function rangeText(range: Range): string {
   return range.toString().trim()
@@ -120,38 +93,6 @@ function collectBlockRanges(doc: Document): Range[] {
   last.setEndAfter(body.lastChild ?? body)
   if (rangeText(last)) ranges.push(last)
   return ranges
-}
-
-function getContentForRange(range: Range): FoliateContent | null {
-  const contents = rendererRef?.getContents?.()
-  if (!contents?.length) return null
-  const rangeDoc = range.commonAncestorContainer.ownerDocument
-  return contents.find((content) => content.doc === rangeDoc) ?? contents[0] ?? null
-}
-
-function applyHighlight(range: Range) {
-  try {
-    const content = getContentForRange(range)
-    const overlayer = content?.overlayer ?? rendererRef?.getContents?.()[0]?.overlayer
-    if (!overlayer) return
-    const ctor = overlayer.constructor as { highlight?: (rects: DOMRectList, options?: { color?: string }) => Element } | undefined
-    const draw = ctor?.highlight ?? drawHighlight
-    overlayer.remove(TTS_HIGHLIGHT_KEY)
-    overlayer.add(TTS_HIGHLIGHT_KEY, range, draw as (rects: DOMRectList, opts: unknown) => Element, {
-      color: TTS_HIGHLIGHT_COLOR,
-    })
-  } catch {
-    // Overlayer may not be attached yet on the very first paint; safe to ignore.
-  }
-}
-
-function clearHighlight() {
-  try {
-    const contents = rendererRef?.getContents?.() ?? []
-    for (const content of contents) content.overlayer?.remove(TTS_HIGHLIGHT_KEY)
-  } catch {
-    // Ignore - overlayer may have been torn down already.
-  }
 }
 
 function scrollRangeIntoView(range: Range) {
@@ -191,7 +132,7 @@ export function useFoliateTts() {
   }
 
   function clearFoliateSource() {
-    clearHighlight()
+    marker.clear()
     relocateCleanup?.()
     relocateCleanup = null
     rendererRef = null
@@ -225,7 +166,7 @@ export function useFoliateTts() {
   function highlightBlock(blockIndex: number, scrollIntoView = true): boolean {
     const range = chapterBlockRanges[blockIndex]
     if (!range) return false
-    applyHighlight(range)
+    marker.mark(range)
     if (scrollIntoView) scrollRangeIntoView(range)
     return true
   }
@@ -247,7 +188,7 @@ export function useFoliateTts() {
       const range = anchor(content.doc)
       const blockIndex = getBlockIndexForRange(range)
       if (blockIndex >= 0) return highlightBlock(blockIndex, false)
-      applyHighlight(range)
+      marker.mark(range)
       return true
     } catch {
       return false
@@ -271,7 +212,7 @@ export function useFoliateTts() {
     highlightBlock,
     showResumeHighlightFromCfi,
     showResumeHighlightFromBlock,
-    clearHighlight,
+    clearHighlight: marker.clear,
     getServerTextBlocks,
   }
 }

@@ -3,29 +3,45 @@ import { tmpdir } from 'os';
 import { basename, join } from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildNameExcludeMatcher, walkDirectoryTree, type WalkedDirectory } from './fs-walk.utils';
+import { buildPathExcludeMatcher, walkDirectoryTree, type WalkedDirectory } from './fs-walk.utils';
 
-describe('buildNameExcludeMatcher', () => {
-  it('matches nothing when no patterns are given', () => {
-    const matcher = buildNameExcludeMatcher([]);
+describe('buildPathExcludeMatcher', () => {
+  const root = join(tmpdir(), '#SyncVersion', 'library');
+  const match = (pattern: string, path: string) => buildPathExcludeMatcher(root, [pattern])(join(root, path));
 
-    expect(matcher('anything')).toBe(false);
+  it.each(['#SyncVersion', '#Sync*', '**/#SyncVersion', '**/#SyncVersion/**'])(
+    'matches %s at every depth and prunes the folder itself',
+    (pattern) => {
+      expect(match(pattern, '#SyncVersion')).toBe(true);
+      expect(match(pattern, 'A/B/#SyncVersion')).toBe(true);
+      expect(match(pattern, 'A/B/#SyncVersion/Old/book.epub')).toBe(true);
+      expect(match(pattern, 'A/B/Other#SyncVersion/book.epub')).toBe(false);
+      expect(match(pattern, 'A/B/book.epub')).toBe(false);
+      expect(match(pattern, '')).toBe(false);
+    },
+  );
+
+  it('anchors slash patterns to the library and keeps a single star inside a segment', () => {
+    expect(match('#SyncVersion/**', '#SyncVersion/old.epub')).toBe(true);
+    expect(match('#SyncVersion/**', 'Author/#SyncVersion/old.epub')).toBe(false);
+    expect(match('*/samples/*.epub', 'A/samples/old.epub')).toBe(true);
+    expect(match('*/samples/*.epub', 'A/B/samples/old.epub')).toBe(false);
+    expect(match('*/samples/*.epub', 'A/samples/B/old.epub')).toBe(false);
+    expect(match('**/a/**/b/*.epub', 'a/a/b/more/b/book.epub')).toBe(true);
+    expect(match('**/a/**/b/*.epub', 'a/b/book.epub')).toBe(true);
+    expect(match('**/a/**/b/*.epub', 'a/b/book.pdf')).toBe(false);
   });
 
-  it('matches a literal name exactly and a wildcard pattern loosely', () => {
-    const matcher = buildNameExcludeMatcher(['@eaDir', '*.part']);
-
-    expect(matcher('@eaDir')).toBe(true);
-    expect(matcher('@eaDirectory')).toBe(false);
-    expect(matcher('episode.mp3.part')).toBe(true);
-    expect(matcher('episode.mp3')).toBe(false);
-  });
-
-  it('treats regex metacharacters in a pattern as literal text', () => {
-    const matcher = buildNameExcludeMatcher(['a.b*']);
-
-    expect(matcher('a.bc')).toBe(true);
-    expect(matcher('axbc')).toBe(false);
+  it('keeps bare name wildcards and literal punctuation, including # and regex characters', () => {
+    const excluded = buildPathExcludeMatcher(root, ['@eaDir', '*.part', 'a.b*', '#[x]?*end', 'ab*bc']);
+    expect(excluded(join(root, '@eaDir', 'a'))).toBe(true);
+    expect(excluded(join(root, '@eaDirectory', 'a'))).toBe(false);
+    expect(excluded(join(root, 'A', 'episode.mp3.part'))).toBe(true);
+    expect(excluded(join(root, 'a.bc'))).toBe(true);
+    expect(excluded(join(root, 'axbc'))).toBe(false);
+    expect(excluded(join(root, '#[x]?end'))).toBe(true);
+    expect(excluded(join(root, 'abc'))).toBe(false);
+    expect(buildPathExcludeMatcher(root, [])(join(root, 'anything'))).toBe(false);
   });
 });
 
@@ -69,7 +85,7 @@ describe('walkDirectoryTree', () => {
     await writeFile(join(root, '.hidden', 'inside.mp3'), 'b');
     await writeFile(join(root, 'kept.mp3'), 'c');
 
-    const { visited } = await collect({ shouldExclude: buildNameExcludeMatcher(['@eaDir']) });
+    const { visited } = await collect({ excludePath: buildPathExcludeMatcher(root, ['@eaDir']) });
 
     expect(visited).toHaveLength(1);
     expect(visited[0]!.filePaths.map((file) => basename(file))).toEqual(['kept.mp3']);

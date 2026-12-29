@@ -1,0 +1,68 @@
+diff --git a/dist/align/ctc/Aligner.d.ts b/dist/align/ctc/Aligner.d.ts
+index 391b79b08e7b334ca273ab90597bd1479811b974..97e053ffe9f913fc1c91750f7ed4822df68dafa4 100644
+--- a/dist/align/ctc/Aligner.d.ts
++++ b/dist/align/ctc/Aligner.d.ts
+@@ -20,6 +20,8 @@ export interface AlignOptions {
+     dropUnread?: boolean | null | undefined;
+     decisions?: AlignmentDecisions | null | undefined;
+     autoExclude?: boolean | null | undefined;
++    /** False writes empty audio files: the overlays and their timings stay, the narration does not. */
++    embedAudio?: boolean | null | undefined;
+ }
+ /**
+  * Audio files and emission files are paired by index, so both lists have to
+@@ -74,6 +76,7 @@ export declare class Aligner {
+     private abortSignal?;
+     private behaviour;
+     private exclusions;
++    private embedAudio;
+     private audiofileFrames;
+     private audiofileEmissionTimings;
+     /** Frames to add to a first or last character spike to reach the word's edge */
+@@ -91,7 +94,7 @@ export declare class Aligner {
+     private droppedSlots;
+     private audioChapters;
+     private titles;
+-    constructor(epub: Epub, audiofiles: string[], emissionsReader: EmissionsReader, granularity: "sentence" | "word" | null | undefined, textRef: "id-fragment" | "text-fragment" | null | undefined, languageOverride?: Intl.Locale | null | undefined, logger?: Logger | null | undefined, abortSignal?: AbortSignal | null | undefined, behaviour?: RangeBehaviour, exclusions?: ExclusionOptions);
++    constructor(epub: Epub, audiofiles: string[], emissionsReader: EmissionsReader, granularity: "sentence" | "word" | null | undefined, textRef: "id-fragment" | "text-fragment" | null | undefined, languageOverride?: Intl.Locale | null | undefined, logger?: Logger | null | undefined, abortSignal?: AbortSignal | null | undefined, behaviour?: RangeBehaviour, exclusions?: ExclusionOptions, embedAudio?: boolean);
+     private excludedAudio;
+     private getChapterSentences;
+     private writeAlignedChapter;
+diff --git a/dist/align/ctc/Aligner.js b/dist/align/ctc/Aligner.js
+index fd145a49fc1cdf65cdb0f5d05ec3b798975cb33a..6d74d8c8ac9eee9990fb88cdad1834c556b01ea0 100644
+--- a/dist/align/ctc/Aligner.js
++++ b/dist/align/ctc/Aligner.js
+@@ -209,8 +209,9 @@ export class Aligner {
+     droppedSlots = new Set();
+     audioChapters = [];
+     titles = new Map();
+-    constructor(epub, audiofiles, emissionsReader, granularity, textRef, languageOverride, logger, abortSignal, behaviour = LEGACY_RANGE_BEHAVIOUR, exclusions = NO_EXCLUSIONS) {
++    constructor(epub, audiofiles, emissionsReader, granularity, textRef, languageOverride, logger, abortSignal, behaviour = LEGACY_RANGE_BEHAVIOUR, exclusions = NO_EXCLUSIONS, embedAudio = true) {
+         this.epub = epub;
++        this.embedAudio = embedAudio;
+         this.audiofiles = audiofiles;
+         this.emissionsReader = emissionsReader;
+         this.languageOverride = languageOverride;
+@@ -326,7 +327,8 @@ export class Aligner {
+             // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+             const duration = this.audioFileDurations[audiofile];
+             this.totalDuration += duration;
+-            const audio = await readFile(audiofile);
++            // Timings are all some callers need; the entry stays so clip lengths still resolve.
++            const audio = this.embedAudio ? await readFile(audiofile) : new Uint8Array();
+             const mediaType = MediaType.fromPath(base)?.mime;
+             await this.epub.addManifestItem({
+                 id,
+diff --git a/dist/align/ctc/align.js b/dist/align/ctc/align.js
+index 95fa46e8559a1e9fd287db4218a512b55255045a..8ca4b418b2bd62535a421d4e8ca8defd64e325d5 100644
+--- a/dist/align/ctc/align.js
++++ b/dist/align/ctc/align.js
+@@ -99,7 +99,7 @@ export async function ctcAlign(input, output, emissionsDir, audiobookDir, option
+         const aligner = new Aligner(epub, audiobookFiles, emissions, options.granularity, options.textRef, options.primaryLocale, options.logger, options.signal, rangeBehaviour(options), {
+             decisions: options.decisions ?? NO_DECISIONS,
+             autoExclude: options.autoExclude ?? true,
+-        });
++        }, options.embedAudio ?? true);
+         const timing = await aligner.alignBook(options.onProgress);
+         if (outFormat === "epub") {
+             await epub.saveAndClose();

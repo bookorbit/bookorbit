@@ -23,7 +23,7 @@ const PUSH_DOWN_PAGE = 100;
 const CONVERSION_BUDGET_PER_REQUEST = 20;
 const TOMBSTONE_RETENTION_DAYS = 90;
 const PURGE_CANDIDATES_PER_REQUEST = 50;
-const TITLE_MAX_LENGTH = 500;
+const BOOKMARK_TITLE_PREFIX = /^.{0,500}/su;
 /** Fewer applied dogears than this are never read as a lost copy, so deleting a book's only one still works. */
 const LOST_COPY_MIN_LINKED = 2;
 
@@ -445,9 +445,9 @@ export class KoreaderBookmarkExchangeService {
    */
   private titleFor(change: KoreaderBookmarkDto): string {
     const note = change.note?.trim();
-    if (note) return note.slice(0, TITLE_MAX_LENGTH);
+    if (note) return note.match(BOOKMARK_TITLE_PREFIX)![0];
     const chapter = change.chapter?.trim();
-    if (chapter) return chapter.slice(0, TITLE_MAX_LENGTH);
+    if (chapter) return chapter;
     if (change.pageno != null) return `p. ${change.pageno}`;
     return 'Bookmark';
   }

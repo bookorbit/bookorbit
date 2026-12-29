@@ -46,8 +46,16 @@ describe('BulkRunNotifier', () => {
         skipped: 2,
         code: null,
       },
+      facts: { kind: 'book-refresh-metadata', total: 40, succeeded: 38, failed: 0, skipped: 2 },
       scope: { kind: 'user', userId: 7 },
     });
+  });
+
+  it('names a reset sort titles run in its notification', async () => {
+    const { notifier, notifications } = setup();
+    await notifier.ended(ended({ kind: 'book-reset-sort-title' }), UNWATCHED);
+
+    expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Finished: Reset sort titles' }));
   });
 
   it('marks a completed run with failed items as a warning', async () => {

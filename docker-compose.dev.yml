@@ -3,7 +3,8 @@ name: bookorbit-dev
 services:
   postgres:
     container_name: bookorbit-dev-db
-    image: pgvector/pgvector:pg18
+    # Check existing databases before switching Debian releases. See docs/POSTGRES_COLLATION.md.
+    image: ${DEV_POSTGRES_IMAGE:-pgvector/pgvector:pg18-trixie}
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DEV_POSTGRES_USER:-bookorbit}

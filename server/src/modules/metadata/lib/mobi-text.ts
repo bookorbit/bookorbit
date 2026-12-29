@@ -1,4 +1,5 @@
 import { findIsbnInText, type IsbnHit, markupToScanText, mergeIsbnHits } from './isbn-detect';
+import type { MobiRecords } from './mobi-records';
 
 // Record 0 (PalmDOC header, then the MOBI header from byte 16):
 //   0   : compression (uint16BE) - 1 none, 2 PalmDOC, 17480 HUFF/CDIC
@@ -17,6 +18,8 @@ const TEXT_WINDOW_FRONT = 20;
 const TEXT_WINDOW_BACK = 10;
 // A text record holds 4096 bytes; the cap only stops a corrupt record from growing without bound.
 const MAX_RECORD_TEXT_BYTES = 16 * 1024;
+/** A text record and its trailing entries; one past this is damaged and is passed over. */
+const MAX_TEXT_RECORD_BYTES = 1024 * 1024;
 
 /** Decompress one PalmDOC (LZ77) text record. Stops at the first corrupt back-reference. */
 export function decompressPalmDoc(data: Buffer): Buffer {
@@ -73,26 +76,25 @@ function trailingEntriesSize(record: Buffer, flags: number): number {
  * The front and back text of a MOBI/AZW3 file as plain text, one passage per window. Null when
  * the text cannot be read here: DRM, HUFF/CDIC compression, or a header that does not add up.
  */
-export function readMobiTextWindows(buf: Buffer, recordOffsets: number[]): string[] | null {
-  const recordAt = (index: number) => buf.subarray(recordOffsets[index], recordOffsets[index + 1] ?? buf.length);
-  const rec0 = recordAt(0);
+export async function readMobiTextWindows(rec0: Buffer, records: MobiRecords): Promise<string[] | null> {
   if (rec0.length < 32) return null;
 
   const compression = rec0.readUInt16BE(0);
   if (rec0.readUInt16BE(12) !== 0) return null;
   if (compression !== COMPRESSION_NONE && compression !== COMPRESSION_PALMDOC) return null;
 
-  const textRecordCount = Math.min(rec0.readUInt16BE(8), recordOffsets.length - 1);
+  const textRecordCount = Math.min(rec0.readUInt16BE(8), records.offsets.length - 1);
   const headerLength = rec0.readUInt32BE(20);
   const extraFlags =
     headerLength >= EXTRA_FLAGS_MIN_HEADER_LENGTH && rec0.length >= EXTRA_FLAGS_OFFSET + 2 ? rec0.readUInt16BE(EXTRA_FLAGS_OFFSET) : 0;
   const decoder = new TextDecoder(rec0.readUInt32BE(28) === ENCODING_UTF8 ? 'utf-8' : 'windows-1252');
 
   // A run of records is decoded as one buffer so a character or ISBN split across records survives.
-  const readRun = (first: number, last: number): string => {
+  const readRun = async (first: number, last: number): Promise<string> => {
     const chunks: Buffer[] = [];
     for (let index = first; index <= last; index++) {
-      const record = recordAt(index);
+      const record = await records.read(index, MAX_TEXT_RECORD_BYTES);
+      if (!record) continue;
       const textLength = record.length - trailingEntriesSize(record, extraFlags);
       if (textLength <= 0) continue;
       const raw = record.subarray(0, textLength);
@@ -102,12 +104,12 @@ export function readMobiTextWindows(buf: Buffer, recordOffsets: number[]): strin
   };
 
   if (textRecordCount < 1) return [];
-  if (textRecordCount <= TEXT_WINDOW_FRONT + TEXT_WINDOW_BACK) return [readRun(1, textRecordCount)];
-  return [readRun(1, TEXT_WINDOW_FRONT), readRun(textRecordCount - TEXT_WINDOW_BACK + 1, textRecordCount)];
+  if (textRecordCount <= TEXT_WINDOW_FRONT + TEXT_WINDOW_BACK) return [await readRun(1, textRecordCount)];
+  return [await readRun(1, TEXT_WINDOW_FRONT), await readRun(textRecordCount - TEXT_WINDOW_BACK + 1, textRecordCount)];
 }
 
 /** Every ISBN printed in the front and back text of a MOBI/AZW3 file, or null when its text cannot be read. */
-export function collectMobiIsbnHits(buf: Buffer, recordOffsets: number[]): IsbnHit[] | null {
-  const passages = readMobiTextWindows(buf, recordOffsets);
+export async function collectMobiIsbnHits(rec0: Buffer, records: MobiRecords): Promise<IsbnHit[] | null> {
+  const passages = await readMobiTextWindows(rec0, records);
   return passages === null ? null : mergeIsbnHits(passages.map((passage) => findIsbnInText(passage)));
 }

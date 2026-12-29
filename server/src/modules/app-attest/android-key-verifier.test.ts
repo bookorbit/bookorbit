@@ -5,6 +5,7 @@ import { verifyAndroidAssertion, verifyAndroidAttestation, type AndroidAttestati
 import { AppAttestVerificationError } from './app-attest-verifier';
 import { androidKeyAttestPolicy, BOOKORBIT_ANDROID_DEBUG_PACKAGE } from './app-attest.policy';
 import { GOOGLE_KEY_ATTESTATION_ROOTS } from './google-attestation-roots';
+import { GRAPHENEOS_VERIFIED_BOOT_KEYS } from './grapheneos-boot-keys';
 import {
   androidAssertion,
   androidChain,
@@ -68,6 +69,8 @@ describe('verifyAndroidAttestation', () => {
     ['an unverified boot', { verifiedBootState: VERIFIED_BOOT_STATE.unverified }, 'device boot is not verified'],
     ['a failed boot', { verifiedBootState: VERIFIED_BOOT_STATE.failed }, 'device boot is not verified'],
     ['a software keystore', { securityLevel: 0, softwareOnly: true }, 'key is not hardware backed'],
+    ['a software KeyMint behind a hardware attestation', { keyMintSecurityLevel: 0 }, 'key is not hardware backed'],
+    ['a software attestation of a hardware KeyMint', { securityLevel: 0, keyMintSecurityLevel: 1 }, 'key is not hardware backed'],
     ['another package', { packageName: 'com.example.reader' }, 'app id is not allowed'],
     ['another signing certificate', { signatureDigest: Buffer.alloc(32, 1) }, 'app id is not allowed'],
     ['no application id', { withoutApplicationId: true }, 'attestation names no application'],
@@ -143,6 +146,94 @@ describe('verifyAndroidAttestation', () => {
     expect(reason(() => verify({}, (chain) => ({ ...androidKeyAttestPolicy('production'), trustedRoots: [chain.rootPem] })))).toBe(
       'app id is not allowed',
     );
+  });
+});
+
+describe('verified boot on a self-signed OS', () => {
+  const listed = Buffer.from(GRAPHENEOS_VERIFIED_BOOT_KEYS[0], 'hex');
+  const oneByteOff = Buffer.from(listed);
+  oneByteOff[31] ^= 1;
+  const grapheneOs = { verifiedBootState: VERIFIED_BOOT_STATE.selfSigned, deviceLocked: true, verifiedBootKey: listed };
+
+  /** The production policy as shipped, pointed at the fixture's root and signing certificate. */
+  const production = (chain: AndroidChain): AndroidAttestationPolicy => ({
+    ...androidKeyAttestPolicy('production'),
+    apps: productionPolicy(chain).apps,
+    trustedRoots: [chain.rootPem],
+  });
+
+  it.each(GRAPHENEOS_VERIFIED_BOOT_KEYS)('counts a locked phone on the GrapheneOS build signed with %s', (key) => {
+    expect(verify({ ...grapheneOs, verifiedBootKey: Buffer.from(key, 'hex') }, production).verifiedBoot).toBe(true);
+  });
+
+  it('counts a locked phone on its manufacturer OS, as before', () => {
+    expect(verify({}, production).verifiedBoot).toBe(true);
+  });
+
+  it.each([
+    ['another boot key', { verifiedBootKey: Buffer.alloc(32, 7) }],
+    ['an all-zero boot key', { verifiedBootKey: Buffer.alloc(32) }],
+    ['a listed key one bit off', { verifiedBootKey: oneByteOff }],
+    ['the start of a listed key', { verifiedBootKey: listed.subarray(0, 31) }],
+    ['a listed key with a byte added', { verifiedBootKey: Buffer.concat([listed, Buffer.alloc(1)]) }],
+    ['an empty boot key', { verifiedBootKey: Buffer.alloc(0) }],
+    ['a listed key only the OS claims', { verifiedBootKey: Buffer.alloc(32, 7), softwareBootKeyClaim: listed }],
+    ['a listed key on an unlocked manufacturer boot', { verifiedBootState: VERIFIED_BOOT_STATE.verified, deviceLocked: false }],
+  ])('registers but does not count %s', (_name, spec) => {
+    expect(verify({ ...grapheneOs, ...spec }, production).verifiedBoot).toBe(false);
+  });
+
+  it.each([
+    ['an unlocked phone', { deviceLocked: false }, 'device boot is not verified'],
+    ['an unverified boot', { verifiedBootState: VERIFIED_BOOT_STATE.unverified }, 'device boot is not verified'],
+    ['a failed boot', { verifiedBootState: VERIFIED_BOOT_STATE.failed }, 'device boot is not verified'],
+    ['a software keystore', { securityLevel: 0, softwareOnly: true }, 'key is not hardware backed'],
+    ['another package', { packageName: 'com.example.reader' }, 'app id is not allowed'],
+    ['another signing certificate', { signatureDigest: Buffer.alloc(32, 1) }, 'app id is not allowed'],
+  ])('still refuses %s that reports a listed key', (_name, spec, expected) => {
+    expect(reason(() => verify({ ...grapheneOs, ...spec }, production))).toBe(expected);
+  });
+
+  it('does not count a listed key from a software keystore, even outside production', () => {
+    const development = (chain: AndroidChain) => ({
+      ...productionPolicy(chain),
+      ...{ allowDevelopment: true, trustedBootKeys: GRAPHENEOS_VERIFIED_BOOT_KEYS },
+    });
+    expect(verify({ ...grapheneOs, securityLevel: 0, softwareOnly: true }, development).verifiedBoot).toBe(false);
+  });
+
+  it.each([VERIFIED_BOOT_STATE.unverified, VERIFIED_BOOT_STATE.failed])(
+    'does not count a listed key in boot state %s, even where a development server registers it',
+    (verifiedBootState) => {
+      const development = (chain: AndroidChain) => ({ ...production(chain), allowDevelopment: true });
+      expect(verify({ ...grapheneOs, verifiedBootState }, development).verifiedBoot).toBe(false);
+    },
+  );
+
+  it('does not count a listed key on a chain only a development server would trust', () => {
+    const development = (chain: AndroidChain) => ({ ...production(chain), allowDevelopment: true, trustedRoots: GOOGLE_KEY_ATTESTATION_ROOTS });
+    expect(verify(grapheneOs, development).verifiedBoot).toBe(false);
+  });
+
+  it('does not count a listed key on an unlocked phone, even where a development server registers it', () => {
+    const development = (chain: AndroidChain) => ({ ...production(chain), allowDevelopment: true });
+    expect(verify({ ...grapheneOs, deviceLocked: false }, development).verifiedBoot).toBe(false);
+  });
+
+  it('takes no root of trust from the OS when the hardware states none', () => {
+    const spec = { ...grapheneOs, withoutHardwareRootOfTrust: true, softwareBootKeyClaim: listed };
+    expect(reason(() => verify(spec, production))).toBe('attestation has no root of trust');
+  });
+
+  it('counts no self-signed OS under a policy that lists none', () => {
+    expect(verify(grapheneOs).verifiedBoot).toBe(false);
+  });
+
+  /** Every key here opens release-only routes, so changing the list means changing this digest too. */
+  it('lists exactly the keys GrapheneOS publishes', () => {
+    const digest = createHash('sha256').update(GRAPHENEOS_VERIFIED_BOOT_KEYS.join('\n')).digest('hex');
+    expect(new Set(GRAPHENEOS_VERIFIED_BOOT_KEYS).size).toBe(25);
+    expect(digest).toBe('80f888f3bef3cfd3ea290388f64df53a0c9d4027d3cb0415b7cc49b23570b278');
   });
 });
 

@@ -66,6 +66,10 @@ export class MetadataFetchOptionsDto {
 
   @IsIn(PROVIDER_ID_FETCH_MODES)
   providerIdMode!: ProviderIdFetchMode;
+
+  @IsOptional()
+  @IsBoolean()
+  audiobookSourcesForEbooks?: boolean;
 }
 
 @ValidatorConstraint({ name: 'isFieldPreferencesMap', async: false })

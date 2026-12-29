@@ -2,7 +2,7 @@ import { ReadingAttemptEventsService } from '../../user-book-status/reading-atte
 import { createHash } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
-import { isAudioFormat, isComicFormat, type ReadStatus, type ReadStatusSource } from '@bookorbit/types';
+import { isAudioFormat, isComicFormat, type ReadingSessionType, type ReadStatus, type ReadStatusSource } from '@bookorbit/types';
 
 import type {
   SourceBook,
@@ -21,6 +21,7 @@ import {
   clampNonNegative,
   clampPercent,
   emptyCounters,
+  importedReadingSessionPrefix,
   normalizeReadStatus,
   progressMediaKind,
   sourceFileFormat,
@@ -100,6 +101,7 @@ type ReadingSessionUpsert = {
   bookFileId: number | null;
   sessionId: string;
   source: 'web';
+  sessionType: ReadingSessionType;
   startedAt: Date;
   endedAt: Date;
   durationSeconds: number;
@@ -429,7 +431,7 @@ export class UserStateImporter {
     }
 
     const sourceType = planned.plan.snapshot?.sourceType ?? 'booklore';
-    const sessionIdPrefix = `${sourceType}:rs:`;
+    const sessionIdPrefix = importedReadingSessionPrefix(sourceType);
     const batch: ReadingSessionUpsert[] = [];
 
     for (const row of rows) {
@@ -953,6 +955,7 @@ function prepareReadingSessionRow(
     bookId,
     sessionId: buildImportedReadingSessionId(sourceType, row.sourceSessionId),
     source: 'web',
+    sessionType: sourceType === 'audiobookshelf' && row.bookType === 'AUDIOBOOK' ? 'listen' : 'read',
     startedAt,
     endedAt,
     durationSeconds,
@@ -962,7 +965,7 @@ function prepareReadingSessionRow(
 }
 
 function buildImportedReadingSessionId(sourceType: string, sourceSessionId: string): string {
-  const prefix = `${sourceType}:rs:`;
+  const prefix = importedReadingSessionPrefix(sourceType);
   const raw = sourceSessionId.trim();
   const candidate = `${prefix}${raw}`;
   if (candidate.length <= 64) return candidate;

@@ -1,11 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { BookRequestMediaKind, BookRequestStatus } from '@bookorbit/types';
+import { libraryTakesMedium, type BookRequestMediaKind, type BookRequestStatus } from '@bookorbit/types';
 
 import type { BookRequestRow } from '../../../db/schema';
 import { UploadValidatorService } from '../../upload/upload-validator.service';
 import { BookRequestNotifier } from '../book-request-notifier.service';
 import { BookRequestRepository } from '../book-request.repository';
-import { libraryTakesMedium } from '../library-takes-medium';
 
 /**
  * Where a companion can be settled from when the half that just landed brought its format too:

@@ -1,4 +1,6 @@
 import type { ReadingAttemptOutcome } from "./book";
+import type { CawpileRating } from "./cawpile";
+import type { BookIssue } from "./periodical";
 import type { ReadingSessionSource } from "./reading-session";
 import type { ReadingSessionSourceBucket } from "./reading-session-source-bucket";
 
@@ -19,6 +21,8 @@ export type ReadingHistoryItem = {
   authors: string[];
   seriesName: string | null;
   seriesIndex: string | null;
+  /** The issue this book is, when `seriesName` is a magazine. Absent for any other book, and from servers that predate it. */
+  issue?: BookIssue;
   format: string | null;
   pageCount: number | null;
   coverVersion: string | null;
@@ -38,6 +42,8 @@ export type ReadingHistoryItem = {
   rating: number | null;
   /** Fractional rating when present. Fall back to rating. */
   ratingExact?: number | null;
+  /** This read's CAWPILE scores, following `rating`'s fallback. Null when none; absent from servers without `cawpile-ratings`. */
+  cawpile?: CawpileRating | null;
   /** Highlights and journal entries made between the read's start and finish. */
   highlightCount: number;
   journalCount: number;
@@ -134,4 +140,6 @@ export type ReadingHistoryRatingResponse = {
   ratingExact?: number | null;
   /** True when the read is its book's latest completed read, so the book's rating changed too. */
   bookRatingChanged: boolean;
+  /** The read's CAWPILE scores after the write; null when none, absent from servers without `cawpile-ratings`. */
+  cawpile?: CawpileRating | null;
 };

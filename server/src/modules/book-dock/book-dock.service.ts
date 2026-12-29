@@ -28,6 +28,7 @@ import { BookDockFinalizeService, mergeBookDockMetadata } from './book-dock-fina
 import { BookDockGateway } from './book-dock.gateway';
 import { normalizeBookDockMetadata, normalizeBookDockMetadataSources } from './book-dock-metadata.utils';
 import { BookDockProcessingStateService } from './book-dock-processing-state.service';
+import { keepsStoppingServer } from './book-dock-unfinished-reads';
 import { BookDockWatcherService } from './book-dock-watcher.service';
 import { removeEmptiedUnitDirectories } from './library-dock-fs';
 import { inspectEpubMediaOverlayFields } from '../reader/epub/epub-media-overlay-capability';
@@ -696,6 +697,7 @@ function toDto(row: BookDockFileRow, unitFiles: BookDockUnitFileRow[] = []): Boo
     confidence: row.confidence ?? null,
     fetchedMetadataSources: normalizeBookDockMetadataSources(row.fetchedMetadataSources),
     errorMessage: row.errorMessage,
+    errorCode: row.status === 'error' && keepsStoppingServer(row) ? 'stops_server' : null,
     metadataEditedAt: row.metadataEditedAt?.toISOString() ?? null,
     dockId: row.dockId,
     holdReason: isBookDockHoldReason(row.holdReason) ? row.holdReason : null,

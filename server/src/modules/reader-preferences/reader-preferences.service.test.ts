@@ -234,6 +234,15 @@ describe('ReaderPreferencesService', () => {
     expect(mockRepo.upsertDefault).not.toHaveBeenCalled();
   });
 
+  it('accepts audio playback speeds up to 4x and nothing faster', async () => {
+    const audioDefaults = { playbackSpeed: 4, volume: 1, skipBackSeconds: 15, skipForwardSeconds: 30 };
+
+    await service.upsertDefault(3, 'audio', audioDefaults);
+
+    expect(mockRepo.upsertDefault).toHaveBeenCalledWith(3, 'audio', audioDefaults);
+    await expect(service.upsertDefault(3, 'audio', { ...audioDefaults, playbackSpeed: 4.25 })).rejects.toThrow(BadRequestException);
+  });
+
   it('normalizes format group values when deleting defaults', async () => {
     await service.deleteDefault(9, 'AuDiO');
 

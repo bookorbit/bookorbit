@@ -4,6 +4,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
+import { assertPassiveFetch, markResourceInert, narrationContentType } from './epub-resource-policy';
 import { EpubService } from './epub.service';
 
 @Controller('epub')
@@ -31,6 +32,7 @@ export class EpubController {
     @Req() request: FastifyRequest,
     @Res() reply: FastifyReply,
   ) {
+    assertPassiveFetch(request);
     const range = typeof request.headers.range === 'string' ? request.headers.range : undefined;
     const { body, length, contentType, size, status, contentRange } = await this.epubService.streamMediaOverlayFile(
       bookId,
@@ -41,7 +43,8 @@ export class EpubController {
     );
 
     reply.code(status);
-    reply.header('Content-Type', contentType);
+    reply.header('Content-Type', narrationContentType(contentType));
+    markResourceInert(reply);
     reply.header('Accept-Ranges', 'bytes');
     reply.header('Content-Length', length);
     if (contentRange) reply.header('Content-Range', contentRange);
@@ -53,18 +56,21 @@ export class EpubController {
   @Get(':bookId/file/*')
   async getFile(
     @Param('bookId', ParseIntPipe) bookId: number,
-    @Param('*') encodedPath: string,
+    @Param('*') routerPath: string,
     @Query('fileId') fileId: string | undefined,
     @CurrentUser() user: RequestUser,
+    @Req() request: FastifyRequest,
     @Res() reply: FastifyReply,
   ) {
-    const filePath = this.decodePathParam(encodedPath);
+    assertPassiveFetch(request);
+    const filePath = this.decodePathParam(routerPath);
 
-    const { stream, contentType, size } = await this.epubService.streamFile(bookId, filePath, this.parseFileId(fileId), user);
+    const { stream, contentType, size } = await this.epubService.streamFile(bookId, filePath, this.parseFileId(fileId), user, routerPath);
 
     reply.header('Content-Type', contentType);
+    markResourceInert(reply);
     if (size > 0) reply.header('Content-Length', size);
-    reply.header('Cache-Control', 'public, max-age=3600');
+    reply.header('Cache-Control', 'private, max-age=3600');
     reply.send(stream);
   }
 

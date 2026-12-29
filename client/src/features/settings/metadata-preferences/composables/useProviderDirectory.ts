@@ -7,7 +7,9 @@ import { api } from '@/lib/api'
  * name is the provider's key, so the address the Add sheet is prefilled with resolves to it.
  */
 export function composeServiceFor(entry: MetadataProviderDirectoryEntry): string {
-  return [`  ${entry.key}:`, `    image: ${entry.image}:${entry.version}`, '    restart: unless-stopped', ''].join('\n')
+  // A required `${NAME:?}` would stop the whole Compose project, BookOrbit included, while a key is unset.
+  const environment = entry.env?.length ? ['    environment:', ...entry.env.map((name) => `      ${name}: \${${name}}`)] : []
+  return [`  ${entry.key}:`, `    image: ${entry.image}:${entry.version}`, '    restart: unless-stopped', ...environment, ''].join('\n')
 }
 
 /** Where BookOrbit reaches the provider when it runs beside it in the same Compose project. */

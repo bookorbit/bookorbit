@@ -19,6 +19,10 @@ function row(id: number, extra: Partial<EditionSuggestionRow> = {}): EditionSugg
     published_year: null,
     series_id: null,
     series_index: null,
+    series_unit: null,
+    series_volume_index: null,
+    series_order_date: null,
+    is_magazine: false,
     formats: ['epub'],
     authors: ['Sam Whitfield'],
     narrators: [],
@@ -75,6 +79,29 @@ describe('judgeEditionSuggestion', () => {
     );
     expect(judgeEditionSuggestion(row(1), audiobook(2, { authors: ['Another Writer'], narrators: ['Ellen Marsh'] }))).toBeNull();
     expect(judgeEditionSuggestion(row(1), audiobook(2, { title: 'The Lantern Keeper Returns' }))).toBeNull();
+  });
+
+  describe('issues of one magazine', () => {
+    const issue = { series_id: 5, series_unit: 'issue', is_magazine: true };
+    const july = { ...issue, series_order_date: '1928-07-01' };
+    const kindOf = (source: Partial<EditionSuggestionRow>, candidate: Partial<EditionSuggestionRow>) =>
+      judgeEditionSuggestion(row(1, source), audiobook(2, candidate))?.kind ?? null;
+
+    it('are editions only at one date, whatever their shared title says', () => {
+      expect(kindOf(july, july)).toBe('other_format');
+      expect(kindOf(july, { ...issue, series_order_date: '1928-08-01' })).toBeNull();
+    });
+
+    it('are compared by number while one has no date, and by nothing when neither says anything', () => {
+      expect(kindOf({ ...july, series_index: '4' }, { ...issue, series_index: '4.0' })).toBe('other_format');
+      expect(kindOf({ ...july, series_index: '4' }, { ...issue, series_index: '5' })).toBeNull();
+      expect(kindOf(july, issue)).toBeNull();
+      expect(kindOf(issue, issue)).toBeNull();
+    });
+
+    it('still match a book outside the magazine by title and author', () => {
+      expect(kindOf(july, {})).toBe('other_format');
+    });
   });
 
   it('leaves out comics and books that hold no format it can place', () => {

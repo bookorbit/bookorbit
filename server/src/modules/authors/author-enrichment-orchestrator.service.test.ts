@@ -602,6 +602,7 @@ describe('AuthorEnrichmentOrchestratorService', () => {
         type: NotificationType.AuthorEnrichmentFailed,
         message: 'Processed 2 of 2 authors, 1 failed',
         meta: { sessionTotal: 2, sessionDone: 2, failed: 1 },
+        facts: { done: 2, total: 2, failed: 1 },
       }),
     );
     expect(session.getSnapshot()).toEqual({

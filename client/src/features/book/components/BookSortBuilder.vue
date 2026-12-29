@@ -67,8 +67,16 @@ function handleLevelOpen(index: number, open: boolean) {
   setPicker(levelKey(index), open)
 }
 
+const rootRef = ref<HTMLElement | null>(null)
+
+// The field picker hands focus over on a pick, so the button that now names the picked field takes it.
+function focusFieldSoon(key: string) {
+  setTimeout(() => rootRef.value?.querySelector<HTMLElement>(`[data-sort-field="${key}"]`)?.focus(), 0)
+}
+
 function handlePickLead(field: SortField) {
   update(withLeadField(effectiveSort.value, field, kindOf(field)))
+  focusFieldSoon('lead')
 }
 
 function handleLeadDirection(dir: SortSpec['dir']) {
@@ -77,6 +85,7 @@ function handleLeadDirection(dir: SortSpec['dir']) {
 
 function handleLevelPick(index: number, field: SortField) {
   update(effectiveSort.value.map((spec, i) => (i === index + 1 ? { field, dir: naturalDirectionOf(field) } : spec)))
+  focusFieldSoon(levelKey(index))
 }
 
 function toggleLevel(index: number) {
@@ -88,7 +97,9 @@ function removeLevel(index: number) {
 }
 
 function handleAddLevel(field: SortField) {
+  const index = levels.value.length
   update([...effectiveSort.value, { field, dir: naturalDirectionOf(field) }])
+  focusFieldSoon(levelKey(index))
 }
 
 function levelExclude(index: number) {
@@ -99,7 +110,7 @@ const fieldButton = `${ghostButton} -ms-1 font-semibold`
 </script>
 
 <template>
-  <div class="grid gap-0.5" data-testid="sort-sentence">
+  <div ref="rootRef" class="grid gap-0.5" data-testid="sort-sentence">
     <div class="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1.5">
       <span class="w-[52px] shrink-0 text-[13px] text-muted-foreground">{{ t('book.sort.sentenceSortBy') }}</span>
       <FieldPickerPopover
@@ -115,7 +126,13 @@ const fieldButton = `${ghostButton} -ms-1 font-semibold`
         @pick="handlePickLead"
       >
         <template #trigger>
-          <button type="button" :class="fieldButton" aria-haspopup="dialog" :aria-label="`${t('book.sort.changeField')}: ${labelOf(lead.field)}`">
+          <button
+            type="button"
+            :class="fieldButton"
+            aria-haspopup="dialog"
+            :aria-label="`${t('book.sort.changeField')}: ${labelOf(lead.field)}`"
+            data-sort-field="lead"
+          >
             <component :is="iconOf(lead.field)" :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
             {{ labelOf(lead.field) }}
             <ChevronDown :size="13" class="shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -155,6 +172,7 @@ const fieldButton = `${ghostButton} -ms-1 font-semibold`
             class="min-w-0"
             aria-haspopup="dialog"
             :aria-label="`${t('book.sort.changeField')}: ${labelOf(level.field)}`"
+            :data-sort-field="levelKey(index)"
           >
             <component :is="iconOf(level.field)" :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
             <span class="truncate">{{ labelOf(level.field) }}</span>

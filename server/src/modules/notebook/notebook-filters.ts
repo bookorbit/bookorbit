@@ -1,9 +1,9 @@
-import { NOTEBOOK_ENTRY_KINDS, type ContentFilterRules, type NotebookEntryKind } from '@bookorbit/types';
+import { ANNOTATION_ORIGINS, NOTEBOOK_ENTRY_KINDS, type AnnotationOrigin, type ContentFilterRules, type NotebookEntryKind } from '@bookorbit/types';
 
 import { buildSearchPattern } from '../../common/utils/accent-insensitive-search.utils';
 
-export const NOTEBOOK_ORIGINS = ['web', 'koreader', 'kobo'] as const;
-export type NotebookOrigin = (typeof NOTEBOOK_ORIGINS)[number];
+export const NOTEBOOK_ORIGINS = ANNOTATION_ORIGINS;
+export type NotebookOrigin = AnnotationOrigin;
 
 /** Ties between entries written in the same microsecond break on kind, in this order. */
 export const NOTEBOOK_KIND_RANK: Record<NotebookEntryKind, number> = { highlight: 0, journal: 1, bookmark: 2, review: 3 };

@@ -11,6 +11,7 @@ import {
 } from '@bookorbit/types';
 import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 
+import { buildHardcoverMatchBasis, parseHardcoverBookId } from '../../common/utils/hardcover-id.utils';
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { LibraryService } from '../library/library.service';
@@ -18,7 +19,6 @@ import { UserBookStatusService } from '../user-book-status/user-book-status.serv
 import { ReadingAttemptService } from '../user-book-status/reading-attempt.service';
 import { HARDCOVER_STATUS } from './hardcover.constants';
 import { HardcoverClientService } from './hardcover-client.service';
-import { buildHardcoverMatchBasis, parseHardcoverBookId } from './hardcover-id.utils';
 import { HardcoverImportFuzzyIndex } from './hardcover-import-fuzzy-index';
 import { type HardcoverImportLocalBook, HardcoverRepository } from './hardcover.repository';
 import { HardcoverSettingsService } from './hardcover-settings.service';

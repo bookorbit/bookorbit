@@ -2,7 +2,7 @@ import { onScopeDispose, ref } from 'vue'
 import { api } from '@/lib/api'
 import type { BookCard, BookDockFile, BookDockFilesPage, BookQuery, BooksPage } from '@bookorbit/types'
 
-const RESULT_LIMIT = 6
+const PAGE_SIZE = 6
 const DEBOUNCE_MS = 300
 
 export type FulfilmentSource = 'book' | 'dockFile'
@@ -26,89 +26,116 @@ export function useFulfilmentPicker() {
   const dockFiles = ref<BookDockFile[]>([])
   const searching = ref(false)
   const selected = ref<FulfilmentChoice | null>(null)
+  const page = ref(1)
+  const totalPages = ref(0)
+  const failedPage = ref<number | null>(null)
 
   let timer: ReturnType<typeof setTimeout> | null = null
   let controller: AbortController | null = null
   let generation = 0
 
-  async function runSearch(term: string, gen: number): Promise<void> {
+  async function fetchPage(term: string, targetPage: number, signal: AbortSignal) {
+    if (source.value === 'book') {
+      const body: BookQuery = {
+        q: term.replace(/\s+/g, ' '),
+        sort: [{ field: 'relevance', dir: 'desc' }],
+        pagination: { page: targetPage - 1, size: PAGE_SIZE },
+      }
+      const res = await api('/api/v1/books/query?matchAllTerms=true', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal,
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = (await res.json()) as BooksPage
+      return { books: data.items, dockFiles: [], total: data.total }
+    }
+
+    const params = new URLSearchParams({ search: term, page: String(targetPage), limit: String(PAGE_SIZE), sort: 'createdAt', order: 'desc' })
+    const res = await api(`/api/v1/book-dock/files?${params}`, { signal })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as BookDockFilesPage
+    return { books: [], dockFiles: data.items, total: data.total }
+  }
+
+  async function runSearch(term: string, targetPage: number, gen: number): Promise<void> {
     const requestController = new AbortController()
     controller = requestController
     searching.value = true
+    failedPage.value = null
 
     try {
-      if (source.value === 'book') {
-        const body: BookQuery = { q: term, sort: [{ field: 'title', dir: 'asc' }], pagination: { page: 0, size: RESULT_LIMIT } }
-        const res = await api('/api/v1/books/query', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: requestController.signal,
-        })
+      let result = await fetchPage(term, targetPage, requestController.signal)
+      if (gen !== generation) return
+      // A library or dock change may remove the requested page between searches.
+      if (targetPage > 1 && (targetPage - 1) * PAGE_SIZE >= result.total) {
+        targetPage = 1
+        result = await fetchPage(term, targetPage, requestController.signal)
         if (gen !== generation) return
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const data = (await res.json()) as BooksPage
-        if (gen !== generation) return
-        books.value = data.items
-      } else {
-        const params = new URLSearchParams({ search: term, page: '1', limit: String(RESULT_LIMIT), sort: 'createdAt', order: 'desc' })
-        const res = await api(`/api/v1/book-dock/files?${params}`, { signal: requestController.signal })
-        if (gen !== generation) return
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const data = (await res.json()) as BookDockFilesPage
-        if (gen !== generation) return
-        dockFiles.value = data.items
       }
+      books.value = result.books
+      dockFiles.value = result.dockFiles
+      page.value = targetPage
+      totalPages.value = Math.ceil(result.total / PAGE_SIZE)
+      selected.value = null
     } catch {
-      if (gen !== generation || requestController.signal.aborted) return
-      books.value = []
-      dockFiles.value = []
+      if (gen === generation) failedPage.value = targetPage
     } finally {
-      if (gen === generation) searching.value = false
+      if (gen === generation) {
+        controller = null
+        searching.value = false
+      }
     }
+  }
+
+  function cancelSearch(): void {
+    generation += 1
+    if (timer) clearTimeout(timer)
+    timer = null
+    controller?.abort()
+    controller = null
   }
 
   /** Debounced, because this runs against the whole library and fires on every keystroke. */
   function search(term: string): void {
+    cancelSearch()
     query.value = term
-    if (timer) clearTimeout(timer)
-    controller?.abort()
-    generation += 1
-    const gen = generation
+    books.value = []
+    dockFiles.value = []
+    page.value = 1
+    totalPages.value = 0
+    failedPage.value = null
+    selected.value = null
 
     const trimmed = term.trim()
-    if (!trimmed) {
-      books.value = []
-      dockFiles.value = []
-      searching.value = false
-      return
-    }
+    searching.value = trimmed.length > 0
+    if (!trimmed) return
 
-    // Set here rather than in `runSearch`: between the keystroke and the timer firing there are no
-    // results and no search, which the panel reads as "nothing matched" and shows for 300ms on
-    // every single keystroke. The search is pending from the moment there is a term to search for.
-    searching.value = true
+    const gen = generation
     timer = setTimeout(() => {
-      void runSearch(trimmed, gen)
+      timer = null
+      void runSearch(trimmed, 1, gen)
     }, DEBOUNCE_MS)
   }
 
-  // A drawer closed mid-keystroke leaves a timer that fires into a torn-down scope, and its
-  // request outlives the panel that asked for it.
-  onScopeDispose(() => {
-    if (timer) clearTimeout(timer)
-    controller?.abort()
-    generation += 1
-  })
+  function goToPage(targetPage: number): void {
+    if (searching.value || targetPage === page.value || targetPage < 1 || targetPage > totalPages.value) return
+    void runSearch(query.value.trim(), targetPage, generation)
+  }
+
+  function retrySearch(): void {
+    if (searching.value || failedPage.value === null) return
+    void runSearch(query.value.trim(), failedPage.value, generation)
+  }
+
+  onScopeDispose(cancelSearch)
 
   /** Switching source drops the selection: a book id is not a dock file id and must not survive. */
   function setSource(next: FulfilmentSource): void {
     if (source.value === next) return
     source.value = next
-    selected.value = null
-    books.value = []
-    dockFiles.value = []
-    if (query.value.trim()) search(query.value)
+    search(query.value)
   }
 
   function select(choice: FulfilmentChoice): void {
@@ -120,15 +147,8 @@ export function useFulfilmentPicker() {
   }
 
   function reset(): void {
-    if (timer) clearTimeout(timer)
-    controller?.abort()
-    generation += 1
     source.value = 'book'
-    query.value = ''
-    books.value = []
-    dockFiles.value = []
-    selected.value = null
-    searching.value = false
+    search('')
   }
 
   /** Exactly the shape the fulfil endpoint takes, so the page never rebuilds it by hand. */
@@ -138,5 +158,23 @@ export function useFulfilmentPicker() {
     return choice.source === 'book' ? { matchedBookId: choice.id } : { bookDockFileId: choice.id }
   }
 
-  return { source, query, books, dockFiles, searching, selected, search, setSource, select, isSelected, reset, toPayload }
+  return {
+    source,
+    query,
+    books,
+    dockFiles,
+    searching,
+    page,
+    totalPages,
+    failedPage,
+    selected,
+    search,
+    goToPage,
+    retrySearch,
+    setSource,
+    select,
+    isSelected,
+    reset,
+    toPayload,
+  }
 }

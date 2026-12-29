@@ -39,7 +39,8 @@ describe('ReadAloudNotifier.notify', () => {
         type,
         actionUrl: '/book/12/files',
         scope: { kind: 'user', userId: OWNER.id },
-        meta: { jobId: JOB_ID, bookId: 12, bookTitle: 'The Hobbit', errorCode: 'inference_failed' },
+        meta: { jobId: JOB_ID, bookId: 12, bookTitle: 'The Hobbit', errorCode: 'inference_failed', output: 'read_along' },
+        facts: { book: { id: 12, title: 'The Hobbit' }, cover: { bookId: 12 } },
       }),
     );
   });
@@ -50,6 +51,22 @@ describe('ReadAloudNotifier.notify', () => {
 
     expect(notifications.notify).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Read-aloud failed: The Hobbit', message: 'Reason: insufficient storage' }),
+    );
+  });
+
+  it.each([
+    ['ready', 'Progress sync ready: The Hobbit', undefined],
+    [
+      'needs_review',
+      'Progress sync needs review: The Hobbit',
+      'Part of the text could not be matched to the audio. Review it before progress sync uses it.',
+    ],
+    ['review_expiring', 'Progress sync review expires soon: The Hobbit', 'The sync timings will be discarded in a few days unless you review them.'],
+  ] as const)('does not call a sync-only job a read-aloud when it is %s', async (outcome, title, message) => {
+    const { notifier, notifications } = makeNotifier();
+    await notifier.notify(jobRow({ input: { ...jobRow().input, output: 'sync_only' } }), outcome);
+    expect(notifications.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ title, message, meta: expect.objectContaining({ output: 'sync_only' }) }),
     );
   });
 

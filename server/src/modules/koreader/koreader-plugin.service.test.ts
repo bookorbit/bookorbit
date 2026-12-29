@@ -477,18 +477,81 @@ describe('KoreaderPluginService', () => {
 
       await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: 'abandoned', statusModified: '2026-06-06' }]));
 
-      expect(userBookStatusService.updateManual).toHaveBeenCalledWith(7, 20, { status: 'abandoned' }, undefined, 'UTC');
+      expect(userBookStatusService.updateManual).toHaveBeenCalledWith(7, 20, { status: 'on_hold' }, undefined, 'UTC');
     });
 
-    it('keeps the server status on a same-day tie or older device date', async () => {
+    it('stores a KOReader hold as On hold on the first sync and answers with the device name for it', async () => {
+      userBookStatusService.updateManual.mockResolvedValue({ status: 'on_hold', updatedAt: '2026-06-06T08:00:00.000Z' });
+
+      const result = await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: 'abandoned', statusModified: '2026-06-06' }]));
+
+      expect(userBookStatusService.updateManual).toHaveBeenCalledExactlyOnceWith(7, 20, { status: 'on_hold' }, undefined, 'UTC');
+      expect(result.results[0]).toMatchObject({ status: 'abandoned', statusApplied: true });
+    });
+
+    it('keeps a book abandoned in BookOrbit when the device echoes it as a hold', async () => {
+      serverStatus('abandoned', '2026-06-05T08:00:00.000Z');
+
+      await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: 'abandoned', statusModified: '2026-06-06' }]));
+
+      expect(userBookStatusService.updateManual).not.toHaveBeenCalled();
+    });
+
+    it.each(['complete', 'abandoned'])('keeps the server status over an older device %s', async (status) => {
       serverStatus('reading', '2026-06-05T08:00:00.000Z');
 
-      const tie = await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: 'complete', statusModified: '2026-06-05' }]));
-      const older = await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: 'complete', statusModified: '2026-06-04' }]));
+      const older = await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status, statusModified: '2026-06-04' }]));
+
+      expect(userBookStatusService.updateManual).not.toHaveBeenCalled();
+      expect(older.results[0]!.statusApplied).toBe(false);
+    });
+
+    it.each(['read', 'want_to_read'])('keeps a server %s over a hold made the same day', async (status) => {
+      serverStatus(status, '2026-06-05T08:00:00.000Z');
+
+      const tie = await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: 'abandoned', statusModified: '2026-06-05' }]));
 
       expect(userBookStatusService.updateManual).not.toHaveBeenCalled();
       expect(tie.results[0]!.statusApplied).toBe(false);
-      expect(older.results[0]!.statusApplied).toBe(false);
+    });
+
+    it.each(['reading', 'rereading'])('accepts a same-day hold from %s using the account timezone', async (status) => {
+      serverStatus(status, '2026-06-06T01:00:00.000Z');
+      userBookStatusService.updateManual.mockResolvedValue({ status: 'on_hold', updatedAt: '2026-06-06T02:00:00.000Z' });
+
+      const result = await service.uploadBookStates(
+        makeUser({ timezone: 'America/Denver' }),
+        statesDto([{ hash: HASH_A, status: 'abandoned', statusModified: '2026-06-05' }]),
+      );
+
+      expect(result.results[0]).toMatchObject({ status: 'abandoned', statusApplied: true });
+      expect(userBookStatusService.updateManual).toHaveBeenCalledExactlyOnceWith(7, 20, { status: 'on_hold' }, undefined, 'America/Denver');
+    });
+
+    it.each(['reading', 'rereading'])('accepts same-day completion from %s using the account timezone', async (status) => {
+      serverStatus(status, '2026-06-06T01:00:00.000Z');
+      userBookStatusService.updateManual.mockResolvedValue({ status: 'read', updatedAt: '2026-06-06T02:00:00.000Z' });
+      const result = await service.uploadBookStates(
+        makeUser({ timezone: 'America/Denver' }),
+        statesDto([{ hash: HASH_A, status: 'complete', statusModified: '2026-06-05' }]),
+      );
+
+      expect(result.results[0]).toMatchObject({ status: 'complete', statusApplied: true });
+      expect(userBookStatusService.updateManual).toHaveBeenCalledWith(
+        7,
+        20,
+        { status: 'read', finishedAt: new Date('2026-06-05T00:00:00.000Z') },
+        { endedOn: '2026-06-05' },
+        'America/Denver',
+      );
+    });
+
+    it.each(['want_to_read', 'rereading'])('preserves %s when a later device echoes its projected Reading status', async (status) => {
+      serverStatus(status, '2026-06-05T08:00:00.000Z');
+      const result = await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: 'reading', statusModified: '2026-06-06' }]));
+
+      expect(result.results[0]).toMatchObject({ status: 'reading', statusApplied: false, statusUpdatedAt: '2026-06-05T08:00:00.000Z' });
+      expect(userBookStatusService.updateManual).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -557,6 +620,60 @@ describe('KoreaderPluginService', () => {
       expect(pluginRepo.upsertRatings).toHaveBeenCalledWith(7, [{ bookId: 20, rating: null }], expect.any(Date));
       const writtenAt = pluginRepo.upsertRatings.mock.calls[0]![2] as Date;
       expect(result.results[0]).toMatchObject({ rating: null, ratingSet: false, ratingUpdatedAt: writtenAt.toISOString() });
+    });
+
+    describe('changes the reader made by hand on the device', () => {
+      const at = (iso: string) => Date.parse(iso) / 1000;
+
+      it.each([
+        ['given', { rating: 5 }, 5],
+        ['taken away', { ratingCleared: true }, null],
+      ])('takes a rating %s later the same day', async (_change, change, stored) => {
+        serverRating(4, new Date('2026-06-05T08:00:00.000Z'));
+
+        await service.uploadBookStates(
+          makeUser(),
+          statesDto([{ hash: HASH_A, ...change, statusModified: '2026-06-05', ratingEditedAt: at('2026-06-05T08:00:01Z') }]),
+        );
+
+        expect(pluginRepo.upsertRatings).toHaveBeenCalledWith(7, [{ bookId: 20, rating: stored }], expect.any(Date));
+      });
+
+      it('keeps a server rating given after it', async () => {
+        serverRating(4, new Date('2026-06-05T08:00:00.000Z'));
+
+        const result = await service.uploadBookStates(
+          makeUser(),
+          statesDto([{ hash: HASH_A, rating: 5, statusModified: '2026-06-05', ratingEditedAt: at('2026-06-05T07:59:59Z') }]),
+        );
+
+        expect(pluginRepo.upsertRatings).not.toHaveBeenCalled();
+        expect(result.results[0]).toMatchObject({ ratingApplied: false, rating: 4 });
+      });
+
+      it.each([
+        ['read', 'reading', 'reading'],
+        ['rereading', 'reading', 'reading'],
+        ['skimmed', 'complete', 'read'],
+        ['abandoned', 'abandoned', 'on_hold'],
+      ])('replaces a server %s with a device %s chosen later the same day', async (server, device, stored) => {
+        serverStatus(server, '2026-06-05T08:00:00.000Z');
+
+        await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: device, statusEditedAt: at('2026-06-05T09:00:00Z') }]));
+
+        expect(userBookStatusService.updateManual).toHaveBeenCalledExactlyOnceWith(7, 20, { status: stored }, undefined, 'UTC');
+      });
+
+      it('keeps a server status chosen after it', async () => {
+        serverStatus('read', '2026-06-05T08:00:00.000Z');
+
+        await service.uploadBookStates(
+          makeUser(),
+          statesDto([{ hash: HASH_A, status: 'reading', statusModified: '2026-06-05', statusEditedAt: at('2026-06-05T07:00:00Z') }]),
+        );
+
+        expect(userBookStatusService.updateManual).not.toHaveBeenCalled();
+      });
     });
 
     it('applies a review note when none exists and returns canonical personal state', async () => {

@@ -181,6 +181,46 @@ describe('Book Dock ingest + finalize (e2e)', () => {
     expect(summaryResponse.json()).toMatchObject({ total: 1, ready: 1 });
   });
 
+  it('saves a matched external provider link and keeps it on the filed book', async () => {
+    const destination = await createLibraryWithFolder(context);
+    const row = await createBookDockRow(context, {
+      fileName: 'external-match.fb2',
+      targetLibraryId: destination.libraryId,
+      targetFolderId: destination.libraryFolderId,
+    });
+    const headers = authHeader(context.adminToken);
+    const selectedMetadata = {
+      title: 'Matched title',
+      externalProviderIds: { douban: '2567698' },
+      externalProviderLinks: { douban: 'https://book.douban.com/subject/2567698/' },
+      tags: [],
+    };
+    const saved = await context.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/book-dock/files/${row.id}`,
+      headers,
+      payload: { selectedMetadata },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().selectedMetadata).toMatchObject(selectedMetadata);
+
+    const filed = await context.app.inject({
+      method: 'POST',
+      url: '/api/v1/book-dock/finalize',
+      headers,
+      payload: { fileIds: [row.id] },
+    });
+    expect(filed.statusCode).toBe(201);
+    const result = filed.json() as BookDockFinalizeResult;
+    expect(result.succeeded).toBe(1);
+    const detail = await context.app.inject({ method: 'GET', url: `/api/v1/books/${result.results[0]!.bookId}`, headers });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toMatchObject({
+      providerIds: selectedMetadata.externalProviderIds,
+      providerLinks: selectedMetadata.externalProviderLinks,
+    });
+  });
+
   it('ingests pdf uploads and persists extracted cover files', async () => {
     const fixturePath = await createPdfFixture(context.fixture.rootPath, 'fixtures/book-dock-cover.pdf', 'Book Dock PDF Title');
     const pdfBytes = await readFile(fixturePath);
@@ -1780,6 +1820,37 @@ describe('Book Dock ingest + finalize (e2e)', () => {
     expect(await fileExists(expectedPath)).toBe(true);
     expect(await fileExists(join(destination.folderPath, '02. Caliban Cove (2012).fb2'))).toBe(false);
     expect(book?.folderPath).toBe(expectedPath);
+  });
+
+  it.each([
+    { title: 'Folder Only', fileNamingPattern: '<{series}|{title}>/', fileName: 'Some.Series.v01.2024.Digital.epub' },
+    { title: 'Original Filename', fileNamingPattern: '{title}/{originalFilename}', fileName: 'request-42-Volume-2.epub' },
+  ])('preserves the release filename when filing a single requested file with $fileNamingPattern', async ({ title, fileNamingPattern, fileName }) => {
+    const destination = await createLibraryWithFolder(context, { mode: 'book_per_file', allowedFormats: ['epub'] });
+    await context.db.update(schema.libraries).set({ fileNamingPattern }).where(eq(schema.libraries.id, destination.libraryId));
+
+    const headers = authHeader(context.adminToken);
+    const submit = await context.app.inject({
+      method: 'POST',
+      url: '/api/v1/book-requests',
+      headers,
+      payload: { title, mediaKind: 'ebook', targetLibraryId: destination.libraryId, targetFolderId: destination.libraryFolderId },
+    });
+    expect(submit.statusCode).toBe(201);
+    const requestId = submit.json().request.id as number;
+    const contentPath = await createEpubFixture(directDownloadRoot(context.fixture.booksPath), `${requestId}/${fileName}`, { title });
+    const [download] = await context.db
+      .insert(schema.bookRequestDownloads)
+      .values({ requestId, source: 'direct_url', status: 'importing', releaseTitle: title, contentPath })
+      .returning();
+    expect(await context.app.get(RequestImportService).importDownload(download!)).toBe(true);
+
+    await waitForCondition(async () => {
+      const state = await context.app.inject({ method: 'GET', url: `/api/v1/book-requests/${requestId}`, headers });
+      expect(state.json()).toMatchObject({ status: 'available' });
+    });
+    expect(await readdir(join(destination.folderPath, title))).toEqual([fileName]);
+    expect(await readdir(context.fixture.bookDockPath)).toEqual([]);
   });
 
   /**

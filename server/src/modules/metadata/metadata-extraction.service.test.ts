@@ -251,14 +251,6 @@ describe('MetadataExtractionService', () => {
 
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('path="/books/bad path.pdf"'));
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('error="bad message"'));
-
-    mocks.pdfOptions?.onWarning?.({
-      code: 'buffered-large-pdf',
-      absolutePath: '/books/large.pdf',
-      sizeBytes: 10_000_000,
-      thresholdBytes: 5_000_000,
-    });
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('sizeBytes=10000000 thresholdBytes=5000000'));
   });
 });
 

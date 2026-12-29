@@ -38,6 +38,7 @@ package.loaded["util"] = {
     trim = function(value)
         return tostring(value or ""):match("^%s*(.-)%s*$")
     end,
+    fixUtf8 = function(value) return value end,
 }
 package.loaded["libs/libkoreader-lfs"] = {
     attributes = function() return nil end,
@@ -329,5 +330,80 @@ BookOrbitAnnotations.exchangeBook({
 })
 assertEqual(copy_requests[1].keysComplete, false, "one duplicate sidecar cannot delete another copy's highlights")
 assertEqual(copy_book.annSignature, nil, "an ambiguous local set cannot acquire a complete exchange stamp")
+
+do
+    local requests = 0
+    local book = {}
+    BookOrbitAnnotations.exchangeBook({
+        client = {
+            exchangeAnnotations = function()
+                requests = requests + 1
+                return { results = { { toApply = {}, more = requests == 1 } } }
+            end,
+            exchangeAck = function() error("an empty page needs no acknowledgement") end,
+        },
+        state = { getBook = function() return book end },
+        digest = "conversion-budget", annotations = {}, ann_signature = "empty", apply_mode = "sidecar", file = "/books/conversion.epub",
+    })
+    assertEqual(requests, 2, "an empty page with more set still advances")
+    assertEqual(book.annSignature, "empty", "the second page completes the exchange")
+end
+
+for _, server in ipairs({ "supported", "legacy", "unknown" }) do
+    local book, sent = {}, {}
+    local long = highlight("2026-07-08 09:00:00", "/body/p[1]", "one")
+    long.note = string.rep("x", 5001)
+    local short = highlight("2026-07-08 09:05:00", "/body/p[2]", "two")
+    local normalized, maximum, signature = BookOrbitSidecar.normalizeAnnotations({ long, short })
+    local result = BookOrbitAnnotations.exchangeBook({
+        client = {
+            server_url = server,
+            getPluginVersion = function()
+                if server == "unknown" then return nil, 503 end
+                return { capabilities = server == "supported" and { "annotationExchangeLongText" } or {} }
+            end,
+            exchangeAnnotations = function(_, books)
+                local changes = books[1].changes
+                if server == "supported" and #changes > 1 then return nil, "body_too_large" end
+                for _, change in ipairs(changes) do sent[#sent + 1] = change end
+                return { results = { { toApply = {}, more = false } } }
+            end,
+        },
+        state = { getBook = function() return book end },
+        digest = "long-text", annotations = normalized, ann_max_datetime = maximum, ann_signature = signature, apply_mode = "skip",
+    })
+    if server == "unknown" then
+        assertEqual(result.uploaded, 1, "the ordinary change can upload after a failed capability probe")
+        assertEqual(result.had_errors, true, "the longer change is left pending after a failed capability probe")
+        assertEqual(book.annWatermark, nil, "the long change stays eligible for retry")
+    else
+        assertEqual(result.uploaded, 2, "both changes upload even after splitting the first attempt")
+        assertEqual(#sent[1].note, server == "supported" and 5001 or 5000, "the server capability selects the wire limit")
+    end
+    assertEqual(#normalized[1].note, 5001, "the code leaves the local note intact")
+    assertEqual(sent[#sent].text, "two", "splitting preserves upload order")
+end
+
+do
+    local book = {}
+    local large = highlight("2026-07-08 09:00:00", "/body/p[1]", "oversized")
+    local normal = highlight("2026-07-08 09:05:00", "/body/p[2]", "ordinary")
+    local normalized, maximum, signature = BookOrbitSidecar.normalizeAnnotations({ large, normal })
+    local result = BookOrbitAnnotations.exchangeBook({
+        client = {
+            exchangeAnnotations = function(_, books)
+                for _, change in ipairs(books[1].changes) do
+                    if change.text == "oversized" then return nil, 413 end
+                end
+                return { results = { { toApply = {}, more = false } } }
+            end,
+        },
+        state = { getBook = function() return book end },
+        digest = "size-limit", annotations = normalized, ann_max_datetime = maximum, ann_signature = signature, apply_mode = "skip",
+    })
+    assertEqual(result.uploaded, 1, "an oversized change does not block the ordinary change")
+    assertEqual(result.had_errors, true, "the oversized change is reported as an error")
+    assertEqual(book.annWatermark, nil, "the oversized change can be retried")
+end
 
 print("bookorbit_annotation_exchange_skip_test.lua: ok")

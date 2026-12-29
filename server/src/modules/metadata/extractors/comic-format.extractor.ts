@@ -39,6 +39,7 @@ export class ComicFormatExtractor implements FormatExtractor {
       publisher: comicMetadata?.publisher ?? null,
       publishedDate: comicMetadata?.publishedDate ?? null,
       publishedYear: comicMetadata?.publishedYear ?? fb.publishedYear ?? null,
+      publishedMonth: comicMetadata?.publishedMonth ?? null,
       language: comicMetadata?.language ?? null,
       seriesName: comicMetadata?.seriesName ?? null,
       seriesIndex: comicMetadata?.seriesIndex ?? null,

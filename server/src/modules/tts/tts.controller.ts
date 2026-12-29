@@ -27,8 +27,8 @@ export class TtsController {
     };
     reply.raw.on('close', handleClose);
     try {
-      const buffer = await this.ttsService.synthesize(dto, disconnected.signal);
-      void reply.header('Content-Type', ttsContentType(dto.format)).header('Content-Length', buffer.length).send(buffer);
+      const { buffer, format } = await this.ttsService.synthesize(dto, disconnected.signal);
+      void reply.header('Content-Type', ttsContentType(format)).header('Content-Length', buffer.length).send(buffer);
     } catch (err) {
       if (disconnected.signal.aborted) return;
       throw err;

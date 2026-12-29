@@ -26,6 +26,7 @@ local md5 = require("ffi/sha2").md5
 local util = require("util")
 
 local BookOrbitSidecar = require("bookorbit_sidecar")
+local BookOrbitCapabilities = require("bookorbit_capabilities")
 
 local MAX_KEYS_PER_BOOK = 5000
 local MAX_PULL_ROUNDS = 10
@@ -767,62 +768,102 @@ function BookOrbitAnnotations.exchangeBook(opts)
     -- reported. Its notes are not edits, and must not replace the record.
     local older_list = book.annNotesAt ~= nil and captured_at < book.annNotesAt
     local delta = {}
+    local upload_failed = false
+    local long_text, checked_long_text
     for _, annotation in ipairs(opts.annotations) do
         local effective = annotation.datetimeUpdated or annotation.datetime
+        local change
         if not older_list and needsEditStamp(book, annotation, effective, watermark) then
-            table.insert(delta, editedAt(annotation, captured_at))
+            change = editedAt(annotation, captured_at)
         elseif effective > watermark and not BookOrbitAnnotations.isAppliedCopy(book, annotation, effective) then
-            table.insert(delta, annotation)
+            change = annotation
         end
+        if change and (#(change.text or "") > 10000 or #(change.note or "") > 5000) then
+            if not checked_long_text then
+                checked_long_text = true
+                long_text = false
+                if opts.client.getPluginVersion then
+                    long_text = BookOrbitCapabilities.supports(opts.client, "annotationExchangeLongText")
+                end
+            end
+            if long_text == nil then
+                change = nil
+                upload_failed = true
+            elseif not long_text then
+                change = BookOrbitSidecar.legacyAnnotation(change)
+            end
+        end
+        if change then table.insert(delta, change) end
     end
 
-    local result = { uploaded = 0, applied = 0, deleted = 0, failed = 0, unverified = 0, had_errors = false }
+    local result = { uploaded = 0, applied = 0, deleted = 0, failed = 0, unverified = 0, had_errors = upload_failed }
     local response
     local first_request = true
-    local upload_failed = false
     -- Consumed through a head cursor: removing from the front of a Lua array
     -- shifts every remaining element, which turns a long delta into O(n^2).
     local cursor = 1
 
     repeat
         local chunk = {}
-        while cursor <= #delta and #chunk < UPLOAD_CHUNK do
-            table.insert(chunk, delta[cursor])
-            cursor = cursor + 1
+        for index = cursor, math.min(#delta, cursor + UPLOAD_CHUNK - 1) do
+            table.insert(chunk, delta[index])
         end
-        local body, err = opts.client:exchangeAnnotations({
-            {
-                hash = opts.digest,
-                keys = first_request and keys or {},
-                keysComplete = first_request and keys_complete or false,
-                sidecarState = first_request and sidecar_state or nil,
-                changes = chunk,
-            },
-        })
+        local body, err
+        repeat
+            body, err = opts.client:exchangeAnnotations({
+                {
+                    hash = opts.digest,
+                    keys = first_request and keys or {},
+                    keysComplete = first_request and keys_complete or false,
+                    sidecarState = first_request and sidecar_state or nil,
+                    changes = chunk,
+                },
+            })
+            if err ~= "body_too_large" and err ~= 413 then break end
+            if #chunk > 1 then
+                for index = #chunk, math.floor(#chunk / 2) + 1, -1 do
+                    chunk[index] = nil
+                end
+            elseif #chunk == 1 and first_request and #keys > 0 then
+                -- Send the complete key set on its own before retrying the large change.
+                chunk[1] = nil
+            else
+                break
+            end
+        until body
+
         if not body then
-            if err == 401 or err == 403 then return nil, "auth" end
-            if err == 404 then return nil, "unsupported_server" end
-            if type(err) ~= "number" then return nil, "network" end
-            logger.dbg("BookOrbit: annotation exchange failed:", err)
             result.had_errors = true
             upload_failed = true
-            break
-        end
-        for _, hash in ipairs(body.unmatched or {}) do
-            if hash == opts.digest then
-                opts.state:setUnmatched(opts.digest)
-                return nil, "unmatched"
+            if (err == "body_too_large" or err == 413) and #chunk == 1 then
+                -- Leave the watermark in place so this change can be retried after an edit.
+                cursor = cursor + 1
+                logger.dbg("BookOrbit: annotation exceeds the request size limit")
+            else
+                if err == 401 or err == 403 then return nil, "auth" end
+                if err == 404 then return nil, "unsupported_server" end
+                if type(err) ~= "number" then return nil, "network" end
+                logger.dbg("BookOrbit: annotation exchange failed:", err)
+                break
             end
-        end
-        for _, hash in ipairs(body.positionIncompatible or {}) do
-            if hash == opts.digest then
-                opts.state:markPositionIncompatible(opts.digest)
-                return incompatibleResult()
+        else
+            for _, hash in ipairs(body.unmatched or {}) do
+                if hash == opts.digest then
+                    opts.state:setUnmatched(opts.digest)
+                    return nil, "unmatched"
+                end
             end
+            for _, hash in ipairs(body.positionIncompatible or {}) do
+                if hash == opts.digest then
+                    opts.state:markPositionIncompatible(opts.digest)
+                    return incompatibleResult()
+                end
+            end
+            response = body.results and body.results[1] or nil
+            result.uploaded = result.uploaded + #chunk
+            cursor = cursor + #chunk
+            first_request = false
         end
-        response = body.results and body.results[1] or nil
-        result.uploaded = result.uploaded + #chunk
-        first_request = false
     until cursor > #delta
 
     if not upload_failed then
@@ -846,7 +887,7 @@ function BookOrbitAnnotations.exchangeBook(opts)
                 to_apply = response.toApply,
                 more = response.more == true,
             }
-        else
+        elseif not response or not response.more then
             rememberComplete()
         end
         return result
@@ -854,39 +895,41 @@ function BookOrbitAnnotations.exchangeBook(opts)
 
     local rounds = 0
     local pull_complete = true
-    while response and hasPending(response.toApply) do
+    while response and (hasPending(response.toApply) or response.more) do
         if rounds >= MAX_PULL_ROUNDS then
             pull_complete = false
             break
         end
         rounds = rounds + 1
-        local applied, deleted, touched, deleted_touched, stamps
-        if opts.apply_mode == "live" and opts.ui and opts.ui.document then
-            applied, deleted, touched, deleted_touched, stamps = BookOrbitAnnotations.applyLive(opts.ui, response.toApply)
-        elseif opts.apply_mode == "sidecar" and opts.file then
-            applied, deleted, touched, deleted_touched, stamps = BookOrbitAnnotations.applySidecar(opts.file, response.toApply)
-        else
-            pull_complete = false
-            break
-        end
+        if hasPending(response.toApply) then
+            local applied, deleted, touched, deleted_touched, stamps
+            if opts.apply_mode == "live" and opts.ui and opts.ui.document then
+                applied, deleted, touched, deleted_touched, stamps = BookOrbitAnnotations.applyLive(opts.ui, response.toApply)
+            elseif opts.apply_mode == "sidecar" and opts.file then
+                applied, deleted, touched, deleted_touched, stamps = BookOrbitAnnotations.applySidecar(opts.file, response.toApply)
+            else
+                pull_complete = false
+                break
+            end
 
-        deleted_touched = deleted_touched or 0
-        result.applied = result.applied + math.max(0, touched - deleted_touched)
-        result.deleted = result.deleted + deleted_touched
-        for _, entry in ipairs(applied) do
-            if entry.status == "failed" then result.failed = result.failed + 1 end
-            if entry.status == "applied" and entry.verified == false then result.unverified = result.unverified + 1 end
-        end
+            deleted_touched = deleted_touched or 0
+            result.applied = result.applied + math.max(0, touched - deleted_touched)
+            result.deleted = result.deleted + deleted_touched
+            for _, entry in ipairs(applied) do
+                if entry.status == "failed" then result.failed = result.failed + 1 end
+                if entry.status == "applied" and entry.verified == false then result.unverified = result.unverified + 1 end
+            end
 
-        local ack_body, ack_err = opts.client:exchangeAck({
-            { hash = opts.digest, applied = applied, deleted = deleted },
-        })
-        if not ack_body then
-            logger.dbg("BookOrbit: annotation exchange ack failed:", ack_err)
-            result.had_errors = true
-            break
+            local ack_body, ack_err = opts.client:exchangeAck({
+                { hash = opts.digest, applied = applied, deleted = deleted },
+            })
+            if not ack_body then
+                logger.dbg("BookOrbit: annotation exchange ack failed:", ack_err)
+                result.had_errors = true
+                break
+            end
+            BookOrbitAnnotations.rememberApplied(book, stamps)
         end
-        BookOrbitAnnotations.rememberApplied(book, stamps)
 
         if not response.more then break end
         local body, err = opts.client:exchangeAnnotations({

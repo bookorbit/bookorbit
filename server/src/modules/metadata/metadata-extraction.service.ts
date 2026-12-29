@@ -107,8 +107,8 @@ export class MetadataExtractionService {
   }
 
   /**
-   * Reads only a file's embedded cover. KEPUB is an EPUB container, and audio art comes from
-   * ffmpeg. An EPUB's audio medium is its declared audiobook cover, not its book cover.
+   * Reads only a file's embedded cover. KEPUB is an EPUB container, and audio art is the
+   * picture stored in the file. An EPUB's audio medium is its declared audiobook cover, not its book cover.
    */
   async extractEmbeddedCover(absolutePath: string, format: string, medium?: CoverMedium): Promise<Buffer | null> {
     const normalized = format.toLowerCase();
@@ -137,7 +137,7 @@ export class MetadataExtractionService {
         return readFb2IsbnHits(absolutePath);
       case 'pdf': {
         const pageCount = await extractPopplerPdfMetadata(absolutePath).then(
-          (info) => info?.pageCount ?? null,
+          (info) => info.pageCount,
           () => null,
         );
         return readPdfIsbnHits(absolutePath, pageCount);
@@ -149,12 +149,6 @@ export class MetadataExtractionService {
 
   private logPdfParseWarning(warning: PdfParseWarning): void {
     const pathValue = sanitizeLogValue(warning.absolutePath);
-    if (warning.code === 'buffered-large-pdf') {
-      this.logger.warn(
-        `[metadata.pdf_parse] [end] path="${pathValue}" code=${warning.code} sizeBytes=${warning.sizeBytes ?? 0} thresholdBytes=${warning.thresholdBytes ?? 0} - large pdf buffered in memory`,
-      );
-      return;
-    }
     this.logger.warn(
       `[metadata.pdf_parse] [fail] path="${pathValue}" code=${warning.code} errorClass=${warning.errorClass} error="${sanitizeLogValue(warning.errorMessage)}" - pdf parse warning emitted`,
     );

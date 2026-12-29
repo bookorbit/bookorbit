@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 
-import type { BookQuery } from '@bookorbit/types';
+import type { BookQuery, GroupRule } from '@bookorbit/types';
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
@@ -879,6 +879,37 @@ describe('SmartScopeService', () => {
       },
       { seriesSelectionFilter: requestFilter, viewer: expect.objectContaining({ id: 12 }) },
     );
+  });
+
+  describe('resolveListing', () => {
+    const scopeFilter: GroupRule = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'title', operator: 'contains', value: 'space' }] };
+    const added: GroupRule = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'rating', operator: 'gte', value: 4 }] };
+
+    it("narrows the scope's own rules by the filter on top and falls back to the scope's order", async () => {
+      const { service, smartScopeRepo, libraryService, queryBuilder } = makeService();
+      smartScopeRepo.findById.mockResolvedValue([makeSmartScope({ filter: scopeFilter, defaultSort: [{ field: 'pageCount', dir: 'asc' }] })]);
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([2]);
+      queryBuilder.buildWhere.mockReturnValue('scope-where');
+
+      await expect(service.resolveListing(5, makeUser({ id: 12 }), { filter: added, q: 'dune', sort: [] })).resolves.toEqual({
+        where: 'scope-where',
+        sort: [{ field: 'pageCount', dir: 'asc' }],
+      });
+      expect(queryBuilder.buildWhere).toHaveBeenCalledWith(
+        { type: 'group', join: 'AND', rules: [scopeFilter, added] },
+        expect.objectContaining({ accessibleLibraryIds: [2], userId: 12, q: 'dune' }),
+      );
+    });
+
+    it('answers nothing for a scope without rules and refuses a private scope of someone else', async () => {
+      const { service, smartScopeRepo, queryBuilder } = makeService();
+      smartScopeRepo.findById.mockResolvedValueOnce([makeSmartScope({ filter: null })]);
+      await expect(service.resolveListing(5, makeUser({ id: 12 }), { sort: [] })).resolves.toBeNull();
+
+      smartScopeRepo.findById.mockResolvedValueOnce([makeSmartScope({ userId: 20, filter: scopeFilter })]);
+      await expect(service.resolveListing(5, makeUser({ id: 12, isSuperuser: false }), { sort: [] })).rejects.toThrow(ForbiddenException);
+      expect(queryBuilder.buildWhere).not.toHaveBeenCalled();
+    });
   });
 
   describe('queryJumpBuckets', () => {

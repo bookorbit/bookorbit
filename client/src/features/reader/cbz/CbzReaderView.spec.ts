@@ -20,8 +20,9 @@ const mocks = vi.hoisted(() => ({
   savedPageNumber: 9_000,
   savedAutoAdvance: false,
   seriesId: 42 as number | null,
+  isIssue: false,
   nextBook: null as { bookId: number; fileId: number; format: string; title: string; seriesIndex: string } | null,
-  loadNextBook: vi.fn<(seriesId: number | null, bookId: number) => Promise<void>>().mockResolvedValue(undefined),
+  loadNextBook: vi.fn<(seriesId: number | null, bookId: number, group?: 'cbx' | null) => Promise<void>>().mockResolvedValue(undefined),
   routerPush: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
   onBeforeRouteLeave: vi.fn<(guard: () => Promise<void>) => void>(),
   pageUrl: vi.fn<(page: number) => string>((page) => `/api/v1/cbz/files/22/pages/${page}`),
@@ -80,6 +81,7 @@ vi.mock('./composables/useCbz', () => ({
       loading: ref(false),
       error: ref(null),
       seriesId: ref(mocks.seriesId),
+      isIssue: ref(mocks.isIssue),
       pageUrl: mocks.pageUrl,
       thumbnailUrl: (page: number) => `/thumb/${page}`,
       load: async () => {
@@ -227,6 +229,7 @@ describe('CbzReaderView', () => {
     mocks.savedPageNumber = 9_000
     mocks.savedAutoAdvance = false
     mocks.seriesId = 42
+    mocks.isIssue = false
     mocks.nextBook = null
     mocks.sessionEndSnapshots.length = 0
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
@@ -402,7 +405,7 @@ describe('CbzReaderView', () => {
     await flushPromises()
     await nextTick()
 
-    expect(mocks.loadNextBook).toHaveBeenCalledWith(42, 11)
+    expect(mocks.loadNextBook).toHaveBeenCalledWith(42, 11, 'cbx')
     const card = wrapper.findComponent(NextIssueCard)
     expect(card.exists()).toBe(true)
 
@@ -714,6 +717,7 @@ describe('CbzReaderView', () => {
     })
 
     it('on a phone, opening a note turns to its page and puts the sheet away', async () => {
+      stubViewport(390)
       mocks.savedMode = 'paginated'
       mocks.pageCount = 10
       mocks.savedPageNumber = 1

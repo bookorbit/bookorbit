@@ -361,6 +361,18 @@ describe('AuthorStrategy', () => {
       expect(enrichmentOrchestrator.schedule).toHaveBeenCalledWith(1, 'author_merge_target');
     });
 
+    it('keeps the source pictures when the merge can still be undone', async () => {
+      const { select, selectDistinct, update } = makeSelectForMerge({ id: 1, sortName: null, description: null, hasPhoto: true }, [
+        { sortName: null, description: null },
+      ]);
+      const authorImageStorage = { promoteImage: vi.fn(), deleteAuthorDir: vi.fn() };
+      const strategy = makeStrategy({ select, selectDistinct, update }, { authorImageStorage });
+
+      await strategy.merge({ targetId: 1, sourceIds: [2], userId: 5, keepImages: true });
+
+      expect(authorImageStorage.deleteAuthorDir).not.toHaveBeenCalled();
+    });
+
     it('returns affectedBookIds, imagePromoted, and fieldsResolved', async () => {
       const { select, selectDistinct, update } = makeSelectForMerge(
         { id: 1, sortName: null, description: null, hasPhoto: false },
@@ -602,6 +614,34 @@ describe('AuthorStrategy', () => {
     });
   });
 
+  describe('deleteMany', () => {
+    function deleting(outside: unknown[]) {
+      const authorsRepo = { deleteAuthors: vi.fn().mockResolvedValue(undefined) };
+      const authorImageStorage = { deleteAuthorDir: vi.fn().mockResolvedValue(undefined) };
+      const strategy = makeStrategy({ execute: vi.fn().mockResolvedValue({ rows: outside }) }, { authorsRepo, authorImageStorage });
+      vi.spyOn(strategy, 'findAffectedBookIds').mockResolvedValue([30, 31]);
+      return { strategy, authorsRepo, authorImageStorage };
+    }
+
+    it('deletes the authors and their pictures and says which books changed', async () => {
+      const { strategy, authorsRepo, authorImageStorage } = deleting([]);
+
+      await expect(strategy.deleteMany([2, 3], [1])).resolves.toEqual([30, 31]);
+
+      expect(authorsRepo.deleteAuthors).toHaveBeenCalledWith([2, 3]);
+      expect(authorImageStorage.deleteAuthorDir.mock.calls).toEqual([[2], [3]]);
+    });
+
+    it('deletes nothing when an author is used outside the editable libraries', async () => {
+      const { strategy, authorsRepo, authorImageStorage } = deleting([{ '?column?': 1 }]);
+
+      await expect(strategy.deleteMany([2, 3], [1])).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(authorsRepo.deleteAuthors).not.toHaveBeenCalled();
+      expect(authorImageStorage.deleteAuthorDir).not.toHaveBeenCalled();
+    });
+  });
+
   describe('split', () => {
     it('throws NotFoundException when entity does not exist', async () => {
       const { select } = makeSelectChain([]);
@@ -653,6 +693,8 @@ describe('AuthorStrategy', () => {
         insert: txInsert,
         delete: txDeleteFrom,
       };
+      const execute = vi.fn().mockResolvedValue({ rows: [] });
+      Object.assign(tx, { execute });
 
       const transaction = vi.fn().mockImplementation(async (cb: (tx: typeof tx) => Promise<unknown>) => cb(tx));
 
@@ -670,6 +712,15 @@ describe('AuthorStrategy', () => {
       expect(authorImageStorage.deleteAuthorDir).toHaveBeenCalledWith(1);
       expect(result.originalName).toBe('Old Author');
       expect(result.affectedBookIds).toEqual([5]);
+      const ordering = flattenSql(execute.mock.calls[0]![0]);
+      expect(ordering).toContain('UPDATE book_authors');
+      expect(ordering).toContain('array_position');
+
+      outerSelectIdx = 0;
+      txSelectIdx = 0;
+      authorImageStorage.deleteAuthorDir.mockClear();
+      await strategy.split({ entityId: 1, newNames: ['New A', 'New B'], keepImages: true });
+      expect(authorImageStorage.deleteAuthorDir).not.toHaveBeenCalled();
     });
 
     it('reuses existing author when name already exists during split', async () => {

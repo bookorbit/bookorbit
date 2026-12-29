@@ -6,7 +6,7 @@ Syncs your KOReader reading life into BookOrbit:
 - **Progress sync**: pulls progress on book open (with a conflict prompt), pushes periodically and on close/suspend.
 - **Reading statistics**: uploads KOReader's per-page time events; BookOrbit turns them into reading sessions and daily stats.
 - **Two-way highlights**: device highlights appear as native highlights on the web reader; highlights, edits and deletions made on the web come back to the device.
-- **Status & ratings**: reading/complete/abandoned status and star ratings sync both ways, newest-change-wins.
+- **Status & ratings**: Reading/On hold/Finished status and star ratings sync both ways, newest-change-wins.
 
 Only books BookOrbit already knows about are synced, matched by the same partial-MD5 file hash KOReader uses internally. Unmatched books on the device are re-checked automatically as your library changes.
 
@@ -32,9 +32,29 @@ Inside BookOrbit, the menu button (or a swipe down from the top edge, on any Boo
 
 1. Settings > Sync > Auto-sync to sync books automatically. Leave the stock "Progress sync" plugin unconfigured to avoid double syncing.
 2. Optional: Settings > Sync > Push while reading (default every 3 page turns, 0 disables mid-session pushes).
-3. Optional: Settings > Opening BookOrbit: show the file browser, open BookOrbit when KOReader starts, or make BookOrbit home (at startup and whenever you close a book). The same page sets a one-tap gesture shortcut (it names anything a gesture already does before replacing it) and turns the menu bar icon off.
+3. Optional: Settings > Opening BookOrbit: show the file browser, open BookOrbit when KOReader starts, or make BookOrbit home (at startup and whenever you close a book). The same page sets a one-tap gesture shortcut (it names anything a gesture already does before replacing it) and controls the menu bar icon. Icon changes take effect when KOReader restarts.
 4. Optional: customize Home. It is a board of widgets over four pages (Home, Insights, Library, Decor): the first time it opens, pick a starting layout (Reader, Stats or Library), which only changes which of the first three comes first. Hold any widget, or use Customize in the BookOrbit menu, to move, resize, remove and add widgets; changes are kept per screen layout, so portrait and landscape can differ. Settings > Home also changes the starting layout, tile style and BookOrbit interface size (1.0x to 1.2x in 0.05x steps), or resets the board. Interface size scales text, controls, spacing and tap targets together; every screen keeps its device's layout (columns, margins, one or two column pages) at each size. A Home page that runs out of room hides its last widgets until a smaller size, and Edit Home says how many. Want to read and Up next in series need a server that advertises the dashboard-section capability, and A year ago needs a server that sends it; against an older server they show as empty, and Year in reading counts only this device's reading. "Tap Continue reading" (on by default) resumes an on-device book in one tap; hold for its actions. The Decor page holds the picture widgets: a reading buddy that reacts to your reading, the Chapter line (your current book as a metro line, with the time to each chapter; it appears after the book has been opened and closed once on this device), Next badge (needs a server that sends achievements, and achievements turned on), Gathering dust (one never-opened book on this device a day), Pages turned, Tree rings, Glyph of the day, an analog clock and the moon.
 5. Optional: assign "BookOrbit: open", "BookOrbit: this book", "sync this book" or "sync all books" to gestures yourself.
+
+### Behind an access gateway
+
+If your BookOrbit server is behind Cloudflare Access, Pangolin or another zero-trust gateway, open Settings > Account > Custom headers. Pick a preset and fill in its fields, or add your own header names and values. Switching to another server or API path in Account signs you out and clears the previous server’s custom headers. Host names are case-insensitive and HTTPS port 443 can be omitted. The API path is case-sensitive. Headers are only sent over HTTPS, so the server address must start with `https://`. For requests with custom headers, the certificate must match the server name and be trusted by KOReader's CA bundle, including when using an HTTP proxy. Connections without custom headers keep the usual KOReader TLS settings.
+
+To avoid typing tokens on the device, put a `bookorbit_headers.txt` file in KOReader's settings folder. The file must contain one `Name: Value` header pair per line and exactly one `# Server:` line naming the final HTTPS server address. Other lines starting with `#` are ignored. The following example configures Cloudflare Access.
+
+```text
+# Server: https://books.example.com
+CF-Access-Client-Id: your-client-id
+CF-Access-Client-Secret: your-client-secret
+```
+
+Keep the file within 16 KiB and 32 headers. Include both fields of each Cloudflare or Pangolin token, even when updating a saved token. Duplicate names, invalid lines and incomplete tokens leave the entire file in place and the saved headers unchanged.
+
+The file is imported when the plugin starts, or at sign-in when no server is set yet. It replaces any saved headers with the same names, then is deleted after import. If the `# Server:` line is missing, or multiple are present, the file is ignored and left in place. Files for another server are also ignored.
+
+The plugin rejects redirects outside the configured API path, even on the same host. Redirect paths with encoded characters, repeated slashes or dot segments are also rejected. Use the final HTTPS address to avoid redirects.
+
+If the gateway rejects the headers, sign-in says that something in front of BookOrbit refused the request: check the header names and values. Some gateways redirect to their own login page instead, which shows as the server redirecting to an unsafe address. If you see that, the server is probably behind a gateway that needs a service token: create one in the gateway and add its headers as above.
 
 Interface size defaults to 1.05x when no preference is saved. Existing scale choices are preserved.
 
@@ -54,7 +74,7 @@ Settings > About & updates checks for plugin updates; an available update also s
 
 A first sync on a device with years of history uploads in batches of 500 events (roughly 400 requests per 200k events, a few minutes of background work), and is safe to interrupt.
 
-Status, rating and review conflicts use calendar dates: a same-day tie keeps the server value. Manual sync and sweeps return canonical state to open and closed books. KOReader has three status labels: read/skimmed map to Finished, on-hold/abandoned to On hold, and unread/want-to-read/reading/rereading to Reading. This coarser mapping clears stale completion after a reset without changing the richer BookOrbit status.
+Status, rating and review conflicts use calendar dates: a same-day tie keeps the server value, except that Finished or On hold set on the device wins over Reading. Manual sync and sweeps return canonical state to open and closed books. KOReader has three status labels: read/skimmed map to Finished, on-hold/abandoned to On hold, and unread/want-to-read/reading/rereading to Reading. On hold set on the device arrives as On hold (KOReader stores it as `abandoned`), and only reading done after the hold resumes the book. This coarser mapping clears stale completion after a reset without changing the richer BookOrbit status.
 
 Reading sessions use the complete device identity, so devices sharing a name prefix remain independent. Older session IDs remain readable; affected legacy sessions are rebuilt from stored page events as fresh reading extends them. Historical deletion markers remain authoritative. Copying a statistics database while keeping its device ID deduplicates its events; assigning the copy a new ID counts that historical reading separately. Progress-only KOSync requests do not create reading-time sessions.
 

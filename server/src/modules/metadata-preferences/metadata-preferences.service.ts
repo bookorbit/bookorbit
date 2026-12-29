@@ -17,10 +17,17 @@ const AUDIO_COVER_SEED_KEY = 'metadata_fetch_audio_cover_rule_seeded';
 export class MetadataPreferencesService implements OnApplicationBootstrap {
   private readonly logger = new Logger(MetadataPreferencesService.name);
 
+  private changes = 0;
+
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly resolver: MetadataPreferenceResolver,
   ) {}
+
+  /** Grows with every saved change to the global preferences, for those who keep a copy. */
+  get revision(): number {
+    return this.changes;
+  }
 
   async onApplicationBootstrap(): Promise<void> {
     const startedAt = Date.now();
@@ -119,6 +126,7 @@ export class MetadataPreferencesService implements OnApplicationBootstrap {
       .insert(schema.appSettings)
       .values({ key: GLOBAL_PREFERENCES_KEY, value })
       .onConflictDoUpdate({ target: schema.appSettings.key, set: { value } });
+    this.changes++;
   }
 
   /** Every provider a field rule names, in the global rules or in any library's overrides. */

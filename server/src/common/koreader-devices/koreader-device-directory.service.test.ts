@@ -121,6 +121,24 @@ describe('KoreaderDeviceDirectoryService', () => {
       expect(result.get(unique)?.deviceId).toBe(KOBO);
     });
 
+    it('looks among all of the devices for a session whose file is gone, and only then', async () => {
+      const gone = buildSessionId(PHONE, 41, 1_780_000_000);
+      const present = buildSessionId(PHONE, 42, 1_780_000_000);
+      const findKnownDeviceIds = vi.fn().mockResolvedValue([KOBO, PHONE]);
+      const { service } = makeService({
+        findPageStatDevices: vi.fn().mockResolvedValue([{ bookFileId: 42, deviceId: KOBO }]),
+        findKnownDeviceIds,
+      });
+
+      const result = await service.describeSessionDevices(7, [gone, present]);
+      expect([...result.keys()]).toEqual([gone]);
+      expect(result.get(gone)?.deviceId).toBe(PHONE);
+
+      findKnownDeviceIds.mockClear();
+      await service.describeSessionDevices(7, [present]);
+      expect(findKnownDeviceIds).not.toHaveBeenCalled();
+    });
+
     it('reads page stats once per file, however many sessions share it', async () => {
       const { service, repo } = makeService({
         findPageStatDevices: vi.fn().mockResolvedValue([{ bookFileId: 42, deviceId: PHONE }]),

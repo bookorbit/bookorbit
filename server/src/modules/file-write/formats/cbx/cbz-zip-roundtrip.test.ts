@@ -80,12 +80,12 @@ describe('cbz zip round trip', () => {
   it('replaces existing comic info in place without duplicating it', async () => {
     const target = join(testRoot, 'volume.cbz');
     const pages = comicPages(5);
-    await writeArchive(target, [{ path: 'metadata/ComicInfo.XML', content: Buffer.from('<ComicInfo><Title>Old</Title></ComicInfo>') }, ...pages]);
+    await writeArchive(target, [{ path: 'ComicInfo.XML', content: Buffer.from('<ComicInfo><Title>Old</Title></ComicInfo>') }, ...pages]);
 
     await writeComicInfoToZip(target, '<ComicInfo><Title>New</Title></ComicInfo>');
 
     const written = await readArchive(target);
-    expect(written.map((entry) => entry.path)).toEqual([...pages.map((page) => page.path), 'metadata/ComicInfo.XML']);
+    expect(written.map((entry) => entry.path)).toEqual([...pages.map((page) => page.path), 'ComicInfo.XML']);
     await expect(readComicInfoFromZip(target)).resolves.toBe('<ComicInfo><Title>New</Title></ComicInfo>');
   });
 

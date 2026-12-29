@@ -118,13 +118,13 @@ describe('AuthController', () => {
     await controller.listMagicLinks(user);
     await controller.updateMagicLink(user, 1, { isActive: false } as never);
     await controller.revokeMagicLink(user, 1);
-    await controller.loginWithMagicLink({ token: 'raw-token' } as never, reply, req);
+    await controller.loginWithMagicLink({ token: 'raw-token', turnstileToken: 'proof' }, reply, req);
 
     expect(magicLinkService.createToken).toHaveBeenCalledWith(user, { userId: 2, label: 'Demo' });
     expect(magicLinkService.listTokens).toHaveBeenCalled();
     expect(magicLinkService.setActive).toHaveBeenCalledWith(user, 1, false);
     expect(magicLinkService.revokeToken).toHaveBeenCalledWith(user, 1);
-    expect(magicLinkService.loginWithToken).toHaveBeenCalledWith('raw-token', reply, '10.0.0.1');
+    expect(magicLinkService.loginWithToken).toHaveBeenCalledWith('raw-token', reply, '10.0.0.1', 'proof');
   });
 
   it('throws ForbiddenException from listMagicLinks for non-superuser', () => {

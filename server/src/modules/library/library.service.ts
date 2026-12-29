@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { readdir, rm, stat } from 'fs/promises';
 import { join } from 'path';
 
-import { DEFAULT_FORMAT_PRIORITY, resolveRegexMetadataConfig } from '@bookorbit/types';
+import { DEFAULT_FORMAT_PRIORITY, DEFAULT_UPLOAD_PATTERN_MAGAZINES, isMagazinesRegexMetadata, resolveRegexMetadataConfig } from '@bookorbit/types';
 import type {
   AccessLevel,
   LibraryFileSyncProgressEvent,
@@ -186,6 +186,8 @@ export class LibraryService {
       watch: dto.watch ?? false,
       autoScanCronExpression: dto.autoScanCronExpression ?? null,
       regexMetadata,
+      // The providers know books: asked for an issue, they answer with a book of a similar name.
+      bookMetadataFetchConfig: isMagazinesRegexMetadata(regexMetadata) ? { enabled: false } : null,
       metadataPrecedence: dto.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT],
       formatPriority: dto.formatPriority ?? [...DEFAULT_FORMAT_PRIORITY],
       allowedFormats: dto.allowedFormats ?? [],
@@ -195,7 +197,7 @@ export class LibraryService {
       coverAspectRatio: dto.coverAspectRatio ?? DEFAULT_LIBRARY_COVER_ASPECT_RATIO,
       readingThreshold: dto.readingThreshold ?? 0.25,
       markAsFinishedPercentComplete: dto.markAsFinishedPercentComplete ?? 98,
-      fileNamingPattern: dto.fileNamingPattern ?? null,
+      fileNamingPattern: dto.fileNamingPattern ?? (isMagazinesRegexMetadata(regexMetadata) ? DEFAULT_UPLOAD_PATTERN_MAGAZINES : null),
       fileWriteEnabled: dto.fileWriteEnabled ?? false,
       fileWriteWriteCover: dto.fileWriteWriteCover ?? true,
       fileWriteEpubEnabled: dto.fileWriteEpubEnabled ?? true,
@@ -224,6 +226,7 @@ export class LibraryService {
         library.id,
         folders.map((folder) => folder.path),
         library.readOnly,
+        library.excludePatterns,
       );
     }
 
@@ -235,7 +238,7 @@ export class LibraryService {
 
   async update(id: number, dto: UpdateLibraryDto) {
     using roots =
-      dto.folders !== undefined || dto.readOnly !== undefined || dto.watch !== undefined
+      dto.folders !== undefined || dto.readOnly !== undefined || dto.watch !== undefined || dto.excludePatterns !== undefined
         ? libraryFilePolicy.beginRootChange(dto.folders !== undefined ? id : undefined)
         : null;
     const [existing] = await this.libraryRepo.findById(id);
@@ -263,8 +266,19 @@ export class LibraryService {
     }
 
     const { folders: rawFolderPaths, ...fields } = dto;
+    const magazineFields: { bookMetadataFetchConfig?: typeof existing.bookMetadataFetchConfig } = {};
     if (!regexMetadataChanged) delete fields.regexMetadata;
-    else fields.regexMetadata = incomingRegexMetadata;
+    else {
+      fields.regexMetadata = incomingRegexMetadata;
+      // The general pattern names a file by author and title, which would lose the issue in its name.
+      const magazines = isMagazinesRegexMetadata(incomingRegexMetadata);
+      if (dto.fileNamingPattern === undefined && existing.fileNamingPattern === (magazines ? null : DEFAULT_UPLOAD_PATTERN_MAGAZINES)) {
+        fields.fileNamingPattern = magazines ? DEFAULT_UPLOAD_PATTERN_MAGAZINES : null;
+      }
+      if (magazines && !isMagazinesRegexMetadata(existing.regexMetadata)) {
+        magazineFields.bookMetadataFetchConfig = { ...existing.bookMetadataFetchConfig, enabled: false };
+      }
+    }
     const folderPaths = rawFolderPaths === undefined ? undefined : await this.assertFolderPathsWithinBrowseRoot(rawFolderPaths);
     if (folderPaths !== undefined || (dto.readOnly && !existing.readOnly)) {
       const paths = folderPaths ?? (await this.libraryRepo.findFoldersByLibrary(id)).map((folder) => folder.path);
@@ -280,7 +294,7 @@ export class LibraryService {
 
     const modeChanged = fields.readOnly !== undefined && fields.readOnly !== existing.readOnly;
     if (!modeChanged) delete fields.readOnly;
-    const save = () => this.libraryRepo.update(id, fields);
+    const save = () => this.libraryRepo.update(id, { ...fields, ...magazineFields });
     const [updated] = modeChanged ? await this.changeFileMode(id, fields.readOnly!, save) : await save();
     if (dto.autoScanCronExpression !== undefined) this.scanScheduler.syncSchedule(id, dto.autoScanCronExpression);
 
@@ -307,14 +321,16 @@ export class LibraryService {
     const folders = await this.libraryRepo.findFoldersByLibrary(id);
 
     const watchChanged = dto.watch !== undefined && dto.watch !== existing.watch;
+    const exclusionsChanged = dto.excludePatterns !== undefined && !isDeepStrictEqual(dto.excludePatterns, existing.excludePatterns);
     const nextWatch = dto.watch ?? existing.watch;
     if (watchChanged && !nextWatch) {
       await this.fileWatcherService.stopWatcher(id);
-    } else if (nextWatch && (watchChanged || folderPaths !== undefined || modeChanged)) {
+    } else if (nextWatch && (watchChanged || folderPaths !== undefined || modeChanged || exclusionsChanged)) {
       await this.fileWatcherService.startWatcher(
         id,
         folders.map((f) => f.path),
         updated.readOnly,
+        updated.excludePatterns,
       );
     }
 

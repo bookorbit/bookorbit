@@ -20,6 +20,10 @@ local mime = { b64 = function() return "encoded-credentials" end }
 local response
 local raw
 local tls
+local options
+local names
+local handshake_error
+local missing_bundle = false
 package.loaded["socket"] = {
     tcp = function()
         raw = { sent = "", position = 1 }
@@ -49,11 +53,19 @@ package.loaded["socket.url"] = url
 package.loaded["mime"] = mime
 package.loaded["ssl.https"] = { TIMEOUT = 10 }
 package.loaded["ssl"] = {
-    wrap = function()
+    wrap = function(_, params)
+        options = params
+        if missing_bundle then return nil, "missing CA bundle" end
         tls = setmetatable({}, { __index = {
             sni = function(self, host) self.host = host end,
             settimeout = function(self, value) self.timeout = value end,
-            dohandshake = function() return 1 end,
+            dohandshake = function()
+                if handshake_error then return nil, handshake_error end
+                return 1
+            end,
+            getpeercertificate = function()
+                return { extensions = function() return { ["2.5.29.17"] = names } end }
+            end,
             send = function() return 1 end,
             receive = function() return "ok" end,
             close = function() return 1 end,
@@ -83,6 +95,73 @@ assertEqual(raw.sent:find("x-auth-key", 1, true), nil, "never sends BookOrbit cr
 assertEqual(tls.host, "books.example", "uses target host for TLS SNI")
 assertEqual(tls.timeout, 10, "sets TLS timeout")
 assertEqual(conn:receive(), "ok", "forwards socket methods to TLS")
+
+assertEqual(options.verify, "none", "preserves KOReader defaults without custom headers")
+
+local proxy = "http://127.0.0.1:3128"
+local function verified(host, via, expected)
+    local client = Proxy.connectSocket(via, true)()
+    local ok, reason = client:connect(host, 443)
+    assertEqual(options.verify, "peer", "check the server chain")
+    assertEqual(options.cafile, "data/ca-bundle.crt", "use KOReader's trust store")
+    if expected then
+        assertEqual(ok, 1, "accept a matching certificate for " .. host)
+    else
+        assertEqual(ok, nil, "reject an unverified server " .. host)
+        assertEqual(reason, "tls_verification_failed", "stable certificate error")
+        assertEqual(client.send, nil, "do not expose send before verification")
+    end
+end
+
+for _, via in ipairs({ false, proxy }) do
+    names = { dNSName = { "Books.Example", "*.test.example" } }
+    verified("books.example", via, true)
+    assertEqual(tls.host, "books.example", "SNI names the server")
+    verified("reader.test.example", via, true)
+    verified("a.b.test.example", via, false)
+    verified("other.example", via, false)
+    handshake_error = "untrusted peer"
+    verified("books.example", via, false)
+    for _, reason in ipairs({ "timeout", "wantread", "wantwrite", "closed" }) do
+        handshake_error = reason
+        local client = Proxy.connectSocket(via, true)()
+        local ok, err = client:connect("books.example", 443)
+        assertEqual(ok, nil, "transport errors stop the handshake")
+        assertEqual(err, reason == "closed" and "closed" or "timeout", "preserve network error")
+        assertEqual(client.send, nil, "a failed handshake never enables send")
+    end
+    handshake_error = nil
+    local ssl = package.loaded["ssl"]
+    ssl.get_system_ca = function() return "system/ca.pem" end
+    local discovered = Proxy.connectSocket(via, true)()
+    assertEqual(discovered:connect("books.example", 443), 1, "use the resolved system bundle")
+    assertEqual(options.cafile, "system/ca.pem", "honor KOReader CA discovery")
+    assertEqual(options.verify, "peer", "keep verification mandatory")
+    ssl.get_system_ca = function() return nil, "no bundle" end
+    local missing = Proxy.connectSocket(via, true)()
+    local ok, reason = missing:connect("books.example", 443)
+    assertEqual(ok, nil, "no connection without a trust store")
+    assertEqual(reason, "tls_verification_failed", "report missing trust store")
+    assertEqual(missing.send, nil, "never send when discovery fails")
+    ssl.get_system_ca = nil
+    missing_bundle = true
+    verified("books.example", via, false)
+    missing_bundle = false
+    names = nil
+    verified("books.example", via, false)
+    names = { dNSName = { "192.0.2.1" }, iPAddress = { "192.0.2.2" } }
+    verified("192.0.2.1", via, false)
+    verified("192.0.2.2", via, true)
+    assertEqual(tls.host, nil, "IP literals omit SNI")
+end
+package.loaded["socket"].dns = {
+    getaddrinfo = function(host)
+        return { { family = "inet6", addr = host == "2001:db8:0:0:0:0:0:1" and "2001:db8::1" or host } }
+    end,
+}
+names = { iPAddress = { "2001:db8::1" } }
+verified("[2001:db8:0:0:0:0:0:1]", proxy, true)
+verified("[2001:db8::2]", proxy, false)
 
 response = "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"
 conn = Proxy.connectSocket("http://127.0.0.1:3128")()

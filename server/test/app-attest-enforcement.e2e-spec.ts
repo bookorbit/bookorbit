@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { GUARDS_METADATA, METHOD_METADATA } from '@nestjs/common/constants';
 import { ModulesContainer } from '@nestjs/core';
+import type { CreatedApiKey } from '@bookorbit/types';
 
 import { AppAttestGuard } from '../src/modules/app-attest/app-attest.guard';
 import { androidAttestClientData, appAttestBodySha256 } from '../src/modules/app-attest/app-attest.service';
@@ -66,19 +67,10 @@ const GUARDED_ROUTES: Array<[method: string, path: string]> = [
 ];
 
 /**
- * Guarded routes that, outside production, also accept a request with no assertion at all, each
- * with a body that passes validation and the answer that shows the request got past the guard:
- * no such book file, a photo that is not an image, or a recap with more passages than it reads.
+ * Guarded routes that also accept a request with no assertion outside production. The status
+ * shows that each valid request reached its handler.
  */
 const UNSIGNED_OUTSIDE_PRODUCTION: Array<[method: string, path: string, body: object | undefined, status: number]> = [
-  ['GET', '/mobile/books/files/1/story-guide?format=1', undefined, 404],
-  ['GET', '/mobile/books/files/1/story-guide/fixes', undefined, 404],
-  [
-    'PUT',
-    `/mobile/books/files/1/story-guide/fixes/${ID}`,
-    { kind: 'hide', target: { key: 'tom', names: [] }, data: {}, updatedAt: '2026-11-10T10:00:00.000Z' },
-    404,
-  ],
   ['POST', '/mobile/vision-scan', { kind: 'cover', image: 'AAAA' }, 400],
   ['POST', '/mobile/reading-help', { kind: 'recap-note', fileId: 1, language: 'en', passages: ['He came in.', 'She left.'] }, 400],
 ];
@@ -109,6 +101,28 @@ const THIRD_PARTY_PROGRESS_ROUTES: Array<[method: string, path: string]> = [
   ['DELETE', '/books/files/1/progress'],
 ];
 
+const STORY_GUIDE_SESSION_ROUTES: Array<[method: string, path: string]> = [
+  ['GET', '/books/1/story-guide'],
+  ['POST', '/books/1/story-guide'],
+  ['DELETE', '/books/1/story-guide'],
+  ['POST', '/books/1/story-guide/retry'],
+  ['POST', '/books/1/story-guide/cancel'],
+  ['POST', '/books/1/story-guide/match'],
+  ['POST', '/books/generation/story-guides'],
+  ['POST', '/books/generation/story-guides/preview'],
+  ['GET', '/ai/jobs'],
+  ['POST', '/ai/jobs/actions'],
+  ['GET', '/jobs'],
+  ['GET', '/jobs/summary'],
+  ['POST', '/jobs/actions'],
+  ['GET', '/admin/ai/features/story-guides'],
+  ['GET', '/admin/ai/features/story-guides/guides'],
+  ['GET', '/admin/ai/features/story-guides/history'],
+  ['POST', '/admin/ai/features/story-guides/delete-all'],
+  ['GET', '/admin/ai/features/story-guides/speeds'],
+  ['POST', '/admin/ai/features/story-guides/speeds/reset'],
+];
+
 describe('App Attest enforcement (e2e)', { timeout: TIMEOUT }, () => {
   let ctx: E2EContext;
 
@@ -121,15 +135,29 @@ describe('App Attest enforcement (e2e)', { timeout: TIMEOUT }, () => {
     await closeE2EContext(ctx);
   });
 
-  function send(method: string, path: string, headers: Record<string, string> = {}) {
+  function send(method: string, path: string, headers: Record<string, string> = { authorization: `Bearer ${ctx.adminToken}` }) {
     const hasBody = method !== 'GET' && method !== 'DELETE';
     return ctx.app.inject({
       method: method as 'GET',
       url: `/api/v1${path}`,
-      headers: { authorization: `Bearer ${ctx.adminToken}`, ...(hasBody ? { 'content-type': 'application/json' } : {}), ...headers },
+      headers: { ...(hasBody ? { 'content-type': 'application/json' } : {}), ...headers },
       ...(hasBody ? { payload: '{}' } : {}),
     });
   }
+
+  it.each([
+    ['GET', '/books/1/story-guide/export'],
+    ['GET', '/books/1/story-guide/file'],
+    ['POST', '/books/1/story-guide/previous/restore'],
+    ['POST', '/story-guides/export/preview'],
+    ['POST', '/story-guides/export'],
+    ['GET', '/story-guides/imports'],
+    ['POST', '/story-guides/imports'],
+  ])('has no story guide transfer route for %s %s', async (method, path) => {
+    const response = await send(method, path);
+    expect(response.statusCode).toBe(404);
+    expect(response.json<{ message: string }>().message).toBe(`Cannot ${method} /api/v1${path}`);
+  });
 
   it('refuses every guarded route that carries no assertion', async () => {
     const failures: string[] = [];
@@ -142,8 +170,20 @@ describe('App Attest enforcement (e2e)', { timeout: TIMEOUT }, () => {
     expect(failures).toEqual([]);
   });
 
+  it('refuses a typed question that carries no assertion, as every reading help request', async () => {
+    const response = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/mobile/reading-help',
+      headers: { authorization: `Bearer ${ctx.adminToken}`, 'content-type': 'application/json' },
+      payload: { kind: 'question', fileId: 1, language: 'en', question: 'Why?', passages: ['He came in.'] },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json<{ errorCode?: string }>().errorCode).toBe('APP_ATTEST_REQUIRED');
+  });
+
   it('refuses a forged assertion on every guarded route', async () => {
     const forged = {
+      authorization: `Bearer ${ctx.adminToken}`,
       'x-bookorbit-attest-key': 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
       'x-bookorbit-attest-assertion': 'AAAA',
       'x-bookorbit-attest-time': String(Date.now()),
@@ -154,6 +194,43 @@ describe('App Attest enforcement (e2e)', { timeout: TIMEOUT }, () => {
       const errorCode = (response.json() as { errorCode?: string }).errorCode;
       if (response.statusCode !== 403 || errorCode !== 'APP_ATTEST_KEY_UNKNOWN')
         failures.push(`${method} ${path} -> ${response.statusCode} ${errorCode}`);
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('refuses an unrestricted API key on attested routes, attestation registration and Story Guide controls', async () => {
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/api-keys',
+      headers: { authorization: `Bearer ${ctx.adminToken}` },
+      payload: { name: 'App Attest enforcement', access: 'write', admin: true },
+    });
+    expect(created.statusCode).toBe(201);
+    const { token } = created.json<CreatedApiKey>();
+    const failures: string[] = [];
+
+    for (const [header, value] of [
+      ['x-api-key', token],
+      ['authorization', `Bearer ${token}`],
+    ]) {
+      const headers = { [header]: value };
+      const me = await send('GET', '/auth/me', headers);
+      expect(me.statusCode).toBe(200);
+      expect(me.json()).toMatchObject({ authenticationMethod: 'api_key', isSuperuser: true });
+
+      const routes = [
+        ...GUARDED_ROUTES,
+        ...STORY_GUIDE_SESSION_ROUTES,
+        ['POST', '/app-attest/challenges'],
+        ['POST', '/app-attest/keys'],
+        ['POST', '/app-attest/android-keys'],
+      ];
+      for (const [method, path] of routes) {
+        const response = await send(method, path, headers);
+        const errorCode = response.json<{ errorCode?: string }>().errorCode;
+        if (response.statusCode !== 403 || errorCode !== 'API_KEY_ROUTE_FORBIDDEN')
+          failures.push(`${header} ${method} ${path} -> ${response.statusCode} ${errorCode}`);
+      }
     }
     expect(failures).toEqual([]);
   });
@@ -193,45 +270,6 @@ describe('App Attest enforcement (e2e)', { timeout: TIMEOUT }, () => {
       }
     }
     expect(guarded).toBe(GUARDED_ROUTES.length);
-  });
-
-  it('accepts a registered Android key on a guarded route, once per nonce', async () => {
-    const challenge = (
-      await ctx.app.inject({ method: 'POST', url: '/api/v1/app-attest/challenges', headers: { authorization: `Bearer ${ctx.adminToken}` } })
-    ).json() as {
-      challenge: string;
-    };
-    // A server outside production takes the debug build's software attestation, as the emulator makes it.
-    const chain = androidChain({
-      challenge: Buffer.from(challenge.challenge),
-      packageName: 'app.bookorbit.reader.debug',
-      securityLevel: 0,
-      softwareOnly: true,
-    });
-    const registration = await ctx.app.inject({
-      method: 'POST',
-      url: '/api/v1/app-attest/android-keys',
-      headers: { authorization: `Bearer ${ctx.adminToken}`, 'content-type': 'application/json' },
-      payload: { keyId: chain.keyId, certificateChain: chain.chain.map((der) => der.toString('base64')), challenge: challenge.challenge },
-    });
-    expect(registration.statusCode).toBe(201);
-    expect(registration.json()).toEqual({ keyId: chain.keyId, environment: 'development' });
-
-    const path = '/notebook/overview';
-    const timestamp = String(Date.now());
-    const nonce = randomBytes(16).toString('base64url');
-    const clientData = androidAttestClientData('GET', `/api/v1${path}`, timestamp, appAttestBodySha256(Buffer.alloc(0)), nonce);
-    const headers = {
-      'x-bookorbit-attest-key': chain.keyId,
-      'x-bookorbit-attest-assertion': androidAssertion(clientData, chain.leafKey).toString('base64'),
-      'x-bookorbit-attest-time': timestamp,
-      'x-bookorbit-attest-nonce': nonce,
-    };
-
-    expect((await send('GET', path, headers)).statusCode).toBe(200);
-    const replay = await send('GET', path, headers);
-    expect(replay.statusCode).toBe(403);
-    expect((replay.json() as { errorCode?: string }).errorCode).toBe('APP_ATTEST_INVALID');
   });
 });
 
@@ -286,6 +324,63 @@ describe('App Attest enforcement outside production (e2e)', { timeout: TIMEOUT }
         failures.push(`${method} ${path} -> ${response.statusCode} ${errorCode}`);
     }
     expect(failures).toEqual([]);
+  });
+
+  it('accepts a registered Android key on a guarded route, once per nonce', async () => {
+    const challenge = (
+      await ctx.app.inject({ method: 'POST', url: '/api/v1/app-attest/challenges', headers: { authorization: `Bearer ${ctx.adminToken}` } })
+    ).json() as {
+      challenge: string;
+    };
+    // A server outside production takes the debug build's software attestation, as the emulator makes it.
+    const chain = androidChain({
+      challenge: Buffer.from(challenge.challenge),
+      packageName: 'app.bookorbit.reader.debug',
+      securityLevel: 0,
+      softwareOnly: true,
+    });
+    const registration = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/app-attest/android-keys',
+      headers: { authorization: `Bearer ${ctx.adminToken}`, 'content-type': 'application/json' },
+      payload: { keyId: chain.keyId, certificateChain: chain.chain.map((der) => der.toString('base64')), challenge: challenge.challenge },
+    });
+    expect(registration.statusCode).toBe(201);
+    expect(registration.json()).toEqual({ keyId: chain.keyId, environment: 'development' });
+
+    const timestamp = String(Date.now());
+    function assertionHeaders(method: string, path: string, body?: object) {
+      const nonce = randomBytes(16).toString('base64url');
+      const clientData = androidAttestClientData(
+        method,
+        `/api/v1${path}`,
+        timestamp,
+        appAttestBodySha256(Buffer.from(body ? JSON.stringify(body) : '')),
+        nonce,
+      );
+      return {
+        'x-bookorbit-attest-key': chain.keyId,
+        'x-bookorbit-attest-assertion': androidAssertion(clientData, chain.leafKey).toString('base64'),
+        'x-bookorbit-attest-time': timestamp,
+        'x-bookorbit-attest-nonce': nonce,
+      };
+    }
+
+    const path = '/notebook/overview';
+    const headers = assertionHeaders('GET', path);
+
+    expect((await send('GET', path, undefined, headers)).statusCode).toBe(200);
+    const replay = await send('GET', path, undefined, headers);
+    expect(replay.statusCode).toBe(403);
+    expect((replay.json() as { errorCode?: string }).errorCode).toBe('APP_ATTEST_INVALID');
+
+    for (const [method, guidePath] of GUARDED_ROUTES.filter(([, route]) => route.includes('/story-guide'))) {
+      const body =
+        method === 'PUT' ? { kind: 'hide', target: { key: 'tom', names: [] }, data: {}, updatedAt: '2026-11-10T10:00:00.000Z' } : undefined;
+      const response = await send(method, guidePath, body, assertionHeaders(method, guidePath, body));
+      expect(response.statusCode, `${method} ${guidePath}`).toBe(403);
+      expect(response.json()).toMatchObject({ errorCode: 'APP_ATTEST_INVALID' });
+    }
   });
 });
 

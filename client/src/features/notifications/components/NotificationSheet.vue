@@ -1,45 +1,66 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Bell, BellOff, CheckCheck, Trash2 } from '@lucide/vue'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { useElementBounding } from '@vueuse/core'
+import { Bell } from '@lucide/vue'
+import { DialogContent, DialogPortal } from 'reka-ui'
 import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useNotifications } from '../composables/useNotifications'
-import NotificationItemVue from './NotificationItem.vue'
+import NotificationPanel from './NotificationPanel.vue'
 
-defineProps<{ iconRadiusClass: string }>()
+const props = withDefaults(
+  defineProps<{
+    iconRadiusClass: string
+    isMobile?: boolean
+    /** The sidebar element the desktop panel opens beside. */
+    anchor?: HTMLElement | null
+  }>(),
+  { isMobile: false, anchor: null },
+)
+const emit = defineEmits<{ navigate: [] }>()
 
 const { t } = useI18n()
-
-const { notifications, unreadCount, loading, hasMore, fetchNotifications, markAsRead, markAllAsRead, dismiss, clearAll } = useNotifications()
+const { visibleUnreadCount, fetchNotifications, fetchAttention } = useNotifications()
 
 const sheetOpen = ref(false)
+const { right: anchorRight, update: measureAnchor } = useElementBounding(() => props.anchor)
+
+const panelStyle = computed(() => ({
+  left: `calc(${anchorRight.value}px + var(--shell-gap))`,
+  maxWidth: `calc(100vw - ${anchorRight.value}px - 2 * var(--shell-gap))`,
+}))
 
 watch(sheetOpen, (open) => {
-  if (open) {
-    fetchNotifications(true)
-  }
+  if (!open) return
+  measureAnchor()
+  void fetchNotifications(true)
+  void fetchAttention()
 })
 
-function handleMarkAsRead(id: number) {
-  markAsRead(id)
+/** Focus the panel itself, so opening it does not light up the first button and its tooltip. */
+function handleOpenAutoFocus(event: Event) {
+  event.preventDefault()
+  ;(event.target as HTMLElement | null)?.focus()
 }
 
-function handleDismiss(id: number) {
-  dismiss(id)
+/** Opening a notification leaves this page, so focus does not go back to the bell and reopen its tooltip. */
+let leaving = false
+
+function handleCloseAutoFocus(event: Event) {
+  if (leaving) event.preventDefault()
+  leaving = false
 }
 
-function handleMarkAllRead() {
-  markAllAsRead()
+function handleClose() {
+  sheetOpen.value = false
 }
 
-function handleClearAll() {
-  clearAll()
-}
-
-function handleLoadMore() {
-  fetchNotifications()
+function handleNavigate() {
+  leaving = true
+  sheetOpen.value = false
+  emit('navigate')
 }
 </script>
 
@@ -52,71 +73,43 @@ function handleLoadMore() {
             variant="ghost"
             size="icon"
             class="relative size-(--dock-control,2rem) border border-(--shell-accent-line) text-foreground transition-colors duration-150 hover:bg-(--shell-accent-wash)"
-            :class="iconRadiusClass"
+            :class="[iconRadiusClass, sheetOpen && 'border-primary bg-(--shell-accent-wash) text-primary']"
             :aria-label="t('notifications.title')"
           >
             <Bell :size="15" aria-hidden="true" />
             <span
-              v-if="unreadCount > 0"
+              v-if="visibleUnreadCount > 0"
               class="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground tabular-nums leading-none"
             >
-              {{ unreadCount > 99 ? '99+' : unreadCount }}
+              {{ visibleUnreadCount > 99 ? '99+' : visibleUnreadCount }}
             </span>
           </Button>
         </SheetTrigger>
       </TooltipTrigger>
 
-      <SheetContent side="right" class="w-[90vw] sm:max-w-md p-0 flex flex-col gap-0">
-        <SheetHeader class="flex flex-row items-center justify-between border-b px-4 py-3 h-14 shrink-0 space-y-0">
-          <div>
-            <SheetTitle class="text-sm font-semibold text-foreground">{{ t('notifications.title') }}</SheetTitle>
-            <SheetDescription class="sr-only">{{ t('notifications.description') }}</SheetDescription>
-          </div>
-          <div class="flex items-center gap-1 pr-8">
-            <Button v-if="unreadCount > 0" variant="ghost" size="sm" class="h-7 gap-1.5 text-xs text-muted-foreground" @click="handleMarkAllRead">
-              <CheckCheck :size="14" />
-              {{ t('notifications.markAllRead') }}
-            </Button>
-            <Button
-              v-if="notifications.length > 0"
-              variant="ghost"
-              size="sm"
-              class="h-7 gap-1.5 text-xs text-muted-foreground"
-              @click="handleClearAll"
-            >
-              <Trash2 :size="14" />
-              {{ t('notifications.clear') }}
-            </Button>
-          </div>
-        </SheetHeader>
-
-        <div class="flex-1 overflow-y-auto min-h-0">
-          <div v-if="notifications.length === 0 && !loading" class="flex flex-col items-center justify-center py-20 text-muted-foreground">
-            <BellOff :size="32" class="mb-4 opacity-20" />
-            <p class="text-sm">{{ t('notifications.empty') }}</p>
-          </div>
-
-          <div v-else class="flex flex-col gap-1.5 px-2 py-2">
-            <NotificationItemVue
-              v-for="item in notifications"
-              :key="item.id"
-              :notification="item"
-              @read="handleMarkAsRead"
-              @dismiss="handleDismiss"
-            />
-          </div>
-
-          <div v-if="loading" class="flex justify-center py-8">
-            <div class="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          </div>
-
-          <div v-if="hasMore && !loading" class="p-4">
-            <Button variant="ghost" size="sm" class="w-full text-xs text-muted-foreground border border-dashed" @click="handleLoadMore">
-              {{ t('notifications.loadMore') }}
-            </Button>
-          </div>
-        </div>
+      <SheetContent
+        v-if="isMobile"
+        side="bottom"
+        hide-close
+        class="h-[85dvh] gap-0 rounded-t-2xl bg-card p-0 pb-[env(safe-area-inset-bottom)] focus:outline-none"
+        @open-auto-focus="handleOpenAutoFocus"
+        @close-auto-focus="handleCloseAutoFocus"
+      >
+        <span aria-hidden="true" class="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-border" />
+        <NotificationPanel is-mobile @close="handleClose" @navigate="handleNavigate" />
       </SheetContent>
+
+      <!-- On desktop it docks to the sidebar the bell sits in, leaving the page undimmed. -->
+      <DialogPortal v-else>
+        <DialogContent
+          class="fixed top-(--shell-gap) bottom-(--shell-gap) z-50 flex w-[28.125rem] flex-col overflow-hidden rounded-(--shell-radius) border border-border bg-card text-card-foreground shadow-2xl duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-left-2 focus:outline-none motion-reduce:animate-none"
+          :style="panelStyle"
+          @open-auto-focus="handleOpenAutoFocus"
+          @close-auto-focus="handleCloseAutoFocus"
+        >
+          <NotificationPanel @close="handleClose" @navigate="handleNavigate" />
+        </DialogContent>
+      </DialogPortal>
     </Sheet>
     <TooltipContent>{{ t('notifications.title') }}</TooltipContent>
   </Tooltip>

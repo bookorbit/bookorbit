@@ -1,4 +1,12 @@
-import { type SeriesGapPosition, type SeriesUnit, type SeriesUnitClass, compareSeriesRuns, seriesRunOf, seriesUnitClass } from '@bookorbit/types';
+import {
+  type SeriesGapPosition,
+  type SeriesUnit,
+  type SeriesUnitClass,
+  compareSeriesRuns,
+  isUnplacedInSeries,
+  seriesRunOf,
+  seriesUnitClass,
+} from '@bookorbit/types';
 
 import { MAX_SERIES_TOTAL_BOOKS, normalizeSeriesTotalBooks } from '../../../common/utils/series-total-books.utils';
 
@@ -98,19 +106,32 @@ export type SeriesClassGaps = {
 };
 
 /**
+ * Whether the series reads as chapters or issues only. Books with neither a unit nor a number, such
+ * as specials, are no volumes of their own, so they do not turn it into a series of two kinds.
+ */
+export function hasOnlyChapters(members: readonly SeriesGapMember[]): boolean {
+  let chapters = false;
+  for (const member of members) {
+    if (seriesUnitClass(member.unit) === 'chapter') chapters = true;
+    else if (!isUnplacedInSeries(member)) return false;
+  }
+  return chapters;
+}
+
+/**
  * Gaps per unit class. A volume and a chapter never share a number line, so v1-10 with c80-100
  * misses nothing, and each run of chapters or issues is a number line of its own, so v2 #1-#3 with
  * v3 #1 misses nothing either. Mirrors `seriesHasGapsSql`: a series has gaps when either line does.
  */
 export function computeSeriesClassGaps(members: readonly SeriesGapMember[], expectedBookCount: number | null): SeriesClassGaps {
-  const volumes = members.filter((member) => seriesUnitClass(member.unit) === 'volume');
   const chapters = members.filter((member) => seriesUnitClass(member.unit) === 'chapter');
   const runs = splitSeriesRuns(chapters);
   const chapterGapPositions = runs.flatMap(({ run, members: inRun }) =>
     computeSeriesGaps(numberedIndices(inRun), inRun.length, null).map((index) => ({ index, volumeIndex: run })),
   );
   const chapterGaps = runs.length > 1 ? [] : chapterGapPositions.map((position) => position.index);
-  if (volumes.length === 0) return { ladderClass: 'chapter', gaps: chapterGaps, chapterGaps, chapterGapPositions };
+  if (hasOnlyChapters(members)) return { ladderClass: 'chapter', gaps: chapterGaps, chapterGaps, chapterGapPositions };
+  const volumes = members.filter((member) => seriesUnitClass(member.unit) === 'volume');
   return {
     ladderClass: 'volume',
     gaps: computeSeriesGaps(numberedIndices(volumes), volumes.length, expectedBookCount),

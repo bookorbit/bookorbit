@@ -94,6 +94,8 @@ export class ReadwiseRepository {
           eq(schema.annotations.userId, userId),
           gt(schema.annotations.id, afterId),
           ne(schema.annotations.text, ''),
+          // A file of old highlights most likely came from Readwise or a device it already reads.
+          ne(schema.annotations.origin, 'import'),
           isNull(schema.annotations.deletedAt),
         ),
       )

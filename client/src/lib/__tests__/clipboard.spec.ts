@@ -19,6 +19,15 @@ function setExecCommand(execCommand: (command: string) => boolean) {
   })
 }
 
+/** Browsers fire a copy event from `execCommand('copy')`; jsdom does not. */
+function dispatchCopy(): Map<string, string> {
+  const data = new Map<string, string>()
+  const event = new Event('copy', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: { setData: (type: string, value: string) => data.set(type, value) } })
+  document.body.dispatchEvent(event)
+  return data
+}
+
 function restoreProperty(target: object, key: PropertyKey, descriptor: PropertyDescriptor | undefined) {
   if (descriptor) {
     Object.defineProperty(target, key, descriptor)
@@ -53,29 +62,55 @@ describe('copyToClipboard', () => {
 
   it('falls back to execCommand when the Clipboard API is unavailable', async () => {
     restoreProperty(globalThis.navigator, 'clipboard', undefined)
-    const execCommand = vi.fn<(command: string) => boolean>((command: string) => {
+    let copied: Map<string, string> | null = null
+    setExecCommand((command) => {
       expect(command).toBe('copy')
-      expect(document.querySelector('textarea')?.value).toBe('HTTP origin URL')
+      expect(document.getSelection()?.toString()).toBe('HTTP origin URL')
+      copied = dispatchCopy()
       return true
     })
-    setExecCommand(execCommand)
 
     await expect(copyToClipboard('HTTP origin URL')).resolves.toBe(true)
 
-    expect(execCommand).toHaveBeenCalledWith('copy')
-    expect(document.querySelector('textarea')).toBeNull()
+    expect(copied).toEqual(new Map([['text/plain', 'HTTP origin URL']]))
+    expect(document.body.childElementCount).toBe(0)
+    expect(dispatchCopy().size).toBe(0)
   })
 
   it('falls back to execCommand when the Clipboard API rejects', async () => {
     const writeText = vi.fn<(value: string) => Promise<void>>().mockRejectedValue(new DOMException('Blocked', 'NotAllowedError'))
-    const execCommand = vi.fn<(command: string) => boolean>(() => true)
     setClipboard(writeText)
-    setExecCommand(execCommand)
+    setExecCommand(() => dispatchCopy().size > 0)
 
     await expect(copyToClipboard('fallback text')).resolves.toBe(true)
 
     expect(writeText).toHaveBeenCalledWith('fallback text')
-    expect(execCommand).toHaveBeenCalledWith('copy')
+    expect(document.execCommand).toHaveBeenCalledWith('copy')
+  })
+
+  it('reports failure when the browser claims success without taking the text', async () => {
+    restoreProperty(globalThis.navigator, 'clipboard', undefined)
+    setExecCommand(() => true)
+
+    await expect(copyToClipboard('lost text')).resolves.toBe(false)
+  })
+
+  it('leaves focus and the selection where they were, so a dialog cannot take the copy over', async () => {
+    restoreProperty(globalThis.navigator, 'clipboard', undefined)
+    document.body.innerHTML = '<p>Selected words</p><div role="dialog"><button type="button">Copy</button></div>'
+    const button = document.querySelector('button')!
+    button.focus()
+    document.getSelection()?.selectAllChildren(document.querySelector('p')!)
+    const focusMoved = vi.fn<() => void>()
+    document.addEventListener('focusin', focusMoved)
+    setExecCommand(() => dispatchCopy().get('text/plain') === 'the key')
+
+    await expect(copyToClipboard('the key')).resolves.toBe(true)
+
+    document.removeEventListener('focusin', focusMoved)
+    expect(focusMoved).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(button)
+    expect(document.getSelection()?.toString()).toBe('Selected words')
   })
 
   it('returns false when no copy strategy succeeds', async () => {
@@ -94,7 +129,7 @@ describe('copyToClipboard', () => {
     await expect(copyToClipboard('blocked setup')).resolves.toBe(false)
 
     expect(appendChildSpy).toHaveBeenCalled()
-    expect(document.querySelector('textarea')).toBeNull()
+    expect(document.body.childElementCount).toBe(0)
   })
 
   it('returns false for empty text', async () => {

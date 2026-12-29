@@ -101,6 +101,20 @@ describe('useBookHighlights', () => {
     expect(url).toContain('pageSize=100')
     expect(url).toContain('sortBy=position')
     expect(url).toContain('sortDir=asc')
+    expect(url).not.toContain('annotationId')
+  })
+
+  it('requests the linked annotation directly on the first page', async () => {
+    mockFetch.mockResolvedValue(mockOkResponse(makeListResponse({ items: [], total: 0 })))
+    const { loading, items } = useBookHighlights(ref(5), 129)
+
+    await vi.waitFor(() => expect(loading.value).toBe(false))
+
+    const url = new URL(mockFetch.mock.calls[0]?.[0], 'http://localhost')
+    expect(url.pathname).toBe('/api/v1/books/5/annotations')
+    expect(url.searchParams.get('page')).toBe('1')
+    expect(url.searchParams.get('annotationId')).toBe('129')
+    expect(items.value).toEqual([])
   })
 
   it('reloads with the selected colors when the colors filter changes', async () => {

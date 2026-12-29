@@ -141,13 +141,31 @@ export class AiJobRepository {
   ) {}
 
   /** Null when the subject already has an unfinished job. */
-  async create(values: Omit<NewAiJobRow, 'status'>): Promise<AiJobRow | null> {
-    const [row] = await this.db
-      .insert(aiJobs)
-      .values({ ...values, status: 'queued' })
-      .onConflictDoNothing()
-      .returning();
-    return this.announce(row ?? null, 'state');
+  async create(values: Omit<NewAiJobRow, 'status'>, onlyWithoutArtifact = false): Promise<AiJobRow | null> {
+    const created = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ai_job.create:${values.feature}`}), hashtext(${values.subjectKey}))`);
+      if (onlyWithoutArtifact) {
+        const [active] = await tx
+          .select({ id: aiJobs.id })
+          .from(aiJobs)
+          .where(and(eq(aiJobs.feature, values.feature), eq(aiJobs.subjectKey, values.subjectKey), inArray(aiJobs.status, UNFINISHED)))
+          .limit(1);
+        if (active) return null;
+        const [artifact] = await tx
+          .select({ key: aiArtifacts.subjectKey })
+          .from(aiArtifacts)
+          .where(and(eq(aiArtifacts.feature, values.feature), eq(aiArtifacts.subjectKey, values.subjectKey)))
+          .limit(1);
+        if (artifact) return null;
+      }
+      const [row] = await tx
+        .insert(aiJobs)
+        .values({ ...values, status: 'queued' })
+        .onConflictDoNothing()
+        .returning();
+      return row ?? null;
+    });
+    return this.announce(created, 'state');
   }
 
   async findByIds(ids: readonly string[]): Promise<AiJobRow[]> {
@@ -306,13 +324,38 @@ export class AiJobRepository {
     this.announce(row ?? null, 'progress');
   }
 
-  async pause(id: string, owner: string, reason: AiJobPauseReason): Promise<AiJobRow | null> {
+  /** `stalled` counts the run toward the job's stalled-run limit. */
+  async pause(id: string, owner: string, reason: AiJobPauseReason, change: { stalled?: boolean } = {}): Promise<AiJobRow | null> {
     const [row] = await this.db
       .update(aiJobs)
-      .set({ status: 'paused', reason, pausedAt: new Date(), ...LEASE_CLEARED })
+      .set({
+        status: 'paused',
+        reason,
+        pausedAt: new Date(),
+        ...(change.stalled ? { stalledRuns: sql`${aiJobs.stalledRuns} + 1` } : {}),
+        ...LEASE_CLEARED,
+      })
       .where(this.runningFor(id, owner))
       .returning();
     return this.announce(row ?? null, 'state');
+  }
+
+  /**
+   * Back to the queue from a run the allowed hours ended, with its place, progress and models kept.
+   * The attempt count starts over: closing every night must not count toward a job that keeps failing.
+   */
+  async requeue(id: string, owner: string): Promise<AiJobRow | null> {
+    const [row] = await this.db
+      .update(aiJobs)
+      .set({ status: 'queued', reason: null, attempts: 0, ...LEASE_CLEARED })
+      .where(this.runningFor(id, owner))
+      .returning();
+    return this.announce(row ?? null, 'state');
+  }
+
+  /** A unit finished: the job is no longer stalled. */
+  async clearStalledRuns(id: string, owner: string): Promise<void> {
+    await this.db.update(aiJobs).set({ stalledRuns: 0 }).where(this.runningFor(id, owner));
   }
 
   async fail(id: string, owner: string, reason: AiJobFailureReason): Promise<AiJobRow | null> {
@@ -325,7 +368,7 @@ export class AiJobRepository {
   }
 
   /** Marks the job completed and replaces the subject's artifact in one transaction, or does neither. */
-  async complete(id: string, owner: string, artifact: Omit<NewAiArtifactRow, 'jobId' | 'builtAt'>): Promise<AiJobRow | null> {
+  async complete(id: string, owner: string, artifact: Omit<NewAiArtifactRow, 'jobId' | 'builtAt' | 'copyOf' | 'origin'>): Promise<AiJobRow | null> {
     const completed = await this.db.transaction(async (tx) => {
       const now = new Date();
       const [row] = await tx
@@ -334,7 +377,7 @@ export class AiJobRepository {
         .where(this.runningFor(id, owner))
         .returning();
       if (!row) return null;
-      const values = { ...artifact, jobId: id, builtAt: now };
+      const values = { ...artifact, jobId: id, builtAt: now, copyOf: null, origin: null };
       await tx
         .insert(aiArtifacts)
         .values(values)
@@ -347,7 +390,8 @@ export class AiJobRepository {
 
   /**
    * Back to the queue from a pause, under a fresh attempt count. `requestedBy` hands the job to the
-   * person who resumed it; `raiseCap` is Continue on an over-estimate pause.
+   * person who resumed it and starts its stalled-run count over; `raiseCap` is Continue on an
+   * over-estimate pause.
    */
   async resumePaused(id: string, change: { requestedBy?: number; raiseCap?: boolean } = {}): Promise<AiJobRow | null> {
     const [row] = await this.db
@@ -359,7 +403,7 @@ export class AiJobRepository {
         nextAttemptAt: DB_NOW,
         attempts: 0,
         ...LEASE_CLEARED,
-        ...(change.requestedBy == null ? {} : { requestedBy: change.requestedBy }),
+        ...(change.requestedBy == null ? {} : { requestedBy: change.requestedBy, stalledRuns: 0 }),
         ...(change.raiseCap ? { capRaises: sql`${aiJobs.capRaises} + 1` } : {}),
       })
       .where(and(eq(aiJobs.id, id), eq(aiJobs.status, 'paused')))
@@ -412,6 +456,7 @@ export class AiJobRepository {
         total: 0,
         requestedBy,
         attempts: 0,
+        stalledRuns: 0,
         nextAttemptAt: DB_NOW,
         finishedAt: null,
         dismissedAt: null,

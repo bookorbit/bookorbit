@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { StoryGuideInfo, StoryGuideJob, StoryGuideStatus } from '@bookorbit/types'
 
-import { isStoryGuideBuilding, isStoryGuideChecking, storyGuidePresentation } from './story-guide-presentation'
+import {
+  isStoryGuideBuilding,
+  isStoryGuideChecking,
+  storyGuidePresentation,
+  storyGuideReaderView,
+  type StoryGuidePresentationInput,
+} from './story-guide-presentation'
 
 const GUIDE: StoryGuideInfo = {
   builtAt: '2026-11-09T18:20:00.000Z',
@@ -29,7 +35,7 @@ function job(overrides: Partial<StoryGuideJob>): StoryGuideJob {
   return { kind: 'build', state: 'running', phase: 'lines', ...overrides }
 }
 
-function present(value: StoryGuideStatus | null, options: { managesSettings?: boolean; stillTheCase?: boolean } = {}) {
+function present(value: StoryGuideStatus | null, options: Omit<StoryGuidePresentationInput, 'status'> = {}) {
   return storyGuidePresentation({ status: value, ...options })
 }
 
@@ -103,13 +109,20 @@ describe('storyGuidePresentation', () => {
 
   it('shows a queued build with the books ahead and Cancel build', () => {
     const result = present(status({ job: job({ state: 'queued', phase: null, position: 3 }) }))
-    expect(result.rows).toEqual([{ kind: 'waiting', title: 'storyGuide', ahead: 2 }])
+    expect(result.rows).toEqual([{ kind: 'waiting', title: 'storyGuide', ahead: 2, startsAt: null }])
     expect(result.menu).toEqual(['cancelBuild'])
+  })
+
+  it('carries when a held build may start', () => {
+    const startsAt = '2026-12-23T01:00:00.000Z'
+    expect(present(status({ job: job({ state: 'queued', phase: null, position: 1, startsAt }) })).rows).toEqual([
+      { kind: 'waiting', title: 'storyGuide', ahead: null, startsAt },
+    ])
   })
 
   it('leaves out the books ahead when the build is next', () => {
     expect(present(status({ job: job({ state: 'queued', phase: null, position: 1 }) })).rows).toEqual([
-      { kind: 'waiting', title: 'storyGuide', ahead: null },
+      { kind: 'waiting', title: 'storyGuide', ahead: null, startsAt: null },
     ])
   })
 
@@ -264,7 +277,13 @@ describe('storyGuidePresentation', () => {
     const result = present(status({ guide: GUIDE }))
     expect(result.rows).toEqual([])
     expect(result.menu).toEqual(['rebuild', 'delete'])
-    expect(result.builtNote).toEqual({ builtAt: new Date('2026-11-09T18:20:00.000Z'), models: ['gpt-6-luna', 'gpt-6.1-terra'], coverage: 1 })
+    expect(result.builtNote).toEqual({
+      builtAt: new Date('2026-11-09T18:20:00.000Z'),
+      models: ['gpt-6-luna', 'gpt-6.1-terra'],
+      coverage: 1,
+      from: null,
+      importedAt: null,
+    })
   })
 
   it('names a model once when both slots used it', () => {
@@ -292,7 +311,7 @@ describe('storyGuidePresentation', () => {
     ['update', 'updating'],
   ] as const)('titles a %s beside the guide in use, which stays deletable', (kind, title) => {
     const queued = present(status({ guide: GUIDE, job: job({ kind, state: 'queued', phase: null, position: 1 }) }))
-    expect(queued.rows).toEqual([{ kind: 'waiting', title, ahead: null }])
+    expect(queued.rows).toEqual([{ kind: 'waiting', title, ahead: null, startsAt: null }])
     expect(queued.menu).toEqual(['cancelBuild', 'delete'])
     const running = present(status({ guide: GUIDE, job: job({ kind, state: 'running', phase: 'ties', done: 1, total: 2, minutesLeft: 1 }) }))
     expect(running.rows[0]).toMatchObject({ kind: 'progress', title })
@@ -300,6 +319,57 @@ describe('storyGuidePresentation', () => {
     const failed = present(status({ guide: GUIDE, job: job({ kind, state: 'failed', reason: 'error' }) }))
     expect(failed.rows[0]).toMatchObject({ kind: 'notice', title })
     expect(failed.menu).toEqual(['retry', 'dismiss', 'delete'])
+  })
+})
+
+describe('a guide of another copy', () => {
+  const source = { bookId: 8, fileId: 40, format: 'epub', title: 'Dune' }
+  const offer = { source, located: 0.94, gap: true, missing: ['Chapter 4'], skipped: false }
+
+  it('is named by its file in the same book, and by its book otherwise', () => {
+    const copied = status({ guide: { ...GUIDE, origin: 'copy', source } })
+    expect(present(copied, { bookId: 8 }).builtNote?.from).toEqual({ format: 'epub', book: null })
+    expect(present(copied, { bookId: 3 }).builtNote?.from).toEqual({ format: 'epub', book: { id: 8, title: 'Dune' } })
+    expect(present(status({ guide: { ...GUIDE, origin: 'copy' } })).builtNote?.from).toBe('unknown')
+    expect(present(status({ guide: GUIDE })).builtNote?.from).toBeNull()
+  })
+
+  it('is offered instead of a build, which stays in the menu', () => {
+    const result = present(status({ offer }), { bookId: 8 })
+    expect(result.rows).toEqual([{ kind: 'offer', from: { format: 'epub', book: null }, gap: true, missing: ['Chapter 4'] }])
+    expect(result.menu).toEqual(['useOffer', 'build'])
+  })
+
+  it('is offered even when nothing can be built here', () => {
+    const result = present(status({ offer, build: { allowed: false, reason: 'off' }, estimate: undefined }))
+    expect(result.rows.map((row) => row.kind)).toEqual(['offer'])
+    expect(result.menu).toEqual(['useOffer'])
+  })
+
+  it('stays in the menu once somebody said no', () => {
+    const result = present(status({ offer: { ...offer, skipped: true } }))
+    expect(result.rows.map((row) => row.kind)).toEqual(['buildCard'])
+    expect(result.menu).toEqual(['useOffer', 'build'])
+  })
+})
+
+describe('previously imported guides', () => {
+  it('shows the import date and the original models for a guide already in use', () => {
+    const guide: StoryGuideInfo = {
+      ...GUIDE,
+      models: null,
+      origin: 'import',
+      importedAt: '2026-12-02T10:00:00.000Z',
+      modelNames: ['gpt-6.1-terra', 'gpt-6-luna'],
+    }
+    const result = present(status({ guide }))
+    expect(result.rows).toEqual([])
+    expect(result.menu).toEqual(['rebuild', 'delete'])
+    expect(result.builtNote).toMatchObject({
+      models: ['gpt-6.1-terra', 'gpt-6-luna'],
+      from: null,
+      importedAt: new Date('2026-12-02T10:00:00.000Z'),
+    })
   })
 })
 
@@ -317,5 +387,45 @@ describe('isStoryGuideBuilding and isStoryGuideChecking', () => {
     expect(isStoryGuideChecking(status({ build: { allowed: false, reason: 'checking' } }))).toBe(true)
     expect(isStoryGuideChecking(status({ build: { allowed: false, reason: 'too-short' } }))).toBe(false)
     expect(isStoryGuideChecking(status({ build: { allowed: false, reason: 'checking' }, guide: GUIDE }))).toBe(false)
+  })
+})
+
+describe('storyGuideReaderView', () => {
+  const COUNTS = { people: 29, places: 24, terms: 16, ties: 31, summaries: 14 }
+  const reader = (overrides: Partial<StoryGuideStatus> = {}) =>
+    status({ canManage: false, build: { allowed: false }, estimate: undefined, ...overrides })
+
+  it('shows a ready guide with what it holds and how much of the book it covers', () => {
+    const guide: StoryGuideInfo = { builtAt: GUIDE.builtAt, coverage: 0.91, format: 1, outdated: false, modelsChanged: false, counts: COUNTS }
+    expect(storyGuideReaderView(reader({ guide }))).toEqual({ kind: 'ready', counts: COUNTS, coverage: 0.91 })
+  })
+
+  it('shows a ready guide from a server that does not count, without counts', () => {
+    const guide: StoryGuideInfo = { builtAt: GUIDE.builtAt, coverage: 1, format: 1, outdated: false, modelsChanged: false }
+    expect(storyGuideReaderView(reader({ guide }))).toEqual({ kind: 'ready', counts: null, coverage: 1 })
+  })
+
+  it('shows a guide that is on its way, whether it waits, runs or is paused, and the guide in use while one is updated', () => {
+    for (const state of ['queued', 'running', 'paused'] as const)
+      expect(storyGuideReaderView(reader({ job: job({ state }) }))).toEqual({ kind: 'building' })
+    const guide: StoryGuideInfo = { builtAt: GUIDE.builtAt, coverage: 1, format: 1, outdated: false, modelsChanged: false, counts: COUNTS }
+    expect(storyGuideReaderView(reader({ guide, job: job({ state: 'running', kind: 'update' }) }))).toMatchObject({ kind: 'ready' })
+  })
+
+  it('shows nothing for a book with no guide, one whose build failed, or without a status', () => {
+    expect(storyGuideReaderView(reader())).toBeNull()
+    expect(storyGuideReaderView(reader({ job: job({ state: 'failed' }) }))).toBeNull()
+    expect(storyGuideReaderView(null)).toBeNull()
+  })
+
+  it('is for readers only: someone who can build guides has the presentation instead', () => {
+    expect(storyGuideReaderView(status({ guide: GUIDE }))).toBeNull()
+  })
+
+  it('carries nothing about who built a guide, with what or at what cost', () => {
+    const guide: StoryGuideInfo = { ...GUIDE, counts: COUNTS, modelNames: ['secret-model'], copies: 3, orphanedFixes: 2 }
+    const view = storyGuideReaderView(reader({ guide }))
+    expect(Object.keys(view ?? {}).sort()).toEqual(['counts', 'coverage', 'kind'])
+    expect(JSON.stringify(view)).not.toMatch(/gpt|secret-model|copies|orphaned/)
   })
 })

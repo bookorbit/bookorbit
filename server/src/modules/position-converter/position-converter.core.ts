@@ -7,7 +7,7 @@
 
 import * as cheerio from 'cheerio';
 
-import { ChapterTextIndex, normalizeForSearch, TextRun } from './chapter-text-index';
+import { ChapterTextIndex, normalizeForSearch, type RawPoint, TextRun } from './chapter-text-index';
 import {
   CfiNode,
   ResolvedCfiPoint,
@@ -22,7 +22,7 @@ import {
 import { decodeNamedEntities } from './xhtml-entities';
 import { buildXPointer, buildXPointerPath, parseXPointer, resolveXPointerElement } from './xpointer.utils';
 
-export const CONVERTER_VERSION = 2;
+export const CONVERTER_VERSION = 3;
 
 const ENGINE_TEXT_SPLIT_SIZE = 8192;
 
@@ -98,6 +98,7 @@ export function parseChapterDocument(xhtml: string, canonicalKepub = false): Cha
 interface StructuralAnchor {
   cp: number;
   resolved: boolean;
+  point?: RawPoint;
 }
 
 function xpointerAnchor(doc: ChapterDocument, pos: string, exclusiveEnd: boolean): StructuralAnchor | null {
@@ -107,14 +108,19 @@ function xpointerAnchor(doc: ChapterDocument, pos: string, exclusiveEnd: boolean
   if (!element) return null;
 
   const directRuns = doc.index.runsOfParent(element);
-  const run: TextRun | null = (parsed.textIndex != null ? directRuns[parsed.textIndex - 1] : null) ?? doc.index.firstRunWithin(element);
+  const directRun = parsed.textIndex != null ? directRuns[parsed.textIndex - 1] : undefined;
+  const run = directRun ?? doc.index.firstRunWithin(element);
   if (!run) return null;
 
   if (parsed.offset == null) {
     return { cp: exclusiveEnd ? run.collapsedStart + run.collapsedLength : run.collapsedStart, resolved: false };
   }
-  const withinRange = parsed.offset <= run.engineRawOffsets.length;
-  return { cp: doc.index.collapsedForRunOffset(run, parsed.offset), resolved: withinRange };
+  const point = doc.index.rawPointForEngineOffset(run, parsed.offset);
+  return {
+    cp: point ? (doc.index.collapsedFromNodePoint(point.node, point.offset) ?? run.collapsedStart) : run.collapsedStart,
+    resolved: parsed.offset <= run.engineRawOffsets.length,
+    point: directRun ? (point ?? undefined) : undefined,
+  };
 }
 
 /**
@@ -145,6 +151,14 @@ export function xpointerRangeToCfi(
   const normalizedText = text ? normalizeForSearch(text) : '';
   if (normalizedText) {
     const truncated = text!.length >= TRUNCATED_TEXT_THRESHOLD;
+    if (anchor0?.point && anchor1?.point) {
+      const rawWithRuby = doc.index.extractRawRangeWithRuby(anchor0.point, anchor1.point);
+      const normalizedRaw = rawWithRuby == null ? '' : normalizeForSearch(rawWithRuby);
+      if (normalizedRaw === normalizedText || (truncated && normalizedRaw.startsWith(normalizedText))) {
+        const cfi = rawRangeToCfi(chapterIndex, anchor0.point, anchor1.point);
+        if (cfi) return { status: 'exact', pos0: cfi, pos1: null };
+      }
+    }
     const match = doc.index.searchNormalized(normalizedText, anchor0?.cp ?? null);
     if (match) {
       startCp = match.startCp;
@@ -178,7 +192,10 @@ export function xpointerRangeToCfi(
 export function collapsedRangeToCfi(doc: ChapterDocument, chapterIndex: number, startCp: number, endCp: number): string | null {
   const startPoint = doc.index.startPointFromCollapsed(startCp);
   const endPoint = doc.index.endPointFromCollapsed(endCp);
-  if (!startPoint || !endPoint) return null;
+  return startPoint && endPoint ? rawRangeToCfi(chapterIndex, startPoint, endPoint) : null;
+}
+
+function rawRangeToCfi(chapterIndex: number, startPoint: RawPoint, endPoint: RawPoint): string | null {
   try {
     const localCfi = cfiFromRangePoints(startPoint, endPoint);
     return joinCfiIndirection(spineCfiForChapterIndex(chapterIndex), localCfi);
@@ -309,8 +326,12 @@ export function collapsedRangeToXPointerPair(
 
   const start = doc.index.startPointFromCollapsed(startCp);
   const end = doc.index.endPointFromCollapsed(endCp);
-  const engineStart = start ? doc.index.enginePointOfRawPoint(start.node, start.offset) : null;
-  const engineEnd = end ? doc.index.enginePointOfRawPoint(end.node, end.offset) : null;
+  return start && end ? rawRangeToXPointerPair(doc, chapterIndex, start, end) : null;
+}
+
+function rawRangeToXPointerPair(doc: ChapterDocument, chapterIndex: number, start: RawPoint, end: RawPoint): { pos0: string; pos1: string } | null {
+  const engineStart = doc.index.enginePointOfRawPoint(start.node, start.offset);
+  const engineEnd = doc.index.enginePointOfRawPoint(end.node, end.offset);
   if (!engineStart || !engineEnd) return null;
   const docFragmentIndex = chapterIndex + 1;
   const pos0 = buildXPointer(engineStart.run.parent, docFragmentIndex, engineStart.run.runIndex, engineStart.run.runCount, engineStart.offset);
@@ -337,6 +358,15 @@ export function cfiRangeToXPointer(doc: ChapterDocument, chapterIndex: number, c
     if (structuralOk && normalizeForSearch(extracted) === normalizedText) {
       status = 'exact';
     } else {
+      if (startResolved?.node && endResolved?.node) {
+        const start = { node: startResolved.node, offset: startResolved.offset ?? 0 };
+        const end = { node: endResolved.node, offset: endResolved.offset ?? 0 };
+        const rawWithRuby = doc.index.extractRawRangeWithRuby(start, end);
+        if (rawWithRuby != null && normalizeForSearch(rawWithRuby) === normalizedText) {
+          const pair = rawRangeToXPointerPair(doc, chapterIndex, start, end);
+          if (pair) return { status: 'exact', ...pair };
+        }
+      }
       const match = doc.index.searchNormalized(normalizedText, startCp);
       if (match) {
         startCp = match.startCp;

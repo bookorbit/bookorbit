@@ -5,6 +5,7 @@ import { dirname } from 'path';
 import type { BulkRenamePreviewItem, BulkRenamePreviewPage, BulkRenameProgressEvent, BulkRenameStatus } from '@bookorbit/types';
 import { NotificationType } from '@bookorbit/types';
 import { LibraryOperationGate, type LibraryOperationRelease } from '../../common/services/library-operation-gate.service';
+import { resolveSingleFileBookPath } from '../../common/utils/book-path.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { AppSettingsService } from '../app-settings/app-settings.service';
 import { NotificationService } from '../notification/notification.service';
@@ -13,9 +14,10 @@ import { FileRenameRepository } from '../file-write/file-rename.repository';
 import { FileWatcherService } from '../scanner/file-watcher.service';
 import type { BulkRenameBookData } from '../file-write/bulk-rename.repository';
 import { BulkRenameRepository } from '../file-write/bulk-rename.repository';
-import { findSiblingOccupiedTarget, isSameWork, resolveBookFileTargets, type WorkIdentity } from '../file-write/book-file-targets';
+import { findSiblingOccupiedTarget, isSameWork, resolveBookFileTargets, workKey, type WorkIdentity } from '../file-write/book-file-targets';
 
 const CACHE_TTL_MS = 60_000;
+const COPY_IN_FOLDER_REASON = 'Another copy of this book would use the same folder';
 
 interface CachedPreview {
   items: BulkRenamePreviewItem[];
@@ -309,9 +311,12 @@ export class BulkRenameService {
   }
 
   /**
-   * A folder is a book in this mode, so the rename refuses to land in a folder held by a different
-   * work. A folder that several renamed books would share is held back as a whole unless they are
-   * all one work, because which of them gets there first depends on the reviewer's selection.
+   * A folder is a book in this mode, so the rename refuses to land in a folder held by another
+   * book, and holds back every renamed book that would share a new one, because which of them gets
+   * there first depends on the reviewer's selection. Copies of one work are no exception, but the
+   * preview names the other copy so the reviewer can merge them.
+   *
+   * The library root is not a book's folder, so copies of one work may meet there.
    */
   private async markFolderCollisions(libraryId: number, items: BulkRenamePreviewItem[], books: BulkRenameBookData[]): Promise<void> {
     const bookById = new Map(books.map((book) => [book.bookId, book]));
@@ -332,23 +337,45 @@ export class BulkRenameService {
       const book = bookById.get(bookId)!;
       return { title: book.metadata.title, primaryAuthor: book.authors[0] ?? null };
     };
+    const isBookFolder = (folder: string, item: BulkRenamePreviewItem): boolean => {
+      const book = bookById.get(item.bookId)!;
+      return resolveSingleFileBookPath(item.newPath!, book.libraryFolderPath, book.organizationMode) === folder;
+    };
+    const holdBack = (item: BulkRenamePreviewItem, reason: string, copyBookId?: number): void => {
+      item.status = 'collision';
+      item.reason = reason;
+      if (copyBookId !== undefined) item.copyBookId = copyBookId;
+    };
 
     for (const [folder, group] of itemsByFolder) {
+      const ownFolder = isBookFolder(folder, group[0]);
       const owner = owners.get(folder);
       if (owner) {
         for (const item of group) {
-          if (isSameWork(identityOf(item.bookId), owner)) continue;
-          item.status = 'collision';
-          item.reason = 'Target folder belongs to another book';
+          if (!isSameWork(identityOf(item.bookId), owner)) holdBack(item, 'Target folder belongs to another book');
+          else if (ownFolder) holdBack(item, COPY_IN_FOLDER_REASON, owner.bookId);
         }
         continue;
       }
 
+      if (group.length < 2) continue;
       const first = identityOf(group[0].bookId);
-      if (group.length < 2 || group.every((item, index) => index === 0 || isSameWork(identityOf(item.bookId), first))) continue;
+      const oneWork = group.every((item, index) => index === 0 || isSameWork(identityOf(item.bookId), first));
+      if (oneWork && !ownFolder) continue;
+
+      const copiesByWork = new Map<string, number[]>();
       for (const item of group) {
-        item.status = 'collision';
-        item.reason = 'Multiple books would resolve to the same folder';
+        const key = workKey(identityOf(item.bookId));
+        if (key === null) continue;
+        const copies = copiesByWork.get(key);
+        if (copies) copies.push(item.bookId);
+        else copiesByWork.set(key, [item.bookId]);
+      }
+
+      for (const item of group) {
+        const key = workKey(identityOf(item.bookId));
+        const otherCopy = ownFolder && key !== null ? copiesByWork.get(key)?.find((bookId) => bookId !== item.bookId) : undefined;
+        holdBack(item, otherCopy === undefined ? 'Multiple books would resolve to the same folder' : COPY_IN_FOLDER_REASON, otherCopy);
       }
     }
   }
@@ -426,6 +453,7 @@ export class BulkRenameService {
         message,
         scope: { kind: 'user', userId },
         meta: { libraryId, succeeded, failed },
+        facts: { succeeded, failed },
       })
       .catch(() => {});
   }

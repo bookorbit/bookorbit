@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { effectScope } from 'vue'
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(),
@@ -40,7 +41,7 @@ describe('useBookDetail', () => {
 
     await detailState.fetch(20)
 
-    expect(mocks.api).toHaveBeenCalledWith('/api/v1/books/20')
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/books/20', { signal: expect.any(AbortSignal) })
     expect(detailState.detail.value).toEqual({ id: 20, title: 'Dune', readStatus: { status: 'reading' } })
     expect(detailState.loading.value).toBe(false)
     expect(detailState.error.value).toBeNull()
@@ -122,7 +123,7 @@ describe('useBookDetail', () => {
     expect(detailState.loading.value).toBe(false)
   })
 
-  it('ignores stale earlier responses after a newer fetch starts', async () => {
+  it('cancels an earlier fetch and ignores its late response', async () => {
     const first = deferredResponse()
     const second = deferredResponse()
     mocks.api.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
@@ -130,6 +131,8 @@ describe('useBookDetail', () => {
 
     const firstFetch = detailState.fetch(20)
     const secondFetch = detailState.fetch(21)
+    expect(mocks.api.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+    expect(mocks.api.mock.calls[1]?.[1]?.signal?.aborted).toBe(false)
 
     second.resolve(makeResponse({ id: 21, title: 'New Book', readStatus: null }))
     await secondFetch
@@ -143,7 +146,7 @@ describe('useBookDetail', () => {
     expect(detailState.loading.value).toBe(false)
   })
 
-  it('ignores stale earlier failures after a newer fetch succeeds', async () => {
+  it('keeps loading the current book when the previous request is aborted', async () => {
     const first = deferredResponse()
     const second = deferredResponse()
     mocks.api.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
@@ -152,16 +155,35 @@ describe('useBookDetail', () => {
     const firstFetch = detailState.fetch(20)
     const secondFetch = detailState.fetch(21)
 
+    first.reject(new DOMException('Aborted', 'AbortError'))
+    await firstFetch
+    expect(detailState.error.value).toBeNull()
+    expect(detailState.loading.value).toBe(true)
+
     second.resolve(makeResponse({ id: 21, title: 'New Book', readStatus: null }))
     await secondFetch
-
-    first.reject(new Error('stale failure'))
-    await firstFetch
 
     expect(detailState.detail.value).toEqual({ id: 21, title: 'New Book', readStatus: null })
     expect(detailState.error.value).toBeNull()
     expect(detailState.loading.value).toBe(false)
   })
+
+  it('cancels the outstanding request when its view is disposed', async () => {
+    const scope = effectScope()
+    const detailState = scope.run(() => useBookDetail())!
+    const pending = deferredResponse()
+    mocks.api.mockReturnValue(pending.promise)
+
+    const load = detailState.fetch(20)
+    scope.stop()
+    expect(mocks.api.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+
+    pending.resolve(makeResponse({ id: 20, title: 'Dune' }))
+    await load
+    expect(detailState.detail.value).toBeNull()
+    expect(detailState.error.value).toBeNull()
+  })
+
   it('reports the kept book when a 404 says the id was merged away', async () => {
     mocks.api.mockResolvedValue(makeResponse({ errorCode: 'BOOK_MERGED', errorMeta: { targetBookId: 88 } }, 404))
     const detailState = useBookDetail()

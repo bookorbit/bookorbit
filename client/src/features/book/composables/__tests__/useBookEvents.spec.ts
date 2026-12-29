@@ -244,3 +244,34 @@ describe('onBookProgressChanged', () => {
     expect(cb).toHaveBeenCalledOnce()
   })
 })
+
+describe('onBooksChanged', () => {
+  it('fires on every books:changed event until cleaned up', () => {
+    const cb = vi.fn<() => void>()
+    const cleanup = useBookEvents().onBooksChanged(cb)
+
+    mockSocket.emit('books:changed')
+    expect(cb).toHaveBeenCalledOnce()
+
+    cleanup()
+    mockSocket.emit('books:changed')
+    expect(cb).toHaveBeenCalledOnce()
+  })
+
+  it('assumes changes were missed after a dropped connection, but not on the first one', () => {
+    const cb = vi.fn<() => void>()
+    const cleanup = useBookEvents().onBooksChanged(cb)
+
+    mockSocket.emit('connect')
+    expect(cb).not.toHaveBeenCalled()
+
+    mockSocket.emit('disconnect')
+    expect(cb).not.toHaveBeenCalled()
+    mockSocket.emit('connect')
+    expect(cb).toHaveBeenCalledOnce()
+
+    mockSocket.emit('connect')
+    expect(cb).toHaveBeenCalledOnce()
+    cleanup()
+  })
+})

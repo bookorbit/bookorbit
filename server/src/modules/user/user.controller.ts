@@ -192,6 +192,7 @@ export class UserController {
   }
 
   @Post()
+  @InteractiveOnly()
   @RequirePermission(Permission.ManageUsers)
   @Auditable({
     action: AuditAction.UserCreate,

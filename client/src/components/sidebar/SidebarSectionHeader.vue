@@ -82,24 +82,27 @@ const showCount = computed(() => !props.isOpen && typeof props.count === 'number
 </script>
 
 <template>
-  <div class="flex h-8 items-center gap-0.5 group-data-[collapsible=icon]:hidden">
+  <div class="flex h-8 items-center group-data-[collapsible=icon]:hidden">
     <button
       v-if="collapsible"
       type="button"
-      class="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left outline-hidden transition-colors duration-150 hover:bg-(--shell-accent-wash) focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+      class="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-md pr-0.5 pl-2 text-left outline-hidden transition-colors duration-150 hover:bg-(--shell-accent-wash) focus-visible:ring-2 focus-visible:ring-sidebar-ring"
       :aria-expanded="isOpen"
       :aria-controls="contentId"
       @click="handleToggle"
     >
-      <span class="sidebar-section-label min-w-0 truncate">{{ label }}</span>
-      <span v-if="showCount" class="sidebar-count shrink-0 rounded-md px-1.5 tabular-nums">
-        {{ formatCompactNumber(count ?? 0) }}
+      <!-- The heading outranks the count: when both cannot fit, the count wraps onto a second line, which is clipped. -->
+      <span class="flex h-5 min-w-0 flex-1 flex-wrap content-start items-center gap-x-1 overflow-hidden">
+        <span class="sidebar-section-label max-w-full truncate leading-5" :title="label">{{ label }}</span>
+        <span v-if="showCount" class="sidebar-count shrink-0 rounded-md px-1.5 tabular-nums">
+          {{ formatCompactNumber(count ?? 0) }}
+        </span>
       </span>
       <ChevronDown
         :size="13"
         :stroke-width="2.5"
         aria-hidden="true"
-        class="ml-auto shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none"
+        class="shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none"
         :class="isOpen ? 'rotate-0' : '-rotate-90'"
       />
     </button>

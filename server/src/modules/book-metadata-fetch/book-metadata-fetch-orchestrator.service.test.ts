@@ -1060,6 +1060,7 @@ describe('BookMetadataFetchOrchestratorService', () => {
         type: NotificationType.MetadataFetchFailed,
         title: 'Metadata fetch completed with errors',
         message: 'Processed 1 of 3 books, 1 failed',
+        facts: { done: 1, total: 3, failed: 1 },
       }),
     );
   });

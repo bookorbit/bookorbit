@@ -24,6 +24,11 @@ export function useRouteTab<T extends string>(options: UseRouteTabOptions<T>): U
     return availableTabs[0] ?? options.fallback
   }
 
+  /** A page kept alive under another one still sees the address change, and that address is not about its tabs. */
+  function isElsewhere(): boolean {
+    return options.routeName !== undefined && route.name != null && route.name !== options.routeName
+  }
+
   const activeTab = ref(resolveTab(route.query.tab)) as Ref<T>
 
   function replaceQuery(tab: T): void {
@@ -33,6 +38,7 @@ export function useRouteTab<T extends string>(options: UseRouteTabOptions<T>): U
   }
 
   function syncTab(value: unknown): void {
+    if (isElsewhere()) return
     const nextTab = resolveTab(value)
     activeTab.value = nextTab
     if (toValue(options.availableTabs).length > 0) replaceQuery(nextTab)

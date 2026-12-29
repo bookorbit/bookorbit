@@ -2,7 +2,7 @@ import { AuditAction, AuditResource, Permission } from '@bookorbit/types';
 import { Controller, DefaultValuePipe, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 
 import { Auditable } from '../../common/decorators/auditable.decorator';
-import { RequireLibraryAccess } from '../../common/decorators/require-library-access.decorator';
+import { KeyLibraryScoped, RequireLibraryAccess } from '../../common/decorators/require-library-access.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -17,6 +17,7 @@ export class ScannerController {
   ) {}
 
   @Post('libraries/:id/scan')
+  @KeyLibraryScoped()
   @RequirePermission(Permission.ManageLibraries)
   @HttpCode(HttpStatus.ACCEPTED)
   scan(@Param('id', ParseIntPipe) libraryId: number) {
@@ -57,6 +58,7 @@ export class ScannerController {
   }
 
   @Post('libraries/:id/refresh-covers')
+  @KeyLibraryScoped()
   @RequirePermission(Permission.ManageLibraries)
   @HttpCode(HttpStatus.ACCEPTED)
   refreshCovers(@Param('id', ParseIntPipe) libraryId: number) {

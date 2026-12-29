@@ -3,9 +3,11 @@ import {
   Activity,
   AudioLines,
   Bell,
+  BellRing,
   BookMarked,
   BookOpen,
   BrainCircuit,
+  Compass,
   Database,
   Waypoints,
   DownloadCloud,
@@ -54,6 +56,8 @@ export interface SettingsNavContext {
   permissions: readonly string[]
   isDemoRestricted: boolean
   showBookRequests?: boolean
+  /** The server is a public demo: only the pages in PUBLIC_DEMO_SETTINGS_IDS show. */
+  publicDemo?: boolean
 }
 
 /** Live signals the rail renders beside a row. Resolved by the nav, not stored in this file. */
@@ -239,7 +243,7 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
         labelKey: 'settings.account.tabs.notifications',
         descriptionKey: 'settings.nav.descriptions.notifications',
         icon: Bell,
-        keywords: 'notify email digest alerts events',
+        keywords: 'notify email digest alerts events channels push phone ntfy telegram pushover apprise webhook',
         isVisible: (context) => !context.isDemoRestricted && (context.isSuperuser || context.permissions.includes(Permission.NotificationAccess)),
       },
       {
@@ -283,6 +287,15 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
         keywords: 'library folder path scan watch ignore mount storage',
         status: 'libraryScan',
         isVisible: anyPermission('manage_libraries'),
+      },
+      {
+        id: 'discovery',
+        routeName: 'settings-discovery',
+        labelKey: 'discover.settings.title',
+        descriptionKey: 'discover.settings.description',
+        icon: Compass,
+        keywords: 'audible goodreads discovery beyond your library recommendations suggestions marketplace sources',
+        isVisible: anyPermission(Permission.ManageMetadataConfig),
       },
       {
         id: 'metadata',
@@ -517,7 +530,7 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
             descriptionKey: 'settings.nav.descriptions.oidc',
             icon: ShieldCheck,
             keywords: 'oidc sso single sign on auth provider claims',
-            isVisible: anyPermission('manage_app_settings'),
+            isVisible: superuserOnly,
           },
           {
             id: 'admin-api-keys',
@@ -542,11 +555,20 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
       {
         id: 'requests',
         routeName: 'settings-admin-requests',
-        labelKey: 'settings.system.tabs.requests',
+        labelKey: 'settings.system.tabs.bookRadar',
         descriptionKey: 'settings.nav.descriptions.requests',
         icon: DownloadCloud,
         keywords: 'request download client qbittorrent torrent magnet path mapping hardlink',
         isVisible: (context) => context.showBookRequests !== false && anyPermission(Permission.ManageAppSettings)(context),
+      },
+      {
+        id: 'notification-channels',
+        routeName: 'settings-admin-notification-channels',
+        labelKey: 'notificationChannels.title',
+        descriptionKey: 'notificationChannels.navDescription',
+        icon: BellRing,
+        keywords: 'notification channels ntfy telegram discord pushover email apprise webhook push home assistant n8n alerts messages delivery log',
+        isVisible: anyPermission(Permission.ManageAppSettings),
       },
       {
         id: 'admin-tts',
@@ -597,7 +619,24 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
   },
 ]
 
+/** The pages a public demo keeps: their choices stay in the visitor's browser. A page added later stays hidden there. */
+const PUBLIC_DEMO_SETTINGS_IDS: ReadonlySet<string> = new Set([
+  'appearance',
+  'appearance-theme',
+  'appearance-book-covers',
+  'appearance-layout',
+  'appearance-language',
+  'reader',
+  'reader-general',
+  'reader-ebook',
+  'reader-pdf',
+  'reader-comics',
+  'reader-audio',
+  'reader-fonts',
+])
+
 function isItemVisible(item: SettingsNavItem, context: SettingsNavContext): boolean {
+  if (context.publicDemo && !PUBLIC_DEMO_SETTINGS_IDS.has(item.id)) return false
   return item.isVisible ? item.isVisible(context) : true
 }
 

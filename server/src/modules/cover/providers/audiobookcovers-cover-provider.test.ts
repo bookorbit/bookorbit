@@ -51,7 +51,7 @@ describe('AudiobookCoversCoverProvider', () => {
       {
         url: 'https://images.audiobookcovers.com/jpeg/1280/1c98a3d5-9c05-4157-81a5-558cbb5ea87a.jpg',
         sourceUrl: 'https://images.audiobookcovers.com/jpeg/1280/1c98a3d5-9c05-4157-81a5-558cbb5ea87a.jpg',
-        previewUrl: 'https://images.audiobookcovers.com/jpeg/320/1c98a3d5-9c05-4157-81a5-558cbb5ea87a.jpg',
+        previewUrl: 'https://images.audiobookcovers.com/jpeg/640/1c98a3d5-9c05-4157-81a5-558cbb5ea87a.jpg',
         width: 1280,
         height: 1280,
         source: 'AudiobookCovers',
@@ -59,7 +59,7 @@ describe('AudiobookCoversCoverProvider', () => {
       {
         url: 'https://images.audiobookcovers.com/jpeg/1280/b567a347-947e-4577-a48c-22236657acec.jpg',
         sourceUrl: 'https://images.audiobookcovers.com/jpeg/1280/b567a347-947e-4577-a48c-22236657acec.jpg',
-        previewUrl: 'https://images.audiobookcovers.com/jpeg/320/b567a347-947e-4577-a48c-22236657acec.jpg',
+        previewUrl: 'https://images.audiobookcovers.com/jpeg/640/b567a347-947e-4577-a48c-22236657acec.jpg',
         width: 1280,
         height: 1280,
         source: 'AudiobookCovers',

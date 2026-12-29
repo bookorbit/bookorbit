@@ -37,9 +37,25 @@ describe('ScoreWeightsLedger', () => {
     expect(wrapper.text()).toContain('A field at zero leaves the total too')
   })
 
-  it('moves a field into the not-scored section when it is zeroed', () => {
+  it('keeps a zeroed field in place, marked not scored, until the change is saved', () => {
     const wrapper = render({ weights: { ...defaults(), description: 0 } })
-    expect(wrapper.text()).toContain('Not scored (4)')
+    expect(wrapper.text()).toContain('Not scored (3)')
+    const row = wrapper.find('#score-field-description').element.closest('[style]') as HTMLElement
+    expect(row.style.getPropertyValue('--split-row')).toBe('5')
+    expect(row.textContent).toContain('Not scored')
+  })
+
+  it('moves a field into the not-scored section once its zero is saved', () => {
+    const zeroed = { ...defaults(), description: 0 }
+    expect(render({ weights: zeroed, saved: zeroed }).text()).toContain('Not scored (4)')
+  })
+
+  it('keeps every row in place while a weight climbs past others', () => {
+    const names = (weights: MetadataScoreWeights) =>
+      render({ weights })
+        .findAll('p.font-semibold')
+        .map((node) => node.text())
+    expect(names({ ...defaults(), publisher: 12, subtitle: 5 })).toEqual(names(defaults()))
   })
 
   it('renders a spinbutton per field, labelled by the visible field name', () => {
@@ -64,6 +80,25 @@ describe('ScoreWeightsLedger', () => {
     expect(empty.text()).toContain('No fields match that search.')
     await empty.find('button').trigger('click')
     expect(empty.emitted('clearQuery')).toHaveLength(1)
+  })
+
+  it('fills the first half before the second, so the ranking reads down and then across', () => {
+    const wrapper = render()
+    const rowOf = (field: string) => (wrapper.find(`#score-field-${field}`).element.closest('[style]') as HTMLElement).style
+    // 21 scoring fields split 11 and 10: ISBN-10 closes the first half and Tags opens the second.
+    expect(rowOf('isbn10').getPropertyValue('--split-col')).toBe('1 / span 4')
+    expect(rowOf('isbn10').getPropertyValue('--split-row')).toBe('12')
+    expect(rowOf('tags').getPropertyValue('--split-col')).toBe('5 / span 4')
+    expect(rowOf('tags').getPropertyValue('--split-row')).toBe('2')
+  })
+
+  it('keeps one column when a search leaves the second half empty', () => {
+    const headers = (query: string) =>
+      render({ query })
+        .findAll('[aria-hidden="true"]')
+        .filter((node) => node.findAll('span').length === 4)
+    expect(headers('isbn')).toHaveLength(2)
+    expect(headers('kobo')).toHaveLength(1)
   })
 
   it('disables every control when the viewer cannot edit', () => {

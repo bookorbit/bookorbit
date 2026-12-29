@@ -135,6 +135,40 @@ describe('HardcoverClient', () => {
     expect(result).toEqual([]);
   });
 
+  it('includes the pin among editions of ISBN-matched books', async () => {
+    const mockFetch = vi.mocked(fetchWithThrottleModule.fetchWithThrottle);
+    mockFetch.mockResolvedValue(Response.json({ data: { books: [] } }));
+
+    await client.searchByIsbn('9780756404079', apiKey, undefined, 1002);
+
+    const body = mockFetch.mock.calls[0][1]?.body;
+    if (typeof body !== 'string') throw new TypeError('Expected a JSON request body');
+    const request = JSON.parse(body);
+    expect(request.variables.pinnedEditionIds).toEqual([1002]);
+    expect(request.query).toContain('books(where: { editions: { _or: [{ isbn_13: { _eq: $isbn } }, { isbn_10: { _eq: $isbn } }] } })');
+    expect(request.query).toContain(
+      'editions(where: { _or: [{ isbn_13: { _eq: $isbn } }, { isbn_10: { _eq: $isbn } }, { id: { _in: $pinnedEditionIds } }] })',
+    );
+  });
+
+  it.each([
+    ['outside the edition list', [{ id: 1001 }]],
+    ['already in the edition list', [{ id: 1001 }, { id: 1002 }]],
+  ])('includes a slug lookup pin once when it is %s', async (_label, editions) => {
+    const mockFetch = vi.mocked(fetchWithThrottleModule.fetchWithThrottle);
+    const book = { id: 1, title: 'The Name of the Wind', slug: 'the-name-of-the-wind' };
+    mockFetch.mockResolvedValue(Response.json({ data: { books: [{ ...book, editions, pinned_editions: [{ id: 1002 }] }] } }));
+
+    const result = await client.lookupBySlug(book.slug, apiKey, undefined, 1002);
+
+    const body = mockFetch.mock.calls[0][1]?.body;
+    if (typeof body !== 'string') throw new TypeError('Expected a JSON request body');
+    const request = JSON.parse(body);
+    expect(request.variables.pinnedEditionIds).toEqual([1002]);
+    expect(request.query).toContain('pinned_editions: editions(where: { id: { _in: $pinnedEditionIds } }, limit: 1)');
+    expect(result).toEqual({ ...book, editions: [{ id: 1001 }, { id: 1002 }] });
+  });
+
   it('searches author names alone, each field with its own weight and typo allowance', async () => {
     const mockFetch = vi.mocked(fetchWithThrottleModule.fetchWithThrottle);
     mockFetch.mockResolvedValue({

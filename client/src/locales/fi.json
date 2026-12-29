@@ -486,9 +486,7 @@
           "hint": "Ryhmittele samassa sarjassa kirjoja yhdeksi kortiksi kirjastossa ja kokoelmien näkymissä"
         },
         "bookRequests": {
-          "label": "Näytä Kirjan Pyynnöt",
-          "hint": "Näytä pyyntösivut, kehotukset ja asetukset tällä tilillä. Olemassa olevat pyynnöt pysyvät käynnissä, kun ne ovat piilossa.",
-          "saveFailed": "Kirjanpyyntöjen näkyvyyttä ei voitu päivittää"
+          "hint": "Näytä pyyntösivut, kehotukset ja asetukset tällä tilillä. Olemassa olevat pyynnöt pysyvät käynnissä, kun ne ovat piilossa."
         }
       },
       "icons": {
@@ -3595,12 +3593,10 @@
       "tabs": {
         "file-naming": "Tiedoston Nimeäminen",
         "book-dock": "Kirja Telakka",
-        "requests": "Pyynnöt",
         "maintenance": "Huolto",
         "audit-log": "Tarkastusloki"
       },
       "requests": {
-        "title": "Pyynnöt",
         "subtitle": "Mistä julkaisuja löytyy, mikä niitä hakee, ja mitä tapahtuu, kun ne laskevat.",
         "tabs": {
           "sources": "Lähteet",
@@ -4657,7 +4653,6 @@
         "notifications": "Ilmoitukset",
         "restrictions": "Rajoitukset",
         "libraryBooks": "Kirjasto Ja Kirjat",
-        "bookRequests": "Kirjan Pyynnöt",
         "bookDock": "Kirja Telakka",
         "devices": "Laitteet",
         "readingIntegrations": "Luetaan Integraatioita",
@@ -8019,8 +8014,6 @@
     }
   },
   "bookRequests": {
-    "title": "Pyynnöt (Beta)",
-    "subtitle": "Kysy kirjoja, joita kirjastolla ei vielä ole. Tämä ominaisuus on kokeellinen, odota pieniä vikoja.",
     "tabs": {
       "search": "Pyydä kirjaa",
       "mine": "Omat pyynnöt",
@@ -9293,9 +9286,7 @@
     "common": {
       "failedToLoad": "Lataaminen epäonnistui",
       "retry": "Yritä Uudelleen",
-      "untitled": "Nimetön",
-      "cover": "Kansi",
-      "bookCover": "Varaa kansi"
+      "untitled": "Nimetön"
     },
     "libraryLoad": {
       "errorTitle": "Kirjastoja ei voitu ladata",
@@ -9314,25 +9305,12 @@
       }
     },
     "settings": {
-      "title": "Muokkaa Kojelautaa",
-      "preferencesTitle": "Kojelaudan asetukset",
-      "tabs": {
-        "widgets": "Widgetit",
-        "shelves": "Hyllyt"
-      },
       "widgetNames": {
         "readingStreak": "Luetaan Putkea",
         "currentlyReading": "Tällä hetkellä Luetaan",
         "readingGoal": "Luetaan Tavoitetta",
-        "readingDna": "DNA:n Lukeminen",
         "monthlyChallenge": "Kuukausittainen Haaste",
-        "highlightOfTheDay": "Päivän korostus",
-        "neglectedGems": "Neglected Gems",
-        "readingRhythm": "Luetaan Rytmiä",
-        "diversityScore": "Monimuotoisuus Pisteet",
-        "libraryOverview": "Kirjaston Yleiskatsaus",
-        "yearProjection": "Vuoden Projektio",
-        "longWait": "Pitkä Odotus"
+        "highlightOfTheDay": "Päivän korostus"
       },
       "shelfNames": {
         "recentlyAdded": "Viimeksi Lisätty",
@@ -9360,21 +9338,12 @@
         "title": "Dashboardin kirjastot",
         "description": "Valitse, mitkä kirjastot toimittavat kirjoja ja lukevat tietoja tähän hallintapaneeliin.",
         "allLibraries": "Kaikki käytettävissä olevat kirjastot",
-        "summaryNone": "Kirjastoja ei valittu",
-        "summaryCount": "{count, plural, one {# kirjasto} other {# kirjastoa}}",
         "required": "Valitse vähintään yksi kirjasto."
       },
       "shelfRows": {
         "label": "Kirjojen rivit",
-        "option": "{count, plural, one {Yksi rivi kirjoja} other {# riviä kirjoja}}",
-        "hint": "Määritä kuinka monta riviä kirjoja kukin hylly näyttää. Kapeat näytöt näyttävät korkeintaan kaksi."
-      },
-      "reorderHintWidget": "Vedä järjestääksesi. Vaihda näyttääksesi tai piilottaaksesi widgetin.",
-      "reorderHintShelf": "Vedä järjestääksesi. Vaihda näyttääksesi tai piilottaaksesi hyllyn.",
-      "smartScope": "Älykäs Laajuus",
-      "noSmartScopes": "Älykkäitä kopioita ei vielä. Luo sellainen sivupalkista.",
-      "addShelf": "Lisää hylly",
-      "resetToDefaults": "Palauta oletukset"
+        "option": "{count, plural, one {Yksi rivi kirjoja} other {# riviä kirjoja}}"
+      }
     },
     "welcome": {
       "emptyTitle": "Kirjastosi on tyhjä",
@@ -9386,100 +9355,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Tällä hetkellä Luetaan",
-        "empty": "Ei kirjoja käynnissä. Aloita lukeminen nähdäksesi ne täällä.",
-        "continueReading": "Jatka lukemista"
-      },
-      "diversityScore": {
-        "title": "Monimuotoisuus Pisteet",
-        "notEnoughData": "Lue vähintään 3 kirjaa nähdäksesi monimuotoisuutesi pisteet",
-        "booksAnalyzed": "{count, plural, =0 {mitään kirjoja ei analysoitu} one {# kirja analysoitu} other {# kirjoja analysoitu}}",
-        "subScores": {
-          "genre": "Lajityyppi",
-          "author": "Tekijä",
-          "era": "Aikakausi",
-          "language": "Lang"
-        }
+        "empty": "Ei kirjoja käynnissä. Aloita lukeminen nähdäksesi ne täällä."
       },
       "highlightOfTheDay": {
         "title": "Päivän korostus",
         "empty": "Korosta kohdat lukemassa nähdäksesi ne täällä"
       },
-      "libraryOverview": {
-        "title": "Kirjaston Yleiskatsaus",
-        "empty": "Kirjastosi on tyhjä. Lisää joitakin kirjoja päästäksesi alkuun.",
-        "addedThisYear": "+{count} lisätty tänä vuonna",
-        "stats": {
-          "books": "Kirjat",
-          "authors": "Tekijät",
-          "series": "Sarja",
-          "storage": "Tallennustila"
-        }
-      },
-      "longWait": {
-        "title": "Pitkä Odotus",
-        "empty": "Ei kirjoja odottaa. Olet aloittanut kaiken!",
-        "daysWaiting": "päivää odottaa",
-        "pages": "{count, plural, =0 {ei sivuja} one {# sivu} other {# sivua}}",
-        "startReading": "Aloita Lukeminen"
-      },
-      "monthlyChallenge": {
-        "title": "Kuukausittainen Haaste",
-        "complete": "Complete!"
-      },
-      "neglectedGems": {
-        "title": "Neglected Gems",
-        "empty": "Kaikki parhaiksi arvioidut kirjat on luettu!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}d odottaa",
-        "queued": "Jonossa",
-        "addToQueue": "Lisää jonoon",
-        "shuffle": "Sekoita"
-      },
-      "readingDna": {
-        "title": "DNA:n Lukeminen",
-        "notEnoughData": "Lue vähintään 5 kirjaa avataksesi luku-DNA:n",
-        "basedOn": "{count, plural, =0 {Ei kirjoja} one {Perustuu # kirjaan} other {Perustuu # kirjoihin}}",
-        "traits": {
-          "length": "Pituus",
-          "variety": "Lajike",
-          "rhythm": "Rytmi",
-          "time": "Aika",
-          "speed": "Nopeus"
-        }
-      },
       "readingGoal": {
-        "title": "Luetaan Tavoitetta {year}",
-        "setGoalPrompt": "Aseta lukemisen tavoite seuraamaan edistymistäsi",
         "setGoal": "Aseta tavoite",
         "booksPerYear": "Kirjoja vuodessa",
-        "ofGoal": "of {goal}",
-        "percentComplete": "{percentage}% complete",
         "editGoal": "Muokkaa tavoitetta"
-      },
-      "readingRhythm": {
-        "title": "Luetaan Rytmiä",
-        "empty": "Aloita lukeminen nähdäksesi rytmiesi muodon",
-        "activeDays": "{count, plural, =0 {ei aktiivisia päiviä} one {# aktiivinen päivä} other {# aktiivisia päiviä}}",
-        "consistency": "{activeDays} · {percent}% johdonmukaisuus",
-        "avgPerDay": "avg {time}/vrk"
-      },
-      "readingStreak": {
-        "title": "Luetaan Putkea",
-        "empty": "Lue tänään aloittaaksesi putkesi",
-        "streakLabel": "{count, plural, =0 {päivän putki} one {päivän putki} other {päivän putki}}",
-        "best": "{count, plural, =0 {Paras: # päivä} one {Paras: # päivä} other {Paras: # päivää}}",
-        "lastSevenDays": "Viimeiset 7 päivää"
-      },
-      "yearProjection": {
-        "title": "Vuoden Projektio",
-        "books": "kirjat",
-        "trendUp": "Nousu ylös",
-        "trendDown": "Nousussa",
-        "trendSteady": "Vakaa tahti",
-        "pages": "sivut",
-        "hours": "tuntia",
-        "readCount": "{count} luettu",
-        "daysLeft": "{count}pp jäljellä"
       }
     }
   },
@@ -12111,7 +11996,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Entiteetin Hallinta",
       "bulkRename": "Bulk Uudelleennimeä",
       "duplicateBooks": "Monista Kirjat",
       "missingResources": "Puuttuvat Resurssit"
@@ -12416,124 +12300,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Tuntematon",
       "bookCount": "{count, plural, =0 {ei kirjoja} one {# kirja} other {# kirjoja}}",
-      "sortPrefix": "· Lajittele: {sortName}",
       "selectTargetToKeep": "Valitse säilytettävä kohde",
-      "writeToFiles": "Kirjoita tiedostoihin",
       "writeChangesToFiles": "Kirjoita muutokset tiedostoihin",
-      "mergeIntoTarget": "Yhdistä {count} kohteeseen",
-      "modes": {
-        "browse": "Selaa & Hallitse",
-        "duplicates": "Etsi Kaksoiskappaleet"
-      },
       "actions": {
-        "rename": "Uudelleennimeä",
-        "split": "Jaa",
-        "merge": "Yhdistä"
-      },
-      "duplicates": {
-        "similarity": "Samankaltaisuus:",
-        "scan": "Skannaa",
-        "scanning": "Etsitään...",
-        "computing": "Käsittelee ehdokkaita...",
-        "computedAt": "Ehdokkaat lasketaan {date}",
-        "recompute": "Suosittele",
-        "noneComputed": "Ehdokkaita ei ole vielä laskettu.",
-        "computeNow": "Laske nyt",
-        "emptyTitle": "Etsi kaksoiskappaleita",
-        "emptyDescription": "Säädä samankaltaisuuden kynnystä ja napsauta Skannaa mahdollisten kaksoiskappaleiden havaitsemiseksi.",
-        "noneFoundTitle": "Kaksoiskappaleita ei löytynyt",
-        "noneFoundDescription": "Nykyisissä asetuksissa ei havaittu mahdollisia kaksoiskappaleita.",
-        "clustersFound": "{count, plural, =0 {klustereita ei löytynyt} one {# klusteria löytyi} other {# klusteria löytyi}}",
-        "plusOthers": "{count, plural, =0 {+ # muu} one {+ # muu} other {+ # muut}}",
-        "percentSimilar": "{percent}% samanlainen",
-        "pairDetails": "Parien tiedot",
-        "dismissEntityTitle": "Hylkää kaikki parit tälle entiteetille",
-        "dismissPairTitle": "Hylkää tämä pari",
-        "groupsLabel": "Mahdolliset kaksoisryhmät",
-        "keepThisOne": "Pidä tämä",
-        "mergeAway": "Yhdistä pois",
-        "notAMatch": "Ei täsmää",
-        "notAMatchTitle": "Hylkää jokainen pari tässä ryhmässä",
-        "selectPromptTitle": "Valitse arvosteltava ryhmä",
-        "selectPromptDescription": "Valitse luettelosta ryhmä vertaillaksesi sen kohteita rinnakkain.",
-        "backToList": "Takaisin ryhmiin",
-        "noBookTitles": "Ei linkitettyjä kirjoja tähän tietueeseen",
-        "thresholdLabel": "Samankaltaisuus vähintään",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {# entiteetti yhdistetään ja poistetaan} other {# entiteetit yhdistetään ja poistetaan}}",
-        "chooseTargetHint": "Valitse entiteetti pitääksesi. Kaikki muu ryhmässä sulautuu siihen."
-      },
-      "dismissed": {
-        "loading": "Ladataan hylättyjä pareita...",
-        "empty": "Ei hylättyjä pareja",
-        "restore": "Palauta",
-        "restoreTitle": "Palauta tämä pari",
-        "hidePairs": "Piilota hylätyt parit",
-        "showPairs": "Näytä hylätyt parit"
-      },
-      "browse": {
-        "searchPlaceholder": "Etsi...",
-        "emptyOnly": "Vain tyhjä",
-        "clear": "Tyhjennä",
-        "noEntities": "Yksilöitä ei löytynyt",
-        "mergeCount": "Yhdistä ({count})",
-        "deleteCount": "Poista ({count})",
-        "totalCount": "{count} yhteensä",
-        "sortLabel": "Järjestä: {sortName}",
-        "sort": {
-          "nameAsc": "Nimi A-Z",
-          "nameDesc": "Nimi Z-A",
-          "fewestBooks": "Vähiten kirjoja",
-          "mostBooks": "Useimmat kirjat"
-        },
-        "sortByLabel": "Järjestä",
-        "entityTypeLabel": "Entiteetin tyyppi",
-        "resultCount": "{count, plural, =0 {ei yksiköitä} one {# entiteetti} other {# entiteetit}}",
-        "selectedCount": "{count, plural, one {# valittu} other {# valittu}}",
-        "columns": {
-          "name": "Nimi",
-          "sortName": "Lajittele nimi",
-          "books": "Kirjat",
-          "status": "Tila",
-          "actions": "Toiminnot"
-        },
-        "selectAllOnPage": "Valitse kaikki kohteet tällä sivulla",
-        "selectEntity": "Valitse {name}",
-        "actionsFor": "{name} toiminnot",
-        "status": {
-          "noBooks": "Ei kirjoja"
-        },
-        "filters": {
-          "all": "Kaikki",
-          "noBooks": "Ei kirjoja"
-        },
-        "density": {
-          "label": "Rivin korkeus",
-          "comfortable": "Mukava",
-          "compact": "Kompakti"
-        },
-        "rowsPerPage": "Rivejä per sivu",
-        "range": "Näytetään {from}-{to} jostakin {total}",
-        "pagination": "Sivutus",
-        "previousPage": "Edellinen sivu",
-        "nextPage": "Seuraava sivu",
-        "goToPage": "Siirry sivulle {page}",
-        "morePages": "Lisää sivuja",
-        "noEntitiesDescription": "Mitään ei ole vielä lisätty tähän entiteettityyppiin.",
-        "noMatchesTitle": "Ei osumia",
-        "noMatchesDescription": "Yksikään kohde ei vastaa nykyistä hakuasi ja suodattimiasi.",
-        "clearFilters": "Tyhjennä suodattimet"
+        "rename": "Uudelleennimeä"
       },
       "deleteMode": {
         "label": "Poista tila",
         "softTitle": "Pehmeä poistaminen",
         "softDescription": "Poista linkitys kaikista kirjoista, mutta säilytä tietue",
-        "softDescriptionPlural": "Poista yhteys kaikista kirjoista, mutta säilytä tietueet",
         "hardTitle": "Kova poisto",
-        "hardDescription": "Poista yhteisö ja kaikki assosiaatiot pysyvästi",
-        "hardDescriptionPlural": "Poista kohteet ja kaikki assosiaatiot pysyvästi"
+        "hardDescription": "Poista yhteisö ja kaikki assosiaatiot pysyvästi"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -12543,22 +12321,6 @@
       "deleteModal": {
         "title": "Poista Entiteetti",
         "confirm": "Oletko varma, että haluat poistaa {name}?"
-      },
-      "splitModal": {
-        "title": "Jaa Entiteetti",
-        "splitting": "Jakaminen",
-        "newNames": "Uudet nimet (min 2)",
-        "namePlaceholder": "Syötä nimi...",
-        "addAnother": "Lisää toinen"
-      },
-      "bulkDeleteModal": {
-        "title": "Bulk Poisto",
-        "confirm": "{count,plural,one{Oletko varma, että haluat poistaa # valittu yksikkö?} other{Oletko varma, että haluat poistaa # valitut yksiköt?} =0{Oletko varma, että haluat poistaa # valittu yksikkö?}}",
-        "deleteButton": "Poista {count}"
-      },
-      "mergeModal": {
-        "title": "Yhdistä Yksiköt",
-        "description": "Valitse mikä entiteetti pitää. Muut yhdistetään siihen ja poistetaan."
       }
     },
     "missingResources": {
@@ -12680,7 +12442,6 @@
     },
     "dashboard": {
       "customize": "Muokkaa kojelautaa",
-      "allShelvesHidden": "Kaikki hyllyt ovat piilossa.",
       "greeting": {
         "night": "Hyvää yötä",
         "morning": "Hyvää huomenta,",
@@ -12847,7 +12608,6 @@
     "statistics": "Tilastot",
     "authors": "Tekijät",
     "series": "Sarja",
-    "entityManager": "Entiteetin Hallinta",
     "bulkRename": "Bulk Uudelleennimeä",
     "duplicateBooks": "Monista Kirjat",
     "notFound": "Ei Löytynyt",
@@ -12912,7 +12672,6 @@
     "system": {
       "file-naming": "Tiedoston Nimeäminen",
       "book-dock": "Kirja Telakka",
-      "requests": "Pyynnöt",
       "maintenance": "Huolto",
       "audit-log": "Tarkastusloki"
     },
@@ -12925,7 +12684,6 @@
     "smartScopes": "Älykkäät Kohteet",
     "collections": "Kokoelmat",
     "missingResources": "Puuttuvat Resurssit",
-    "bookRequests": "Pyynnöt",
     "bookRequestDetail": "Pyyntö",
     "bookRequestReleases": "Valitse julkaisu",
     "tts": "Tekstistä Puheeksi"

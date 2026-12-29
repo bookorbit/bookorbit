@@ -31,14 +31,19 @@ function handleOpen(value: boolean) {
   emit('update:open', value)
 }
 
+let picked = false
+
 function handlePick(value: T) {
+  picked = true
   emit('pick', value)
   emit('update:open', false)
 }
 
 function handleCloseAutoFocus(event: Event) {
-  // A pick usually opens the new rule's value panel next; returning focus here would pull it back out.
-  event.preventDefault()
+  // After a pick the host moves focus on, usually into the new rule's value panel, so returning it here would pull it back out.
+  // Closed without a pick, focus goes back to the trigger as usual.
+  if (picked) event.preventDefault()
+  picked = false
 }
 </script>
 

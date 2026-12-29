@@ -29,14 +29,38 @@ describe('BookReadingSessionController', () => {
     expect(result).toBe(created);
   });
 
-  it('delegates deleteSession to service.deleteSessionByBook', async () => {
-    const service = { deleteSessionByBook: vi.fn().mockResolvedValue(undefined) };
+  it('deletes one session the same way as several', async () => {
+    const service = { deleteSessions: vi.fn().mockResolvedValue(undefined) };
     const controller = new BookReadingSessionController(service as never);
     const user = { id: 7 } as never;
 
     await controller.deleteSession(10, 5, user);
+    await controller.deleteSessions(10, { sessionIds: [5, 6] }, user);
 
-    expect(service.deleteSessionByBook).toHaveBeenCalledWith(10, 5, user);
+    expect(service.deleteSessions).toHaveBeenNthCalledWith(1, 10, [5], user);
+    expect(service.deleteSessions).toHaveBeenNthCalledWith(2, 10, [5, 6], user);
+  });
+
+  it('answers a change with the session as it is stored now', async () => {
+    const changed = { id: 5, startedAt: '2026-04-15T10:00:00.000Z' };
+    const service = { updateSession: vi.fn().mockResolvedValue(changed) };
+    const controller = new BookReadingSessionController(service as never);
+    const user = { id: 7 } as never;
+    const dto = { startedAt: '2026-04-15T10:00:00.000Z' };
+
+    await expect(controller.updateSession(10, 5, dto, user)).resolves.toBe(changed);
+    expect(service.updateSession).toHaveBeenCalledWith(10, 5, dto, user);
+  });
+
+  it('delegates moveSessions to service.moveSessions', async () => {
+    const service = { moveSessions: vi.fn().mockResolvedValue(undefined) };
+    const controller = new BookReadingSessionController(service as never);
+    const user = { id: 7 } as never;
+    const dto = { sessionIds: [5, 6], startedAt: '2026-04-15T10:00:00.000Z' };
+
+    await controller.moveSessions(10, dto, user);
+
+    expect(service.moveSessions).toHaveBeenCalledWith(10, dto, user);
   });
 
   it('listSessions handles different query params', async () => {
@@ -54,7 +78,7 @@ describe('BookReadingSessionController', () => {
 
   it('deleteSession propagates errors from service', async () => {
     const { NotFoundException } = await import('@nestjs/common');
-    const service = { deleteSessionByBook: vi.fn().mockRejectedValue(new NotFoundException('Reading session not found')) };
+    const service = { deleteSessions: vi.fn().mockRejectedValue(new NotFoundException('Reading session not found')) };
     const controller = new BookReadingSessionController(service as never);
     const user = { id: 7 } as never;
 

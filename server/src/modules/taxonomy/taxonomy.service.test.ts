@@ -1,7 +1,8 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
-import { EMPTY_CONTENT_FILTER_RULES } from '@bookorbit/types';
+import { EMPTY_CONTENT_FILTER_RULES, type SortSpec } from '@bookorbit/types';
 import { TaxonomyService } from './taxonomy.service';
 
 function reqUser(overrides: Record<string, unknown> = {}) {
@@ -28,8 +29,9 @@ function makeService() {
     executeJumpBucketsQuery: vi.fn().mockResolvedValue({ buckets: [], total: 0, kind: 'letter', granularity: null }),
   };
   const queryBuilder = { buildWhere: vi.fn().mockReturnValue(sql`visible`) };
-  const service = new TaxonomyService(repo as never, libraryService as never, bookService as never, queryBuilder as never);
-  return { service, repo, libraryService, bookService, queryBuilder };
+  const coverStore = { versionsFor: vi.fn().mockResolvedValue(new Map()) };
+  const service = new TaxonomyService(repo as never, libraryService as never, bookService as never, queryBuilder as never, coverStore as never);
+  return { service, repo, libraryService, bookService, queryBuilder, coverStore };
 }
 
 describe('TaxonomyService', () => {
@@ -54,6 +56,31 @@ describe('TaxonomyService', () => {
       });
       expect(repo.findPage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'genre', q: 'fan', sort: 'bookCount', order: 'desc', userId: 7 }));
       expect(repo.findCoverBookIds).toHaveBeenCalledWith('genre', [3], expect.objectContaining({ libraryIds: [1, 2] }));
+    });
+
+    it('names the cover version of each cover book, in one lookup for the whole page', async () => {
+      const { service, repo, coverStore } = makeService();
+      const row = (id: number) => ({ id, name: `Name ${id}`, bookCount: 2, readCount: 0, readingCount: 0, libraryCount: 1, lastAddedAt: null });
+      repo.findPage.mockResolvedValue({ items: [row(3), row(4), row(5)], total: 3 });
+      repo.findCoverBookIds.mockResolvedValue(
+        new Map([
+          [3, [10, 11]],
+          [4, [11, 12]],
+        ]),
+      );
+      coverStore.versionsFor.mockResolvedValue(
+        new Map([
+          [10, 'ebook:v10:-'],
+          [11, 'ebook:v11:-'],
+        ]),
+      );
+
+      const page = await service.findPage('genre', reqUser(), {});
+
+      expect(coverStore.versionsFor).toHaveBeenCalledTimes(1);
+      expect(coverStore.versionsFor).toHaveBeenCalledWith([10, 11, 11, 12]);
+      expect(page.items.map((item) => item.coverVersionByBookId)).toEqual([{ 10: 'ebook:v10:-', 11: 'ebook:v11:-' }, { 11: 'ebook:v11:-' }, {}]);
+      expect(page.items.map((item) => item.coverBookIds)).toEqual([[10, 11], [11, 12], []]);
     });
 
     it('narrows to one library the viewer can open', async () => {
@@ -178,6 +205,25 @@ describe('TaxonomyService', () => {
 
       await expect(service.queryBooks('genre', 5, reqUser(), BOOK_QUERY, 42)).resolves.toEqual({ items: [], total: 0, page: 0, size: 50 });
       expect(bookService.executeBooksQuery).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resolveListing', () => {
+    const sort: SortSpec[] = [{ field: 'title', dir: 'asc' }];
+
+    it('covers the visible members, within one library when the page is', async () => {
+      const { service, repo, queryBuilder } = makeService();
+
+      const listing = await service.resolveListing('genre', 5, reqUser(), { q: 'dune', sort }, 1);
+
+      expect(listing!.sort).toBe(sort);
+      expect(new PgDialect().sqlToQuery(listing!.where).sql).toBe('(visible and member)');
+      expect(repo.membershipClause).toHaveBeenCalledWith('genre', 5);
+      expect(queryBuilder.buildWhere).toHaveBeenCalledWith(undefined, expect.objectContaining({ accessibleLibraryIds: [1], q: 'dune' }));
+    });
+
+    it('answers nothing for a library outside the viewer scope', async () => {
+      await expect(makeService().service.resolveListing('tag', 5, reqUser(), { sort }, 42)).resolves.toBeNull();
     });
   });
 

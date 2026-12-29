@@ -1,6 +1,8 @@
 import { basename, dirname, extname, join, relative } from 'path';
 
 import { isAudioFormat, resolveUploadPath } from '@bookorbit/types';
+import { isInsideRoot } from '../../common/utils/file-move.utils';
+import { keepIssueFolders } from '../../common/utils/issue-path.utils';
 import { buildPatternTokens, type PatternTokenMetadata } from '../../common/utils/pattern-tokens.utils';
 
 /** The parts of a book file that decide where it lands. */
@@ -138,18 +140,21 @@ export interface WorkIdentity {
 }
 
 /**
- * Whether two books are the same work, so one may be folded into the other's folder.
+ * Whether two books are copies of one work, going by title and primary author.
  *
- * In folder-as-book mode a folder is a book, and a rename that lands in another book's folder
- * either merges the two or has to be refused. Merging is right for an ebook landing beside its own
- * audiobook. It is wrong for a pattern that files a whole series under one folder: that would fold
- * every later volume into the first and delete each one's reading history with its book row. The
- * folder path cannot tell those apart, so the books' own title and primary author decide.
+ * In folder-as-book mode a folder is a book, so a rename never lands in another book's folder. A
+ * copy that wants the same folder is told to merge with the merge tools instead, which a rename
+ * cannot do for it: the folder path cannot tell a second format from a series filed under one folder.
  */
 export function isSameWork(a: WorkIdentity, b: WorkIdentity): boolean {
-  const title = normalizeIdentity(a.title);
-  if (!title || title !== normalizeIdentity(b.title)) return false;
-  return normalizeIdentity(a.primaryAuthor) === normalizeIdentity(b.primaryAuthor);
+  const key = workKey(a);
+  return key !== null && key === workKey(b);
+}
+
+/** Groups books the way `isSameWork` compares them. A book with no title matches nothing. */
+export function workKey(identity: WorkIdentity): string | null {
+  const title = normalizeIdentity(identity.title);
+  return title ? JSON.stringify([title, normalizeIdentity(identity.primaryAuthor)]) : null;
 }
 
 function normalizeIdentity(value: string | null): string {
@@ -168,7 +173,12 @@ function resolveRelPathFor(file: TargetBookFile, input: BookFileTargetsInput): s
     libraryName: input.libraryName,
     mediaOverlayAvailable: file.mediaOverlayAvailable,
   });
-  return resolveUploadPath(input.pattern, tokens, format, { sanitizeForCrossPlatform: input.sanitizeForCrossPlatform });
+  const resolved = resolveUploadPath(input.pattern, tokens, format, { sanitizeForCrossPlatform: input.sanitizeForCrossPlatform });
+  if (!resolved) return null;
+  // Metadata is free text, and with cross-platform sanitizing off nothing else removes a `..`
+  // segment from it, so a title can name a path above the library folder.
+  if (!isInsideRoot(input.libraryFolderPath, join(input.libraryFolderPath, resolved))) return null;
+  return keepIssueFolders(resolved, relative(input.libraryFolderPath, file.absolutePath), input.metadata);
 }
 
 function isAudioContentFile(file: TargetBookFile, primaryFileId: number): boolean {

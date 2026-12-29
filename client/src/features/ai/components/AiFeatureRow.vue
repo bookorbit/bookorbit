@@ -20,8 +20,10 @@ import { errorMessage } from '@/lib/api-json'
 import { relativeTimestamp } from '@/lib/relative-time'
 import SettingsField from '@/features/settings/components/SettingsField.vue'
 import * as aiApi from '../api/ai.api'
+import AiHoursFields from './AiHoursFields.vue'
 import { featureShortName, formatAiCost, formatDollars, slotLabel, slotList, usageFeatureLabel } from '../lib/ai-format'
 import { AI_MAX_BUILDS_PER_MONTH, AI_MAX_DOLLARS, numberFieldText, parseNumberField, type NumberFieldRule } from '../lib/ai-number-field'
+import { draftedHours, formatTimeOfDay, hoursDraft, hoursProblem } from '../lib/ai-hours'
 import { aiColumns, aiTable, FEATURE_ICONS, slotDotClass } from '../lib/ai-settings-ui'
 
 const props = defineProps<{
@@ -31,6 +33,8 @@ const props = defineProps<{
   failingSlot: AiSlot | null
   /** This month's spend and count, once the usage report has loaded. */
   month: { costMicros: number; count: number } | null
+  /** The server's time zone, which allowed hours count in. */
+  timeZone: string
 }>()
 
 const emit = defineEmits<{
@@ -68,7 +72,7 @@ const rules = computed<Partial<Record<FieldId, NumberFieldRule>>>(() => {
   return next
 })
 
-const hasFields = computed(() => Object.keys(rules.value).length > 0)
+const hasFields = computed(() => runsJobs.value || Object.keys(rules.value).length > 0)
 
 function fieldsOf(feature: AiFeatureState): Partial<Record<FieldId, string>> {
   const next: Partial<Record<FieldId, string>> = {}
@@ -92,6 +96,12 @@ watch(
   },
 )
 
+const hours = ref(hoursDraft(props.feature.settings.allowedHours))
+const savedHours = computed(() => JSON.stringify(props.feature.settings.allowedHours ?? null))
+watch(savedHours, () => {
+  hours.value = hoursDraft(props.feature.settings.allowedHours)
+})
+
 const parsed = computed(() => {
   const entries = (Object.keys(rules.value) as FieldId[]).map(
     (field) => [field, parseNumberField(fields.value[field] ?? '', rules.value[field]!)] as const,
@@ -106,8 +116,9 @@ function fieldError(field: FieldId): string | null {
   return t('settings.admin.ai.features.errors.range', { min: formatNumber(rule.min), max: formatNumber(rule.max) })
 }
 
-const invalid = computed(() => Object.values(parsed.value).some((entry) => !entry.ok))
-const dirty = computed(() => JSON.stringify(fieldsOf(props.feature)) !== JSON.stringify(fields.value))
+const invalid = computed(() => Object.values(parsed.value).some((entry) => !entry.ok) || hoursProblem(hours.value) !== null)
+const hoursChanged = computed(() => savedHours.value !== JSON.stringify(draftedHours(hours.value)))
+const dirty = computed(() => hoursChanged.value || JSON.stringify(fieldsOf(props.feature)) !== JSON.stringify(fields.value))
 
 const saving = ref(false)
 const switching = ref(false)
@@ -154,6 +165,7 @@ function saveRequest(): UpdateAiFeatureRequest {
   if (Object.keys(limits).length > 0) request.limits = limits
   if (rules.value.readerMonthlyBudget) request.readerMonthlyBudget = value('readerMonthlyBudget')
   if (rules.value.readerRequestsPerMonth) request.readerRequestsPerMonth = value('readerRequestsPerMonth')
+  if (hoursChanged.value) request.allowedHours = draftedHours(hours.value)
   return request
 }
 
@@ -170,6 +182,7 @@ async function handleSave() {
 
 function handleCancel() {
   fields.value = fieldsOf(props.feature)
+  hours.value = hoursDraft(props.feature.settings.allowedHours)
   emit('setOpen', false)
 }
 
@@ -227,6 +240,11 @@ const limitsLine = computed(() => {
     return t('settings.admin.ai.features.limitsLine.readerNone')
   }
   return null
+})
+
+const hoursLine = computed(() => {
+  const saved = props.feature.settings.allowedHours
+  return saved ? t('settings.admin.ai.features.hours.line', { from: formatTimeOfDay(saved.from), to: formatTimeOfDay(saved.to) }) : null
 })
 
 const note = computed(() => {
@@ -290,6 +308,7 @@ const icon = computed(() => FEATURE_ICONS[props.feature.id])
       <div :class="[aiTable.meta, aiTable.hideOnPhone]" data-testid="ai-feature-limits">
         <span v-if="limitsLine" class="text-foreground">{{ limitsLine }}</span>
         <span v-else class="text-muted-foreground">{{ t('settings.admin.ai.features.limitsLine.none') }}</span>
+        <p v-if="hoursLine" :class="aiTable.sub" data-testid="ai-feature-hours">{{ hoursLine }}</p>
       </div>
       <div :class="[aiTable.meta, aiTable.num]" data-testid="ai-feature-month">
         <template v-if="month">
@@ -411,6 +430,7 @@ const icon = computed(() => FEATURE_ICONS[props.feature.id])
             />
           </template>
         </SettingsField>
+        <AiHoursFields v-if="runsJobs" v-model="hours" :time-zone="timeZone" />
       </div>
       <p v-else :class="aiTable.footNote">{{ t('settings.admin.ai.features.noOwnLimits', { name }) }}</p>
 

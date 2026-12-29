@@ -12,7 +12,7 @@ export const STORY_MIN_WORDS = 5000;
 /**
  * The app index's matter titles (`StoryLexicon.matterSections`), plus Dune's appendices, which
  * end its story range: "appendix", "terminology of" and "cartographic notes", and the Spanish
- * titles of the same pages. Titles are compared folded, so they are written without accents.
+ * and Hungarian titles of the same pages. Titles are compared folded, so they are written without accents.
  */
 const MATTER_TITLES = new Set([
   'contents',
@@ -76,6 +76,29 @@ const MATTER_TITLES = new Set([
   'personajes',
   'lista de personajes',
   'indice de personajes',
+  'tartalom',
+  'tartalomjegyzek',
+  'ajanlas',
+  'motto',
+  'impresszum',
+  'kolofon',
+  'cimlap',
+  'borito',
+  'hatso borito',
+  'terkep',
+  'terkepek',
+  'jegyzetek',
+  'jegyzet',
+  'targymutato',
+  'nevmutato',
+  'bibliografia',
+  'irodalomjegyzek',
+  'forrasok',
+  'szojegyzek',
+  'glosszarium',
+  'szereplok',
+  'a szereplok',
+  'szereplok listaja',
 ]);
 
 const MATTER_PHRASES = [
@@ -127,6 +150,13 @@ const MATTER_PHRASES = [
   'otros libros de',
   'guia de lectura',
   'indice onomastico',
+  'koszonetnyilvanitas',
+  'a szerzorol',
+  'a szerzo tovabbi',
+  'a szerzo mas',
+  'a forditorol',
+  'a fordito megjegyzese',
+  'olvasoi kerdesek',
   'appendix',
   'terminology of',
   'cartographic notes',
@@ -149,6 +179,32 @@ export function foldTitle(title: string): string {
 export function isMatterTitle(title: string): boolean {
   const folded = foldTitle(title);
   return MATTER_TITLES.has(folded) || MATTER_PHRASES.some((phrase) => folded.includes(phrase));
+}
+
+/** A heading that opens printed back matter the contents may not name as such ("Notes to Chapter 3", "Photographs"). */
+const BACK_MATTER_HEADING =
+  /^(?:(?:notes?|endnotes|index|sources?|references|bibliography)\s+(?:to|on|of|for|and)\b|(?:source|chapter|selected)\s+notes\b|(?:selected\s+)?bibliography\b|works cited\b|(?:picture|photo|photograph|illustration|image)\s+credits\b|list of illustrations\b|illustrations?$|photographs?$|photos$)/iu;
+
+const HEADING_MAX_WORDS = 8;
+const INDEX_MIN_LINES = 20;
+const INDEX_PAGE_SHARE = 0.4;
+const ENDS_IN_PAGE_NUMBER = /\d{1,4}(?:\s*[-\u2013]\s*\d{1,4})?[\s.,;]*$/u;
+
+function isBackMatterHeading(heading: string): boolean {
+  return isMatterTitle(heading) || BACK_MATTER_HEADING.test(foldTitle(heading));
+}
+
+/**
+ * Whether a section that ends the story reads as printed back matter: its contents title or its
+ * opening line is a matter heading (Notes, Sources, Index, Bibliography, Acknowledgments), or it reads
+ * like an index, with at least 20 lines of which 40% end in a page number.
+ */
+export function readsAsBackMatter(title: string | null, lines: readonly { text: string }[]): boolean {
+  if (title !== null && isBackMatterHeading(title)) return true;
+  const first = lines[0]?.text ?? '';
+  if (first && first.split(/\s+/u).length <= HEADING_MAX_WORDS && isBackMatterHeading(first)) return true;
+  if (lines.length < INDEX_MIN_LINES) return false;
+  return lines.filter((line) => ENDS_IN_PAGE_NUMBER.test(line.text)).length >= INDEX_PAGE_SHARE * lines.length;
 }
 
 export interface StorySection {

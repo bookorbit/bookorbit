@@ -2,10 +2,11 @@
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { Orbit } from '@lucide/vue'
 import type { Library } from '@bookorbit/types'
 import { formatCompactNumber } from '@/i18n/formatters'
 import { Sidebar, SidebarContent, SidebarHeader, SidebarRail, SidebarSeparator, SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
+import BrandMark from '@/components/BrandMark.vue'
+import BrandWordmark from '@/components/BrandWordmark.vue'
 import SidebarZone from '@/components/sidebar/SidebarZone.vue'
 import SidebarNavItem from '@/components/sidebar/SidebarNavItem.vue'
 import SidebarBadge from '@/components/sidebar/SidebarBadge.vue'
@@ -192,15 +193,8 @@ async function onLibrarySaved(library: Library) {
           :aria-label="t('components.sidebar.dashboard')"
           @click="handleNavigate"
         >
-          <div
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-(--shell-radius) bg-primary ring-1 ring-(--shell-accent-line)"
-            aria-hidden="true"
-          >
-            <Orbit :size="21" class="text-primary-foreground" />
-          </div>
-          <span class="truncate font-serif text-[18px] font-semibold leading-none text-sidebar-foreground group-data-[collapsible=icon]:hidden">
-            Book<span class="text-primary"> Orbit</span>
-          </span>
+          <BrandWordmark :height="16.5" class="shrink-0 text-sidebar-foreground group-data-[collapsible=icon]:hidden" />
+          <BrandMark :size="28" class="hidden shrink-0 text-sidebar-foreground group-data-[collapsible=icon]:block" />
         </RouterLink>
         <SidebarTrigger
           v-if="!isMobile"

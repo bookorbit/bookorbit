@@ -1,0 +1,1 @@
+ALTER TABLE "read_aloud_jobs" ADD COLUMN "audio_source_map" jsonb;

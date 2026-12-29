@@ -333,6 +333,20 @@ describe('useBulkEditMetadata', () => {
       }
     })
 
+    it('shows the new year and place on the issues of a magazine as well', async () => {
+      const issue = { date: '2024-03-01', precision: 'month', endDate: '2024-04-01', number: '7', numberEnd: '8' }
+      const books = ref([makeBook({ id: 1, issue } as never), makeBook({ id: 2 })])
+      const { submit } = useBulkEditMetadata(ref(new Set([1, 2])), books)
+      mocks.api.mockResolvedValue({ ok: true, json: async () => makeBulkResult({ updatedBooks: 2 }) })
+
+      await submit({ publishedYear: { value: 2023 } })
+      expect(books.value[0]!.issue).toEqual({ date: '2023-01-01', precision: 'year', endDate: null, number: '7', numberEnd: '8' })
+      expect(books.value[1]!).not.toHaveProperty('issue')
+
+      await submit({ publishedYear: { value: null }, seriesMemberships: [{ seriesName: 'Wired', seriesIndex: '9', expectedBookCount: null }] })
+      expect(books.value[0]!.issue).toMatchObject({ date: null, precision: null, number: '9', numberEnd: null })
+    })
+
     it('applies null scalar value to clear fields optimistically', async () => {
       const ids = ref(new Set([1]))
       const books = ref([makeBook({ id: 1, publisher: 'Old Publisher' })])

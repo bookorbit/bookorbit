@@ -4,7 +4,7 @@ import type { BookCoverSource } from '../book-cover-store/book-cover-store.repos
 
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
-import { ensureSafeRemoteHost } from '../../common/utils/ssrf.utils';
+import { safeFetchFollowingRedirects } from '../../common/utils/safe-fetch';
 import { BookReadService } from '../book/book-read.service';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 import { BookMetadataLockService } from '../book-metadata-lock/book-metadata-lock.service';
@@ -21,8 +21,6 @@ import {
   ITUNES_PROVIDER_KEY,
 } from './providers/cover-provider';
 
-const SAFE_REMOTE_PROTOCOLS = new Set(['http:', 'https:']);
-const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 const ITUNES_INTERLEAVE_LIMIT = 5;
 
 @Injectable()
@@ -38,6 +36,10 @@ export class CoverService {
     private readonly metadataScoreService: MetadataScoreService,
     private readonly coverStore: BookCoverStore,
   ) {}
+
+  listProviders(): Promise<CoverProviderKey[]> {
+    return this.providerRegistry.listAvailable();
+  }
 
   async searchCovers(params: CoverSearchParams & { provider?: string }): Promise<CoverSearchResult[]> {
     const { provider, ...searchParams } = params;
@@ -229,57 +231,26 @@ export class CoverService {
   }
 
   private async fetchRemoteImage(rawUrl: string): Promise<{ buffer: Buffer; contentType: string }> {
-    const parsedUrl = await this.parseRemoteImageUrl(rawUrl);
-    return this.fetchRemoteImageWithRedirects(parsedUrl);
-  }
-
-  private async parseRemoteImageUrl(rawUrl: string): Promise<URL> {
-    const candidate = rawUrl.trim();
-    if (!candidate) throw new BadRequestException('Invalid URL');
-
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL(candidate);
-    } catch {
-      throw new BadRequestException('Invalid URL');
-    }
-
-    if (!SAFE_REMOTE_PROTOCOLS.has(parsedUrl.protocol)) {
-      throw new BadRequestException('URL must use http or https');
-    }
-
-    await ensureSafeRemoteHost(parsedUrl.hostname);
-    return parsedUrl;
-  }
-
-  private async fetchRemoteImageWithRedirects(url: URL, redirectCount = 0): Promise<{ buffer: Buffer; contentType: string }> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), COVER_PROXY_TIMEOUT_MS);
 
     try {
-      // codeql[js/request-forgery] - URL is validated by ensureSafeRemoteHost before reaching this method
-      const response = await fetch(url.toString(), {
-        signal: controller.signal,
-        redirect: 'manual',
-        headers: {
-          'User-Agent': COVER_PROXY_USER_AGENT,
-          Accept: 'image/*',
+      const response = await safeFetchFollowingRedirects(
+        rawUrl,
+        {
+          signal: controller.signal,
+          headers: {
+            'User-Agent': COVER_PROXY_USER_AGENT,
+            Accept: 'image/*',
+          },
         },
-      });
+        { maxRedirects: COVER_PROXY_MAX_REDIRECTS },
+      );
 
-      if (this.isRedirectStatus(response.status)) {
-        if (redirectCount >= COVER_PROXY_MAX_REDIRECTS) {
-          throw new BadRequestException('Too many image redirects');
-        }
-
-        const location = response.headers.get('location');
-        if (!location) throw new BadRequestException('Image redirect is missing location');
-
-        const redirectUrl = await this.resolveRedirectUrl(url, location);
-        return this.fetchRemoteImageWithRedirects(redirectUrl, redirectCount + 1);
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new BadRequestException(`Failed to fetch image: HTTP ${response.status}`);
       }
-
-      if (!response.ok) throw new BadRequestException(`Failed to fetch image: HTTP ${response.status}`);
 
       const contentType = this.extractImageContentType(response);
       const buffer = await this.readImageBuffer(response);
@@ -295,26 +266,11 @@ export class CoverService {
     }
   }
 
-  private async resolveRedirectUrl(currentUrl: URL, location: string): Promise<URL> {
-    let redirectUrl: URL;
-    try {
-      redirectUrl = new URL(location, currentUrl);
-    } catch {
-      throw new BadRequestException('Image redirect URL is invalid');
-    }
-
-    if (!SAFE_REMOTE_PROTOCOLS.has(redirectUrl.protocol)) {
-      throw new BadRequestException('URL must use http or https');
-    }
-
-    await ensureSafeRemoteHost(redirectUrl.hostname);
-    return redirectUrl;
-  }
-
   private extractImageContentType(response: Response): string {
     const headerValue = response.headers.get('content-type') ?? '';
     const contentType = headerValue.split(';')[0]?.trim().toLowerCase();
     if (!contentType?.startsWith('image/')) {
+      void response.body?.cancel().catch(() => undefined);
       throw new BadRequestException('URL does not point to an image');
     }
     return contentType;
@@ -340,10 +296,6 @@ export class CoverService {
     }
 
     return Buffer.concat(chunks);
-  }
-
-  private isRedirectStatus(status: number): boolean {
-    return REDIRECT_STATUS_CODES.has(status);
   }
 }
 

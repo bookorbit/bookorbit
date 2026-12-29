@@ -47,6 +47,7 @@ const CLEAR_CONFIRM_KEYS: Record<CacheClearScope, { title: string; description: 
     title: 'settings.metadata.searchCache.clear.book.confirmTitle',
     description: 'settings.metadata.searchCache.clear.book.confirmDescription',
   },
+  discover: { title: 'discover.clearTitle', description: 'discover.clearHint' },
   author: {
     title: 'settings.metadata.searchCache.clear.author.confirmTitle',
     description: 'settings.metadata.searchCache.clear.author.confirmDescription',

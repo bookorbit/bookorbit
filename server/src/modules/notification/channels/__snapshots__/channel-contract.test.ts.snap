@@ -1,0 +1,49 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the body of a webhook > keeps its names and fields 1`] = `
+"scan_completed: scan.completed { library, added, updated, missing, removed }
+scan_failed: scan.failed { library }
+books_unavailable: books.unavailable { library, count }
+books_restored: books.restored { library, count }
+metadata_fetch_completed: metadata_fetch.completed { done, total, failed }
+metadata_fetch_failed: metadata_fetch.completed_with_errors { done, total, failed }
+book_dock_finalized: book_dock.finalized { succeeded, failed, library, filed, held }
+book_dock_finalized_with_errors: book_dock.finalized_with_errors { succeeded, failed, library, filed, held }
+book_dock_digest: book_dock.digest { library, filed, held }
+book_dock_digest_needs_review: book_dock.digest_needs_review { library, filed, held }
+book_request_submitted: book_request.submitted { request, book, requestedBy }
+book_request_approved: book_request.approved { request, book, requestedBy }
+book_request_rejected: book_request.rejected { request, book, requestedBy, note }
+book_request_available: book_request.available { request, book, requestedBy }
+book_request_needs_review: book_request.needs_review { request, book, requestedBy, reason }
+book_request_needs_release: book_request.needs_release { request, book, requestedBy }
+book_request_failed: book_request.failed { request, book, requestedBy, reason }
+author_enrichment_completed: author_enrichment.completed { done, total, failed }
+author_enrichment_failed: author_enrichment.completed_with_errors { done, total, failed }
+email_sent: email.sent {  }
+email_failed: email.failed {  }
+migration_completed: migration.completed { matched, unresolved }
+migration_failed: migration.failed {  }
+file_write_back_completed: file_write_back.completed { bookId }
+file_write_back_failed: file_write_back.failed { bookId }
+file_rename_completed: file_rename.completed { bookId }
+file_rename_failed: file_rename.failed { bookId }
+bulk_rename_completed: bulk_rename.completed { succeeded, failed, library }
+bulk_rename_failed: bulk_rename.completed_with_errors { succeeded, failed, library }
+achievement_unlocked: achievement.unlocked { key, name }
+read_aloud_ready: read_aloud.ready { book }
+read_aloud_needs_review: read_aloud.needs_review { book }
+read_aloud_failed: read_aloud.failed { book }
+read_aloud_review_expiring: read_aloud.review_expiring { book }
+story_guide_ready: story_guide.ready { book }
+story_guide_failed: story_guide.failed { book }
+story_guides_imported: story_guides.imported { total, attached, choose, waiting, refused }
+story_guides_imported_needs_review: story_guides.imported_needs_review { total, attached, choose, waiting, refused }
+bulk_run_completed: bulk_run.completed { kind, total, succeeded, failed, skipped }
+bulk_run_completed_with_errors: bulk_run.completed_with_errors { kind, total, succeeded, failed, skipped }
+bulk_run_failed: bulk_run.failed { kind, total, succeeded, failed, skipped }
+bulk_run_interrupted: bulk_run.interrupted { kind, total, succeeded, failed, skipped }
+notification_channel_paused: notification_channel.paused {  }
+book_request_auto_approved: book_request.auto_approved { request, book, requestedBy }
+books_added: books.added { library, count, books }"
+`;

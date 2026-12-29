@@ -7,8 +7,16 @@ import { AiFeatureRegistry } from '../ai-jobs/ai-feature.registry';
 import { AiJobsModule } from '../ai-jobs/ai-jobs.module';
 import { AiJobsService } from '../ai-jobs/ai-jobs.service';
 import { AppAttestModule } from '../app-attest/app-attest.module';
+import { AuditModule } from '../audit/audit.module';
 import { BookModule } from '../book/book.module';
+import { JobsModule } from '../jobs/jobs.module';
+import { LibraryModule } from '../library/library.module';
+import { NotificationModule } from '../notification/notification.module';
+import { UserModule } from '../user/user.module';
 import { AI_JOBS_PORTS_PROVIDER, AiJobsConnection } from './ai-jobs-connection';
+import { StoryGuideCopiesRepository } from './copies/story-guide-copies.repository';
+import { StoryGuideCopiesService } from './copies/story-guide-copies.service';
+import { StoryGuideFixCopies } from './copies/story-guide-fix-copies.service';
 import { StoryGuideFixesController } from './fixes/story-guide-fixes.controller';
 import { StoryGuideFixesRepository } from './fixes/story-guide-fixes.repository';
 import { StoryGuideFixesService } from './fixes/story-guide-fixes.service';
@@ -31,7 +39,17 @@ import { STORY_TEXT_KEY_MOVES, type StoryTextKeyMoves } from './story-text.types
  * once, since story guides are its only feature.
  */
 @Module({
-  imports: [AiModule, AppAttestModule, BookModule, AiJobsModule.register({ imports: [AiModule], ports: AI_JOBS_PORTS_PROVIDER })],
+  imports: [
+    AiModule,
+    AppAttestModule,
+    AuditModule,
+    BookModule,
+    JobsModule,
+    LibraryModule,
+    NotificationModule,
+    UserModule,
+    AiJobsModule.register({ imports: [AiModule], ports: AI_JOBS_PORTS_PROVIDER }),
+  ],
   controllers: [StoryGuidesController, StoryGuidesAdminController, StoryGuideContentController, StoryGuideFixesController],
   providers: [
     AiJobsConnection,
@@ -40,6 +58,9 @@ import { STORY_TEXT_KEY_MOVES, type StoryTextKeyMoves } from './story-text.types
     StoryGuidesRepository,
     StoryGuideFixesRepository,
     StoryGuideFixesService,
+    StoryGuideCopiesRepository,
+    StoryGuideFixCopies,
+    StoryGuideCopiesService,
     StoryGuideEstimator,
     StoryGuideFeature,
     StoryGuidesService,
@@ -47,14 +68,15 @@ import { STORY_TEXT_KEY_MOVES, type StoryTextKeyMoves } from './story-text.types
     { provide: STORY_GUIDE_PIPELINE, useFactory: (texts: StoryTextService) => createStoryGuidePipeline(texts), inject: [StoryTextService] },
     {
       provide: STORY_TEXT_KEY_MOVES,
-      useFactory: (jobs: AiJobsService, fixes: StoryGuideFixesRepository): StoryTextKeyMoves => ({
+      useFactory: (jobs: AiJobsService, fixes: StoryGuideFixesRepository, copies: StoryGuideCopiesRepository): StoryTextKeyMoves => ({
         move: async (from, to) => {
           const moved = await jobs.moveArtifact(STORY_GUIDE_FEATURE, from, to);
           await fixes.move(from, to);
+          await copies.moveText(from, to);
           return moved;
         },
       }),
-      inject: [AiJobsService, StoryGuideFixesRepository],
+      inject: [AiJobsService, StoryGuideFixesRepository, StoryGuideCopiesRepository],
     },
   ],
   exports: [StoryGuidesService],

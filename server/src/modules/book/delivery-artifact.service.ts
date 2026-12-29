@@ -295,7 +295,7 @@ export class DeliveryArtifactService {
       const zip = await unzipper.Open.file(source.absolutePath);
       let present: boolean;
       try {
-        present = await inspectDeliveryEpub(zip, this.limits.maxSourceEntries, this.limits.maxMetadataBytes);
+        present = await inspectDeliveryEpub(zip, this.limits.maxSourceEntries, this.limits.maxMetadataBytes, { allowUnmappedNarration: true });
       } catch (error) {
         // The strict checks guard the narration rewrite. A book with no narration is never rewritten,
         // so a fault they trip on (duplicate ids, a missing resource, an oversized chapter) must not

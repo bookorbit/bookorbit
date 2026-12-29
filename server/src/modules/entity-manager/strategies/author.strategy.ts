@@ -1,3 +1,4 @@
+import { bookTitleKey, keyOrderBy } from '../../../common/utils/title-order-sql.utils';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, inArray, notExists, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -269,8 +270,10 @@ export class AuthorStrategy implements EntityStrategy {
     const affectedBookIds = await this.findAffectedBookIds(sourceIds);
     await this.authorsRepo.mergeAuthors(targetId, sourceIds);
 
-    for (const sourceId of sourceIds) {
-      await this.authorImageStorage.deleteAuthorDir(sourceId);
+    if (!input.keepImages) {
+      for (const sourceId of sourceIds) {
+        await this.authorImageStorage.deleteAuthorDir(sourceId);
+      }
     }
 
     await this.enrichmentOrchestrator.schedule(targetId, AUTHOR_ENRICHMENT_REASONS.AUTHOR_MERGE_TARGET);
@@ -328,6 +331,15 @@ export class AuthorStrategy implements EntityStrategy {
     return { name: entity.name, affectedBookIds };
   }
 
+  async deleteMany(ids: (number | string)[], libraryIds: number[]): Promise<number[]> {
+    const authorIds = ids as number[];
+    await this.assertMutationScope(authorIds, libraryIds);
+    const affectedBookIds = await this.findAffectedBookIds(authorIds);
+    await this.authorsRepo.deleteAuthors(authorIds);
+    for (const authorId of authorIds) await this.authorImageStorage.deleteAuthorDir(authorId);
+    return affectedBookIds;
+  }
+
   async split(input: SplitInput): Promise<StrategySplitResult> {
     await this.assertMutationScope([input.entityId], input.libraryIds ?? []);
     const [entity] = await this.db.select({ name: authors.name }).from(authors).where(eq(authors.id, input.entityId)).limit(1);
@@ -375,12 +387,39 @@ export class AuthorStrategy implements EntityStrategy {
 
       await tx.delete(bookAuthors).where(eq(bookAuthors.authorId, input.entityId));
       await tx.delete(authors).where(eq(authors.id, input.entityId));
+      await this.orderSplitAuthors(
+        affectedBookIds,
+        newEntities.map((entity) => entity.id),
+        tx as unknown as Db,
+      );
       await refreshPrimaryAuthorSortNamesForBooks(tx, affectedBookIds);
     });
 
-    await this.authorImageStorage.deleteAuthorDir(input.entityId);
+    if (!input.keepImages) await this.authorImageStorage.deleteAuthorDir(input.entityId);
 
     return { originalName: entity.name, newEntities, affectedBookIds };
+  }
+
+  /** The new authors all took the place of the one name. This lines them up as they were written. */
+  private async orderSplitAuthors(bookIds: number[], newAuthorIds: number[], db: Db): Promise<void> {
+    if (bookIds.length === 0) return;
+    await db.execute(sql`
+      WITH ranked AS (
+        SELECT
+          book_id,
+          author_id,
+          row_number() OVER (
+            PARTITION BY book_id
+            ORDER BY display_order, COALESCE(array_position(${sql.param(newAuthorIds)}::int[], author_id), 0), author_id
+          ) - 1 AS place
+        FROM book_authors
+        WHERE book_id = ANY(${sql.param(bookIds)}::int[])
+      )
+      UPDATE book_authors ba
+      SET display_order = ranked.place
+      FROM ranked
+      WHERE ba.book_id = ranked.book_id AND ba.author_id = ranked.author_id AND ba.display_order <> ranked.place
+    `);
   }
 
   private selectPreferredAuthorMatch(
@@ -426,7 +465,7 @@ export class AuthorStrategy implements EntityStrategy {
       .innerJoin(books, eq(books.id, bookAuthors.bookId))
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .where(and(eq(bookAuthors.authorId, id as number), ...(scope ? buildEntityBookScopeClauses(this.db, scope) : [])))
-      .orderBy(asc(bookMetadata.title))
+      .orderBy(keyOrderBy(bookTitleKey(scope?.titleOrder), 'ASC'), asc(bookMetadata.bookId))
       .limit(limit);
     return rows.map((r) => r.title);
   }

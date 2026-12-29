@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+
 import { StatsCache } from './stats-cache';
 
 function makeCache(ttlMs = 1000, maxEntries = 10) {
@@ -486,5 +488,132 @@ describe('StatsCache invalidation races', () => {
     finishNew('new');
     expect(await next).toBe('new');
     expect(await shared).toBe('new');
+  });
+});
+
+describe('StatsCache stale answers', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const accept = () => true;
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+
+  it('answers a caller that accepts it with the stale value and reloads behind it', async () => {
+    const cache = new StatsCache({ ttlMs: 1000, maxEntries: 10, staleMs: 10_000 });
+    const loader = vi.fn().mockResolvedValueOnce('first').mockResolvedValueOnce('second');
+
+    await cache.get('1', 'k', loader);
+    vi.advanceTimersByTime(1500);
+
+    expect(await cache.get('1', 'k', loader, { serveStale: accept })).toBe('first');
+    await flush();
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(await cache.get('1', 'k', loader, { serveStale: accept })).toBe('second');
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  it('makes a caller wait for a fresh load when it does not accept stale answers', async () => {
+    const cache = new StatsCache({ ttlMs: 1000, maxEntries: 10, staleMs: 10_000 });
+    const loader = vi.fn().mockResolvedValueOnce('first').mockResolvedValueOnce('second');
+
+    await cache.get('1', 'k', loader);
+    vi.advanceTimersByTime(1500);
+
+    expect(await cache.get('1', 'k', loader)).toBe('second');
+  });
+
+  it('waits for a fresh load when the caller turns the stale value down', async () => {
+    const cache = new StatsCache({ ttlMs: 1000, maxEntries: 10, staleMs: 10_000 });
+    const loader = vi.fn().mockResolvedValueOnce('first').mockResolvedValueOnce('second');
+    const serveStale = vi.fn().mockResolvedValue(false);
+
+    await cache.get('1', 'k', loader);
+    vi.advanceTimersByTime(1500);
+
+    expect(await cache.get('1', 'k', loader, { serveStale })).toBe('second');
+    expect(serveStale).toHaveBeenCalledWith('first');
+  });
+
+  it('never answers past the stale window', async () => {
+    const cache = new StatsCache({ ttlMs: 1000, maxEntries: 10, staleMs: 2000 });
+    const loader = vi.fn().mockResolvedValueOnce('first').mockResolvedValueOnce('second');
+
+    await cache.get('1', 'k', loader);
+    vi.advanceTimersByTime(3500);
+
+    expect(await cache.get('1', 'k', loader, { serveStale: accept })).toBe('second');
+  });
+
+  it('serves nothing stale without a stale window, as before', async () => {
+    const cache = new StatsCache({ ttlMs: 1000, maxEntries: 10 });
+    const loader = vi.fn().mockResolvedValueOnce('first').mockResolvedValueOnce('second');
+
+    await cache.get('1', 'k', loader);
+    vi.advanceTimersByTime(1500);
+
+    expect(await cache.get('1', 'k', loader, { serveStale: accept })).toBe('second');
+  });
+
+  it('marks fresh entries stale without dropping them, and does not keep loads started before', async () => {
+    const cache = new StatsCache({ ttlMs: 60_000, maxEntries: 10, staleMs: 60_000 });
+    await cache.get('1', 'k', () => Promise.resolve('before'));
+    let finishOld!: (value: string) => void;
+    const running = cache.get('1', 'other', () => new Promise<string>((resolve) => (finishOld = resolve)));
+
+    cache.markStale();
+    finishOld('old');
+    await running;
+
+    const reload = vi.fn().mockResolvedValue('after');
+    expect(await cache.get('1', 'k', reload, { serveStale: accept })).toBe('before');
+    await flush();
+    expect(await cache.get('1', 'k', reload)).toBe('after');
+    expect(await cache.get('1', 'other', reload)).toBe('after');
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a scope outright even when entries could be served stale', async () => {
+    const cache = new StatsCache({ ttlMs: 1000, maxEntries: 10, staleMs: 10_000 });
+    const loader = vi.fn().mockResolvedValueOnce('first').mockResolvedValueOnce('second');
+
+    await cache.get('1', 'k', loader);
+    vi.advanceTimersByTime(1500);
+    cache.clearForScope('1');
+
+    expect(await cache.get('1', 'k', loader, { serveStale: accept })).toBe('second');
+  });
+
+  it('keeps the stale value when the background reload fails', async () => {
+    const cache = new StatsCache({ ttlMs: 1000, maxEntries: 10, staleMs: 10_000 });
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const loader = vi.fn().mockResolvedValueOnce('first').mockRejectedValueOnce(new Error('db down')).mockResolvedValueOnce('third');
+
+    await cache.get('1', 'k', loader);
+    vi.advanceTimersByTime(1500);
+
+    expect(await cache.get('1', 'k', loader, { serveStale: accept })).toBe('first');
+    await flush();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[stats_cache.refresh] [fail] errorClass=Error error="db down"'));
+    expect(await cache.get('1', 'k', loader, { serveStale: accept })).toBe('first');
+    await flush();
+    expect(await cache.get('1', 'k', loader, { serveStale: accept })).toBe('third');
+    warn.mockRestore();
+  });
+
+  it('asks again when the entry is reloaded while the caller decides', async () => {
+    const cache = new StatsCache({ ttlMs: 1000, maxEntries: 10, staleMs: 10_000 });
+    await cache.get('1', 'k', () => Promise.resolve('first'));
+    vi.advanceTimersByTime(1500);
+    const serveStale = vi.fn(() => {
+      cache.clearForScope('1');
+      return Promise.resolve(true);
+    });
+
+    expect(await cache.get('1', 'k', () => Promise.resolve('fresh'), { serveStale })).toBe('fresh');
   });
 });

@@ -1,6 +1,6 @@
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsPositive, Matches } from 'class-validator';
-import type { CreateReadAloudJobRequest, ReadAloudGranularity } from '@bookorbit/types';
-import { READ_ALOUD_MAX_AUDIO_FILES } from '@bookorbit/types';
+import type { CreateReadAloudJobRequest, ReadAloudGranularity, ReadAloudOutput } from '@bookorbit/types';
+import { READ_ALOUD_MAX_AUDIO_FILES, READ_ALOUD_OUTPUTS } from '@bookorbit/types';
 
 export class CreateReadAloudJobDto implements CreateReadAloudJobRequest {
   @IsOptional()
@@ -26,4 +26,8 @@ export class CreateReadAloudJobDto implements CreateReadAloudJobRequest {
   @IsInt()
   @IsPositive()
   replaceFileId?: number;
+
+  @IsOptional()
+  @IsIn(READ_ALOUD_OUTPUTS)
+  output?: ReadAloudOutput;
 }

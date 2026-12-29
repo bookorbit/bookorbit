@@ -26,7 +26,7 @@ const props = defineProps<{
   items: TaxonomyName[]
   libraryId?: number | null
   /** Where "Tidy up" goes; editors only. */
-  entityManagerTo?: RouteLocationRaw | null
+  namesTo?: RouteLocationRaw | null
 }>()
 
 const { t } = useI18n()
@@ -72,12 +72,12 @@ function itemRoute(item: TaxonomyName) {
             </RouterLink>
           </DropdownMenuItem>
         </div>
-        <template v-if="entityManagerTo">
+        <template v-if="namesTo">
           <DropdownMenuSeparator />
           <DropdownMenuItem as-child>
-            <RouterLink :to="entityManagerTo">
+            <RouterLink :to="namesTo">
               <Wrench :size="14" class="me-2" />
-              {{ t('taxonomy.page.tidyUp') }}
+              {{ t('taxonomy.page.openInNameCleanup') }}
             </RouterLink>
           </DropdownMenuItem>
         </template>

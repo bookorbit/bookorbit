@@ -140,6 +140,39 @@ describe('Book requests (e2e)', () => {
 
   describe('lifecycle', () => {
     it(
+      'allows a moderator to keep a private destination without exposing its name or allowing a reroute',
+      async () => {
+        const limited = await createUserAndLogin(ctx, { permissions: MODERATOR_PERMISSIONS });
+        const destination = { targetLibraryId: library.libraryId, targetFolderId: library.libraryFolderId };
+        const created = await inject('POST', '/book-requests', requester, {
+          title: `Private destination ${randomUUID()}`,
+          mediaKind: 'ebook',
+          ...destination,
+        });
+        expect(created.statusCode).toBe(201);
+        const { request } = created.json() as BookRequestSubmitResult;
+        expect(request.targetLibraryName).toBeTruthy();
+        const url = `/admin/book-requests/${request.id}/approve`;
+        const queue = await inject('GET', '/admin/book-requests?status=pending&limit=100', limited);
+        expect((queue.json() as BookRequestPage).items.find((item) => item.id === request.id)).toMatchObject({
+          ...destination,
+          targetLibraryName: null,
+        });
+
+        expect((await inject('POST', url, limited, { targetLibraryId: otherLibrary.libraryId })).statusCode).toBe(403);
+        expect((await inject('POST', url, limited, { targetFolderId: otherLibrary.libraryFolderId })).statusCode).toBe(403);
+        expect(await statusOf(request.id)).toBe('pending');
+
+        const approved = await inject('POST', url, limited, destination);
+        expect(approved.statusCode).toBe(200);
+        expect(approved.json()).toMatchObject({ ...destination, status: 'approved', targetLibraryName: null });
+        const own = await inject('GET', `/book-requests/${request.id}`, requester);
+        expect(own.json()).toMatchObject({ ...destination, targetLibraryName: request.targetLibraryName });
+      },
+      SCENARIO_TIMEOUT_MS,
+    );
+
+    it(
       'carries a request from pending through an approval that reroutes it to being filed by hand',
       async () => {
         const { request, subscribed } = await submitOk(requester);

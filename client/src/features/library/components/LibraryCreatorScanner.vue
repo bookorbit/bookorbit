@@ -6,16 +6,20 @@ import {
   BOOK_FORMATS,
   FOLDER_SERIES_REGEX_METADATA,
   isFolderSeriesRegexMetadata,
+  isMagazinesRegexMetadata,
+  MAGAZINES_REGEX_METADATA,
   type AddedAtRecomputeJob,
   type AddedAtSource,
   type OrganizationMode,
   type RegexMetadataConfig,
+  type RegexMetadataPreset,
 } from '@bookorbit/types'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { formatNumber } from '@/i18n/formatters'
 import { formatColorVar } from '@/features/book/lib/format-colors'
 import { formatFamilyColor } from '@/features/settings/libraries/lib/library-formats'
 import LibraryCreatorCard from './LibraryCreatorCard.vue'
+import LibraryMagazinePreview from './LibraryMagazinePreview.vue'
 import LibraryOrganizationPreview from './LibraryOrganizationPreview.vue'
 import LibrarySeriesPreview from './LibrarySeriesPreview.vue'
 
@@ -33,7 +37,7 @@ const props = defineProps<{
   recomputeErrorKey?: string | null
   excludePatterns: string[]
   regexMetadata?: RegexMetadataConfig | null
-  /** Custom rules that turning folders-as-series on replaced, brought back when it is turned off. */
+  /** Custom rules that a ready-made set of rules replaced, brought back when it is turned off. */
   replacedRegexMetadata?: RegexMetadataConfig | null
 }>()
 
@@ -50,10 +54,10 @@ const emit = defineEmits<{
 /**
  * The layouts offered at creation. "Series folders" is not a third organization mode: it is File as
  * Book with folders as series, offered as its own choice because that is the layout Komga and Kavita
- * users arrive with.
+ * users arrive with. "Magazines" is File as Book with every file read as an issue.
  */
-type LayoutId = OrganizationMode | 'series_folders'
-const LAYOUTS: LayoutId[] = ['book_per_folder', 'book_per_file', 'series_folders']
+type LayoutId = OrganizationMode | 'series_folders' | 'magazines'
+const LAYOUTS: LayoutId[] = ['book_per_folder', 'book_per_file', 'series_folders', 'magazines']
 const ADDED_AT_SOURCES: AddedAtSource[] = ['imported', 'file_modified', 'file_created']
 const FORMAT_GROUPS: { id: 'ebook' | 'kindle' | 'document' | 'comic' | 'audio'; formats: string[] }[] = [
   { id: 'ebook', formats: ['epub', 'kepub', 'fb2'] },
@@ -78,6 +82,11 @@ const layoutCopy = computed<Record<LayoutId, { title: string; hint: string; resu
     title: t('library.creator.scanner.scanMode.seriesFolders.title'),
     hint: t('library.creator.scanner.mode.seriesHint'),
     result: t('library.creator.scanner.mode.seriesResult'),
+  },
+  magazines: {
+    title: t('library.creator.scanner.scanMode.magazines.title'),
+    hint: t('library.creator.scanner.mode.magazinesHint'),
+    result: t('library.creator.scanner.mode.magazinesResult'),
   },
 }))
 // Once the library exists only the mode is shown, and File as Book also covers series folders there.
@@ -148,6 +157,7 @@ function onPatternKeydown(event: KeyboardEvent) {
 
 const layout = computed<LayoutId>(() => {
   if (props.organizationMode === 'book_per_folder') return 'book_per_folder'
+  if (magazines.value) return 'magazines'
   return folderSeries.value ? 'series_folders' : 'book_per_file'
 })
 
@@ -156,26 +166,42 @@ function selectLayout(event: Event) {
   const next = (event.target as HTMLInputElement).value as LayoutId
   const mode: OrganizationMode = next === 'book_per_folder' ? 'book_per_folder' : 'book_per_file'
   if (mode !== props.organizationMode) emit('update:organizationMode', mode)
-  // In Folder as Book the folder is the book, so the folder rules would name each series after its book.
-  if (next === 'series_folders') {
-    if (!folderSeries.value) setFolderSeries(true)
-  } else if (folderSeries.value) setFolderSeries(false)
+  // In Folder as Book the folder is the book, so neither set of rules fits there.
+  setPreset(LAYOUT_PRESETS[next] ?? null)
 }
 
 // ── Series ────────────────────────────────────────────────────────────────────
 
-const folderSeries = computed(() => isFolderSeriesRegexMetadata(props.regexMetadata))
-const customRules = computed(() => Boolean(props.regexMetadata) && !folderSeries.value)
+const LAYOUT_PRESETS: Partial<Record<LayoutId, RegexMetadataPreset>> = { series_folders: 'folder_series', magazines: 'magazines' }
+const PRESET_RULES: Record<RegexMetadataPreset, RegexMetadataConfig> = {
+  folder_series: FOLDER_SERIES_REGEX_METADATA,
+  magazines: MAGAZINES_REGEX_METADATA,
+}
 
-function setFolderSeries(value: boolean) {
-  if (value) {
-    const replaced = customRules.value && props.regexMetadata ? { rules: props.regexMetadata.rules.map((rule) => ({ ...rule })) } : null
-    emit('update:replacedRegexMetadata', replaced)
-    emit('update:regexMetadata', { preset: 'folder_series', rules: FOLDER_SERIES_REGEX_METADATA.rules.map((rule) => ({ ...rule })) })
-  } else {
+const folderSeries = computed(() => isFolderSeriesRegexMetadata(props.regexMetadata))
+const magazines = computed(() => isMagazinesRegexMetadata(props.regexMetadata))
+const customRules = computed(() => Boolean(props.regexMetadata) && !folderSeries.value && !magazines.value)
+
+function setPreset(preset: RegexMetadataPreset | null) {
+  const current = magazines.value ? 'magazines' : folderSeries.value ? 'folder_series' : null
+  if (preset === current) return
+  if (!preset) {
     emit('update:regexMetadata', props.replacedRegexMetadata ?? null)
     emit('update:replacedRegexMetadata', null)
+    return
   }
+  if (!current) {
+    emit('update:replacedRegexMetadata', props.regexMetadata ? { rules: props.regexMetadata.rules.map((rule) => ({ ...rule })) } : null)
+  }
+  emit('update:regexMetadata', { preset, rules: PRESET_RULES[preset].rules.map((rule) => ({ ...rule })) })
+}
+
+function setFolderSeries(value: boolean) {
+  setPreset(value ? 'folder_series' : null)
+}
+
+function setMagazines(value: boolean) {
+  setPreset(value ? 'magazines' : null)
 }
 
 // ── Date added ────────────────────────────────────────────────────────────────
@@ -264,15 +290,13 @@ async function confirmRecompute() {
               <span v-if="id === 'book_per_folder'" class="ms-auto rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                 {{ t('library.creator.scanner.scanMode.recommended') }}
               </span>
-              <span
-                v-else-if="id === 'series_folders'"
-                class="ms-auto rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-              >
+              <span v-else-if="LAYOUT_PRESETS[id]" class="ms-auto rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                 {{ t('library.creator.scanner.scanMode.seriesFolders.uses') }}
               </span>
             </span>
             <span class="flex flex-col gap-2.5 @md:flex-row @md:items-center">
               <LibrarySeriesPreview v-if="id === 'series_folders'" class="shrink-0 @md:w-44" />
+              <LibraryMagazinePreview v-else-if="id === 'magazines'" class="shrink-0 @md:w-44" />
               <LibraryOrganizationPreview v-else :mode="id" class="shrink-0 @md:w-44" />
               <span class="flex min-w-0 flex-col gap-1">
                 <span class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
@@ -308,6 +332,25 @@ async function confirmRecompute() {
             <p>{{ folderSeries ? t('library.creator.scanner.series.hintOn') : t('library.creator.scanner.series.hintOff') }}</p>
             <p v-if="customRules">{{ t('library.creator.scanner.series.replacesCustom') }}</p>
             <p v-else-if="folderSeries && organizationModeLocked">{{ t('library.creator.scanner.series.existingBooks') }}</p>
+          </div>
+        </div>
+      </div>
+      <div class="mt-3.5 flex flex-col gap-3 border-t border-border pt-3.5 @md:flex-row @md:items-start">
+        <LibraryMagazinePreview v-if="magazines && organizationModeLocked" class="w-full shrink-0 @md:w-56" />
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2.5">
+            <ToggleSwitch
+              :model-value="magazines"
+              aria-labelledby="magazines-title"
+              aria-describedby="magazines-hint"
+              @update:model-value="setMagazines"
+            />
+            <span id="magazines-title" class="text-sm font-semibold text-foreground">{{ t('library.creator.scanner.magazines.toggle') }}</span>
+          </div>
+          <div id="magazines-hint" class="mt-1.5 space-y-1 text-xs text-muted-foreground">
+            <p>{{ magazines ? t('library.creator.scanner.magazines.hintOn') : t('library.creator.scanner.magazines.hintOff') }}</p>
+            <p v-if="customRules">{{ t('library.creator.scanner.series.replacesCustom') }}</p>
+            <p v-else-if="magazines && organizationModeLocked">{{ t('library.creator.scanner.magazines.existingBooks') }}</p>
           </div>
         </div>
       </div>

@@ -46,7 +46,10 @@ function makeContext(
     outstandingRequestTotal: number
     outstandingRequestLabel: string
     browseCounts: BrowseCounts | null
+    hasMagazines: boolean
     storyGuidesBuilding: boolean
+    discoverEnabled: boolean
+    publicDemo: boolean
   }> = {},
 ) {
   const permissions = overrides.permissions ?? []
@@ -58,7 +61,10 @@ function makeContext(
     outstandingRequestTotal: overrides.outstandingRequestTotal ?? 0,
     outstandingRequestLabel: overrides.outstandingRequestLabel ?? '',
     browseCounts: overrides.browseCounts ?? null,
+    hasMagazines: overrides.hasMagazines,
     storyGuidesBuilding: overrides.storyGuidesBuilding,
+    discoverEnabled: overrides.discoverEnabled,
+    publicDemo: overrides.publicDemo,
   }
 }
 
@@ -87,6 +93,7 @@ describe('sidebar nav registry', () => {
       'dashboard',
       'statistics',
       'reading-history',
+      'reading-timeline',
       'achievements',
       'authors',
       'series',
@@ -128,10 +135,36 @@ describe('sidebar nav registry', () => {
     expect(entry('jobs').to).toEqual({ name: 'jobs-activity' })
   })
 
-  it('groups Statistics, History, Achievements and Annotations in the Reading zone', () => {
+  it('groups Statistics, History, Timeline, Achievements and Annotations in the Reading zone', () => {
     const reading = SIDEBAR_NAV_REGISTRY.filter((candidate) => candidate.zone === 'reading').map((candidate) => candidate.id)
 
-    expect(reading).toEqual(['statistics', 'reading-history', 'achievements', 'annotations'])
+    expect(reading).toEqual(['statistics', 'reading-history', 'reading-timeline', 'achievements', 'annotations'])
+  })
+
+  it('shows a public demo visitor only the browsing and reading entries, whatever the account holds', () => {
+    const everything = makeContext({
+      permissions: ['*', 'book_dock_access', 'book_request_access', 'manage_libraries'],
+      discoverEnabled: true,
+      hasMagazines: true,
+    })
+    expect(allowedIds({ ...everything, publicDemo: true }).sort()).toEqual([
+      'achievements',
+      'annotations',
+      'authors',
+      'dashboard',
+      'genres',
+      'magazines',
+      'reading-history',
+      'reading-timeline',
+      'series',
+      'statistics',
+    ])
+  })
+
+  it('opens the Timeline and keeps it lit there, not on History', () => {
+    expect(entry('reading-timeline').to).toEqual({ name: 'reading-timeline' })
+    expect(entry('reading-timeline').isActive(makeRoute('reading-timeline'))).toBe(true)
+    expect(entry('reading-timeline').isActive(makeRoute('reading-history'))).toBe(false)
   })
 
   it('hides Achievements when the user has turned achievements off', () => {
@@ -175,12 +208,20 @@ describe('sidebar nav registry', () => {
     },
   )
 
-  it('resolves Tools to the entity manager when the user can manage libraries', () => {
+  it('resolves Tools to Names when the user can manage libraries and edit metadata', () => {
+    const context = makeContext({ permissions: ['manage_libraries', 'library_edit_metadata'] })
+
+    const resolved = resolveNavEntry(entry('tools'), context, makeRoute('dashboard'), 'Tools')
+
+    expect(resolved.to).toEqual({ name: 'tools-name-cleanup' })
+  })
+
+  it('resolves Tools to bulk rename when the user can manage libraries but not edit metadata', () => {
     const context = makeContext({ permissions: ['manage_libraries'] })
 
     const resolved = resolveNavEntry(entry('tools'), context, makeRoute('dashboard'), 'Tools')
 
-    expect(resolved.to).toEqual({ name: 'tools-entity-manager' })
+    expect(resolved.to).toEqual({ name: 'tools-bulk-rename' })
   })
 
   it('resolves Tools to duplicate books when the user can only delete books', () => {
@@ -298,6 +339,33 @@ describe('sidebar nav registry', () => {
       expect(resolveNavEntry(entry(id), makeContext(), makeRoute('dashboard'), id).badge).toBeNull()
       expect(resolveNavEntry(entry(id), zeroed, makeRoute('dashboard'), id).badge).toBeNull()
     }
+  })
+
+  it('shows Discover under Browse only to a reader with the permission once an admin turned it on', () => {
+    expect(entry('discover').zone).toBe('browse')
+    expect(allowedIds(makeContext({ discoverEnabled: true }))).not.toContain('discover')
+    expect(allowedIds(makeContext({ permissions: [Permission.DiscoverExternal] }))).not.toContain('discover')
+    expect(allowedIds(makeContext({ permissions: [Permission.DiscoverExternal], discoverEnabled: true }))).toContain('discover')
+    expect(resolveNavEntry(entry('discover'), makeContext(), makeRoute('discover'), 'Discover').isActive).toBe(true)
+  })
+
+  it('shows Magazines right after Series, and only to someone who has them', () => {
+    const browse = SIDEBAR_NAV_REGISTRY.filter((candidate) => candidate.zone === 'browse').map((candidate) => candidate.id)
+    expect(browse.indexOf('magazines')).toBe(browse.indexOf('series') + 1)
+
+    expect(entry('magazines').visible!(makeContext())).toBe(false)
+    expect(entry('magazines').visible!(makeContext({ hasMagazines: true }))).toBe(true)
+  })
+
+  it('counts book series beside Series and magazines beside Magazines, whose page lights its own row', () => {
+    const context = makeContext({ hasMagazines: true, browseCounts: { authors: 1, series: 312, bookSeries: 300, magazines: 12, annotations: 0 } })
+
+    expect(resolveNavEntry(entry('series'), context, makeRoute('series-detail'), 'series')).toMatchObject({ badge: { value: 300 }, isActive: true })
+    expect(resolveNavEntry(entry('series'), context, makeRoute('magazine-detail'), 'series').isActive).toBe(false)
+    expect(resolveNavEntry(entry('magazines'), context, makeRoute('magazine-detail'), 'magazines')).toMatchObject({
+      badge: { value: 12 },
+      isActive: true,
+    })
   })
 
   function jobsEntry() {

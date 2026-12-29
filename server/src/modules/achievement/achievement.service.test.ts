@@ -730,6 +730,7 @@ describe('AchievementService', () => {
             achievementName: 'Ink Initiate',
             rarity: 'common',
           }),
+          facts: { key: 'books_finished_1', name: 'Ink Initiate' },
         }),
       );
     });

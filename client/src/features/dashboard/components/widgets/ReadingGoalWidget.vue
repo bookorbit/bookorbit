@@ -1,81 +1,83 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watchEffect } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import AppChart from '@/components/charts/AppChart.vue'
-import { ArrowRight, Target, Pencil } from '@lucide/vue'
+import { RouterLink } from 'vue-router'
+import { useElementSize } from '@vueuse/core'
+import { Check, Pencil } from '@lucide/vue'
 
-import { useChartTokens } from '@/composables/useChartTokens'
-import { useReadingGoalWidget } from '../../composables/useReadingGoalWidget'
+import { formatNumber } from '@/i18n/formatters'
+import { fetchReadingGoal } from '../../api/dashboard-widget.api'
 import { useDashboardWidgets } from '../../composables/useDashboardWidgets'
+import { useGoalEditor } from '../../composables/useGoalEditor'
+import { useWidgetData } from '../../composables/useWidgetData'
+import { WALL_ROW_GAP, coverWall } from '../../lib/cover-wall'
+import { WIDGET_ACTION, WIDGET_MAIN_ACTION } from '../../lib/widget-actions'
+import WidgetCard from '../WidgetCard.vue'
+import WidgetCover from '../WidgetCover.vue'
 
-const { data, loading, error, refresh } = useReadingGoalWidget()
-const { readingGoal, saveReadingGoal } = useDashboardWidgets()
+const DEFAULT_GOAL = 12
+const LARGEST_GOAL = 999
+/** The room for covers in the narrowest card, until the card has been measured. */
+const NARROW_WALL = 230
+
 const { t } = useI18n()
-const chartTokens = useChartTokens()
+const { data, loading, error, refresh } = useWidgetData(fetchReadingGoal)
+const { readingGoal, saveReadingGoal } = useDashboardWidgets()
+const { requests } = useGoalEditor()
 
 const editing = ref(false)
-const goalInput = ref('')
 const saving = ref(false)
+const goalInput = ref('')
+const inputEl = ref<HTMLInputElement | null>(null)
 
-const goalBooks = computed(() => data.value?.goalBooks ?? null)
-const hasGoal = computed(() => goalBooks.value != null && goalBooks.value > 0)
-const percentage = computed(() => {
-  const goal = goalBooks.value
-  if (!data.value || goal == null || goal <= 0) return 0
-  return Math.min(100, Math.round((data.value.completedBooks / goal) * 100))
+const year = computed(() => data.value?.year ?? new Date().getFullYear())
+const completed = computed(() => data.value?.completedBooks ?? 0)
+const goal = computed(() => data.value?.goalBooks || null)
+const isMet = computed(() => goal.value !== null && completed.value >= goal.value)
+const goalText = computed(() => {
+  if (goal.value === null) return ''
+  if (isMet.value) return t('dashboard.widgets.readingGoal.goalMet', { goal: formatNumber(goal.value) })
+  const left = goal.value - completed.value
+  return t('dashboard.widgets.readingGoal.toGo', { count: left, goal: formatNumber(goal.value) }, left)
+})
+const projection = computed(() => {
+  const projected = data.value?.projectedBooks ?? 0
+  return projected > completed.value ? t('dashboard.widgets.readingGoal.byNewYear', { count: formatNumber(projected) }) : ''
+})
+
+const wallEl = ref<HTMLElement | null>(null)
+const { width: wallWidth } = useElementSize(wallEl)
+const wall = computed(() => {
+  const isBare = goal.value === null && completed.value === 0
+  return coverWall(isBare ? null : Math.max(goal.value ?? DEFAULT_GOAL, completed.value), wallWidth.value || NARROW_WALL)
+})
+const finishedBooks = computed(() => (data.value?.finishedBooks ?? []).slice(0, wall.value.places))
+const emptyPlaces = computed(() => {
+  const left = goal.value === null && completed.value === 0 ? wall.value.places : (goal.value ?? DEFAULT_GOAL) - completed.value
+  return Math.max(0, Math.min(wall.value.places - finishedBooks.value.length, left))
 })
 
 /** The reads behind the count, on History for the goal's year. */
-const historyRoute = computed(() => {
-  const year = data.value?.year
-  return { name: 'reading-history', query: year && year !== new Date().getFullYear() ? { year: String(year) } : {} }
-})
+const historyRoute = computed(() => ({
+  name: 'reading-history',
+  query: year.value === new Date().getFullYear() ? {} : { year: String(year.value) },
+}))
 
-const option = shallowRef({})
-
-watchEffect(() => {
-  if (!data.value || !hasGoal.value || goalBooks.value == null) {
-    option.value = {}
-    return
-  }
-
-  const goal = goalBooks.value
-
-  option.value = {
-    tooltip: { show: false },
-    series: [
-      {
-        type: 'pie',
-        radius: ['78%', '100%'],
-        center: ['50%', '50%'],
-        clockwise: true,
-        startAngle: 90,
-        avoidLabelOverlap: true,
-        silent: true,
-        emphasis: { disabled: true },
-        label: { show: false },
-        labelLine: { show: false },
-        data: [
-          { value: Math.min(data.value.completedBooks, goal), name: 'Completed' },
-          {
-            value: Math.max(goal - data.value.completedBooks, 0),
-            name: 'Remaining',
-            itemStyle: { color: chartTokens.value.color('--muted') },
-          },
-        ],
-      },
-    ],
-  }
-})
-
-function handleStartEditing() {
-  goalInput.value = String(readingGoal.value ?? 12)
+async function handleStartEditing() {
+  goalInput.value = String(readingGoal.value ?? goal.value ?? DEFAULT_GOAL)
   editing.value = true
+  await nextTick()
+  inputEl.value?.select()
 }
 
+watch(requests, async () => {
+  await handleStartEditing()
+  inputEl.value?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' })
+})
+
 async function handleSaveGoal() {
-  const parsed = parseInt(goalInput.value, 10)
-  if (isNaN(parsed) || parsed < 1 || parsed > 999) return
+  const parsed = Number.parseInt(goalInput.value, 10)
+  if (Number.isNaN(parsed) || parsed < 1 || parsed > LARGEST_GOAL || saving.value) return
   saving.value = true
   try {
     await saveReadingGoal(parsed)
@@ -92,94 +94,83 @@ function handleCancelEdit() {
 </script>
 
 <template>
-  <div class="flex h-full flex-col p-3">
-    <div class="mb-3 flex items-center gap-2 self-start">
-      <Target :size="16" class="text-primary" />
-      <span class="text-[15px] font-semibold text-foreground">{{ t('dashboard.widgets.readingGoal.title', { year: data?.year ?? '' }) }}</span>
-    </div>
+  <WidgetCard
+    type="reading-goal"
+    :title="t('dashboard.widgets.readingGoal.yearTitle', { year })"
+    :loading="loading && !data"
+    :error="error && !data"
+    skeleton="covers"
+    @retry="refresh"
+  >
+    <template #side>{{ projection }}</template>
 
-    <!-- Loading -->
-    <div v-if="loading" class="flex flex-1 items-center justify-center">
-      <div class="h-20 w-20 animate-pulse rounded-full bg-muted" />
-    </div>
-
-    <!-- Error -->
-    <div v-else-if="error" class="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-      {{ t('dashboard.common.failedToLoad') }}
-    </div>
-
-    <!-- No goal set -->
-    <template v-else-if="!hasGoal && !editing">
-      <div class="flex flex-1 flex-col items-center justify-center gap-2">
-        <p class="text-center text-xs text-muted-foreground">{{ t('dashboard.widgets.readingGoal.setGoalPrompt') }}</p>
-        <button
-          class="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          @click="handleStartEditing"
-        >
-          {{ t('dashboard.widgets.readingGoal.setGoal') }}
-        </button>
-      </div>
-    </template>
-
-    <!-- Editing goal -->
-    <template v-else-if="editing">
-      <div class="flex flex-1 flex-col items-center justify-center gap-2">
-        <label class="text-xs text-muted-foreground">{{ t('dashboard.widgets.readingGoal.booksPerYear') }}</label>
+    <div class="flex min-h-0 flex-1 gap-4.5">
+      <form v-if="editing" class="flex w-34 shrink-0 flex-col" @submit.prevent="handleSaveGoal" @keydown.esc="handleCancelEdit">
+        <label for="dashboard-reading-goal" class="text-[13px] text-muted-foreground">{{ t('dashboard.widgets.readingGoal.booksPerYear') }}</label>
         <input
+          id="dashboard-reading-goal"
+          ref="inputEl"
           v-model="goalInput"
           type="number"
+          inputmode="numeric"
           min="1"
-          max="999"
-          class="h-8 w-20 rounded-md border border-input bg-background px-2 text-center text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+          :max="LARGEST_GOAL"
+          required
+          class="mt-2 h-11 w-full rounded-[9px] border border-input bg-background px-3 text-xl font-bold tabular-nums text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         />
-        <div class="flex gap-1.5">
-          <button
-            class="rounded-md border border-input px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted"
-            :disabled="saving"
-            @click="handleCancelEdit"
-          >
-            {{ t('common.cancel') }}
-          </button>
-          <button
-            class="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-            :disabled="saving"
-            @click="handleSaveGoal"
-          >
-            {{ t('common.save') }}
-          </button>
+        <div class="mt-auto flex gap-2">
+          <button type="submit" :class="[WIDGET_MAIN_ACTION, 'flex-1 px-2 disabled:opacity-60']" :disabled="saving">{{ t('common.save') }}</button>
+          <button type="button" :class="[WIDGET_ACTION, 'flex-1 px-2']" :disabled="saving" @click="handleCancelEdit">{{ t('common.cancel') }}</button>
         </div>
-      </div>
-    </template>
+      </form>
 
-    <!-- Goal gauge -->
-    <template v-else>
-      <div class="relative flex flex-1 items-center justify-center">
-        <AppChart :option="option" autoresize style="width: 124px; height: 124px" />
-        <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <p class="text-xl leading-none font-semibold tabular-nums text-foreground">{{ data?.completedBooks ?? 0 }}</p>
-          <p class="mt-1 text-[11px] leading-none text-muted-foreground">
-            {{ t('dashboard.widgets.readingGoal.ofGoal', { goal: data?.goalBooks ?? 0 }) }}
-          </p>
-        </div>
-      </div>
-      <div class="flex items-center justify-between">
-        <RouterLink
-          v-if="data?.completedBooks"
-          :to="historyRoute"
-          class="inline-flex items-center gap-1 rounded-xs text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          :title="t('dashboard.widgets.readingGoal.percentComplete', { percentage })"
-        >
-          {{ t('readingHistory.links.goalReads', { count: data.completedBooks }) }}<ArrowRight :size="12" aria-hidden="true" />
-        </RouterLink>
-        <p v-else class="text-xs text-muted-foreground">{{ t('dashboard.widgets.readingGoal.percentComplete', { percentage }) }}</p>
+      <div v-else class="flex shrink-0 flex-col">
+        <p class="text-[50px] leading-[0.92] font-[750] tracking-[-0.045em] text-foreground">{{ formatNumber(completed) }}</p>
+        <p class="mt-2 text-[13px] text-muted-foreground">{{ t('dashboard.widgets.readingGoal.booksFinished', { count: completed }, completed) }}</p>
+        <button v-if="goal === null" type="button" :class="[WIDGET_MAIN_ACTION, 'mt-auto']" @click="handleStartEditing">
+          {{ t('dashboard.widgets.readingGoal.setGoal') }}
+        </button>
         <button
-          class="flex h-6 w-6 items-center justify-center rounded-xs text-muted-foreground transition-colors hover:bg-muted hover:text-muted-foreground"
+          v-else
+          type="button"
           :title="t('dashboard.widgets.readingGoal.editGoal')"
+          class="group/goal -mx-1 mt-auto flex items-center gap-1 rounded-sm px-1 text-[13px] font-semibold whitespace-nowrap text-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           @click="handleStartEditing"
         >
-          <Pencil :size="12.5" />
+          <Check v-if="isMet" :size="13" class="text-primary" aria-hidden="true" />
+          {{ goalText }}
+          <span class="sr-only">{{ t('dashboard.widgets.readingGoal.editGoal') }}</span>
+          <Pencil
+            :size="12"
+            class="opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-visible/goal:opacity-100 pointer-coarse:opacity-100"
+            aria-hidden="true"
+          />
         </button>
       </div>
-    </template>
-  </div>
+
+      <RouterLink
+        :to="historyRoute"
+        :aria-label="t('dashboard.widgets.readingGoal.history', { year })"
+        class="h-39 min-w-0 flex-1 overflow-hidden rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <span
+          ref="wallEl"
+          class="grid content-start justify-end"
+          :style="{
+            gridTemplateColumns: `repeat(${wall.columns}, ${wall.width}px)`,
+            gridAutoRows: `${wall.height}px`,
+            gap: `${WALL_ROW_GAP}px ${wall.gap}px`,
+          }"
+        >
+          <WidgetCover v-for="book in finishedBooks" :key="book.bookId" :book="book" mini class="h-full w-full rounded-[2.5px]" />
+          <span
+            v-for="place in emptyPlaces"
+            :key="`empty-${place}`"
+            class="rounded-[2.5px] border border-dashed border-muted-foreground/60"
+            aria-hidden="true"
+          />
+        </span>
+      </RouterLink>
+    </div>
+  </WidgetCard>
 </template>

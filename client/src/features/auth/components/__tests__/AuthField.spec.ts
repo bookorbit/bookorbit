@@ -51,4 +51,14 @@ describe('AuthField', () => {
     expect(wrapper.get('input').attributes('aria-describedby')).toBe('secret-hint')
     expect(wrapper.get('#secret-hint').text()).toBe('Min. 8 characters')
   })
+
+  it('keeps a link beside the label after the input, so Tab goes from field to field', () => {
+    const wrapper = mount(AuthField, {
+      props: { id: 'secret', label: 'Password', autocomplete: 'current-password', type: 'password', modelValue: '' },
+      slots: { aside: '<a href="/forgot-password">Forgot password?</a>' },
+    })
+    const focusable = wrapper.findAll('input, button, a').map((element) => element.element.tagName)
+
+    expect(focusable).toEqual(['INPUT', 'BUTTON', 'A'])
+  })
 })

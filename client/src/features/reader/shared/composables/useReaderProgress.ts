@@ -1,6 +1,7 @@
 import { computed, onUnmounted, ref, unref, type MaybeRef, type Ref } from 'vue'
 import { fetchFileProgress, saveReadingProgress } from '@/lib/reading-progress'
 import type { FoliateRenderer, RelocateDetail } from '../../epub/composables/useFoliate'
+import type { RelocationSource } from '../../listen/listen-source'
 
 export type FooterDisplayMode = 0 | 1 | 2
 
@@ -178,7 +179,12 @@ export function useReaderProgress(
     }, 2000)
   }
 
-  function onRelocate(detail: RelocateDetail, source: 'text' | 'narration' = 'text') {
+  function cancelScheduledSave() {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = null
+  }
+
+  function onRelocate(detail: RelocateDetail, source: RelocationSource = 'text') {
     cfi.value = normalizeString(detail?.cfi)
     const relocatedFraction = normalizeFraction(detail?.fraction)
     if (relocatedFraction !== null) {
@@ -212,6 +218,9 @@ export function useReaderProgress(
     // under paused narration would also restamp its old sentence as just narrated.
     const repositionOnly = (detail?.restoring === true && hadSavedPosition) || adoptingNewerPosition || detail?.reason === 'anchor'
     if (repositionOnly) return
+    // The page start this would save lies before the sentence being spoken, and would pull the
+    // audiobook back to it.
+    if (source === 'audiobook') return
     pendingSource.value = source
     scheduleSave()
   }
@@ -272,8 +281,13 @@ export function useReaderProgress(
   function noteOwnWrite(res: Response | undefined, narrationFragment: string | null) {
     const date = serverTime(res?.headers?.get?.('Date') ?? null)
     if (date === null) return
-    knownServerStamp = Math.max(knownServerStamp, date + 1000)
+    noteAudiobookSave(date)
     knownNarrationFragment = narrationFragment
+  }
+
+  /** The audiobook player in this tab saved its place, which moved this file's along with it. */
+  function noteAudiobookSave(savedAt: number) {
+    knownServerStamp = Math.max(knownServerStamp, savedAt + 1000)
   }
 
   function postProgress(safePercentage: number) {
@@ -322,13 +336,17 @@ export function useReaderProgress(
     return { percentage: normalizePercentage(data.percentage) ?? 0, stamp, data }
   }
 
+  function noteNewerPosition(position: NewerPosition) {
+    knownServerStamp = Math.max(knownServerStamp, position.stamp)
+    knownNarrationFragment = normalizeString(position.data.mediaOverlayFragment)
+  }
+
   /** Takes the newer position, both text and narration, and lets `navigate` go there without saving it back. */
   async function adoptNewerPosition(position: NewerPosition, navigate: () => Promise<void>) {
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = null
     applyServerProgress(position.data)
-    knownServerStamp = Math.max(knownServerStamp, position.stamp)
-    knownNarrationFragment = normalizeString(position.data.mediaOverlayFragment)
+    noteNewerPosition(position)
     adoptingNewerPosition = true
     try {
       await navigate()
@@ -339,8 +357,7 @@ export function useReaderProgress(
 
   /** Keeps this reader's page over the one it turned down, and saves it so other devices follow. */
   async function keepCurrentPosition(position: NewerPosition, source: 'text' | 'narration' = 'text') {
-    knownServerStamp = Math.max(knownServerStamp, position.stamp)
-    knownNarrationFragment = normalizeString(position.data.mediaOverlayFragment)
+    noteNewerPosition(position)
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = null
     pendingSource.value = source
@@ -488,9 +505,12 @@ export function useReaderProgress(
     footerMode,
     load,
     checkForNewerPosition,
+    noteNewerPosition,
     adoptNewerPosition,
     keepCurrentPosition,
     onRelocate,
+    cancelScheduledSave,
+    noteAudiobookSave,
     setMediaOverlayProgress,
     save,
     cycleFooterMode,

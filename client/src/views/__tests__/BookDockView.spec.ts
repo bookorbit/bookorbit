@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
 import type { BookDockFile } from '@bookorbit/types'
+import { dropOf, folderEntry } from '@/lib/__tests__/helpers/epub-folder'
+import { PackagedEpub } from '@/lib/packaged-epub'
 import BookDockView from '../BookDockView.vue'
 
 const { route, replaceMock, access } = vi.hoisted(() => ({
@@ -110,6 +112,32 @@ describe('BookDockView uploads', () => {
 
     expect(addFilesMock).toHaveBeenCalledTimes(1)
     expect([...addFilesMock.mock.calls[0]![0]].map((file) => file.name)).toEqual(['dune.epub', 'notes.docx'])
+    wrapper.unmount()
+  })
+
+  it('hands a dropped EPUB folder over as a book, beside the files dropped with it', async () => {
+    addFilesMock.mockClear()
+    const wrapper = shallowMount(BookDockView)
+
+    await wrapper.get('main').trigger('drop', { dataTransfer: dropOf(folderEntry('Dune.epub'), new File(['x'], 'Emma.epub')) })
+
+    expect([...addFilesMock.mock.calls[0]![0]].map((file) => [file.name, file instanceof PackagedEpub])).toEqual([
+      ['Dune.epub', true],
+      ['Emma.epub', false],
+    ])
+    wrapper.unmount()
+  })
+
+  it('takes the .zip a file picker makes of an EPUB folder as that book', async () => {
+    addFilesMock.mockClear()
+    const wrapper = shallowMount(BookDockView)
+    const input = wrapper.get('main input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'Dune.epub.zip')] })
+    Object.defineProperty(input.element, 'value', { value: '', writable: true })
+
+    await input.trigger('change')
+
+    expect([...addFilesMock.mock.calls[0]![0]].map((file) => [file.name, file instanceof PackagedEpub])).toEqual([['Dune.epub', true]])
     wrapper.unmount()
   })
 

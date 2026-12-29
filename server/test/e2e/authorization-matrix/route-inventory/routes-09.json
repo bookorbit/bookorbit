@@ -117,6 +117,32 @@
     "apiKey": "write"
   },
   {
+    "file": "server/src/modules/user-preferences/user-preferences.controller.ts",
+    "className": "UserPreferencesController",
+    "methodName": "getTitleOrderPreferences",
+    "httpMethod": "GET",
+    "path": "/user-preferences/title-order",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/user-preferences/user-preferences.controller.ts",
+    "className": "UserPreferencesController",
+    "methodName": "upsertTitleOrderPreferences",
+    "httpMethod": "PUT",
+    "path": "/user-preferences/title-order",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
     "file": "server/src/modules/ai/ai-admin.controller.ts",
     "className": "AiAdminController",
     "methodName": "overview",

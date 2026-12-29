@@ -91,4 +91,15 @@ describe('OpdsCollectionRepository', () => {
     expect(text).not.toContain('join');
     expect(params).toEqual([7, true]);
   });
+
+  it('lists shelf names and memberships only for collections the viewer can see', () => {
+    const names = repository.findVisibleNames(7).toSQL();
+    const memberships = repository.findVisibleMemberships(7, [10, 11]).toSQL();
+
+    expect(names.sql).toContain('("collections"."user_id" = $1 or "collections"."is_public" = $2)');
+    expect(names.params).toEqual([7, true]);
+    expect(memberships.sql).toContain('"collection_books"."book_id" in ($1, $2)');
+    expect(memberships.sql).toContain('("collections"."user_id" = $3 or "collections"."is_public" = $4)');
+    expect(memberships.params).toEqual([10, 11, 7, true]);
+  });
 });

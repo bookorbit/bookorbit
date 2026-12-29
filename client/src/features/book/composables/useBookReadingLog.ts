@@ -1,15 +1,10 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import type { BookReadingSession, BookReadingSessionListResponse, BookReadingSessionStats } from '@bookorbit/types'
 import { api } from '@/lib/api'
+import { createReadingSession, updateReadingSession, type NewReadingSession, type ReadingSessionPatch } from '../api/reading-sessions.api'
 
-export interface AddReadingSessionPayload {
-  startedAt: string
-  durationMinutes: number
-  endProgress?: number
-  format?: string
-}
-
-const EXPORT_PAGE_SIZE = 100
+/** The most rows one request may ask for. */
+const MAX_PAGE_SIZE = 100
 const EXPORT_MAX_PAGES = 50
 
 export function useBookReadingLog(bookIdRef: Ref<number>) {
@@ -26,6 +21,10 @@ export function useBookReadingLog(bookIdRef: Ref<number>) {
   const dateFrom = ref<string | undefined>(undefined)
   const dateTo = ref<string | undefined>(undefined)
   const format = ref<string | undefined>(undefined)
+
+  /** Counts whole loads of the rows, so an answer to an older question never replaces a newer one. */
+  let generation = 0
+  let refreshing: Promise<void> | null = null
 
   const hasMore = computed(() => sessions.value.length < total.value)
 
@@ -49,6 +48,7 @@ export function useBookReadingLog(bookIdRef: Ref<number>) {
   async function fetchSessions(opts?: { append?: boolean; silent?: boolean }) {
     const bookId = bookIdRef.value
     const append = opts?.append ?? false
+    const current = append ? generation : ++generation
     if (append) loadingMore.value = true
     else if (!opts?.silent) loading.value = true
     error.value = null
@@ -56,6 +56,7 @@ export function useBookReadingLog(bookIdRef: Ref<number>) {
       const res = await api(`/api/v1/books/${bookId}/sessions?${buildParams().toString()}`)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data: BookReadingSessionListResponse = await res.json()
+      if (current !== generation) return
       if (append) {
         const seen = new Set(sessions.value.map((s) => s.id))
         sessions.value = [...sessions.value, ...data.items.filter((item) => !seen.has(item.id))]
@@ -65,31 +66,63 @@ export function useBookReadingLog(bookIdRef: Ref<number>) {
       total.value = data.total
       stats.value = data.stats
     } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Failed to load reading sessions'
+      if (current === generation) error.value = e instanceof Error ? e.message : 'Failed to load reading sessions'
     } finally {
-      loading.value = false
-      loadingMore.value = false
+      if (append) loadingMore.value = false
+      else if (current === generation) loading.value = false
     }
   }
 
   async function loadMore() {
     if (loading.value || loadingMore.value || !hasMore.value) return
+    // A refresh replaces the rows it began with, so more of them only come after it.
+    if (refreshing) {
+      loadingMore.value = true
+      await refreshing
+      loadingMore.value = false
+      if (loading.value || !hasMore.value) return
+    }
     // Derive the next page from the accumulated length so a prior delete
     // (which shifts server page boundaries) cannot skip rows.
     page.value = Math.floor(sessions.value.length / pageSize.value) + 1
     await fetchSessions({ append: true })
   }
 
-  async function refreshStats() {
+  /**
+   * Fetches every row on screen again, behind them. A change to one session can reach others: where
+   * it sorts, the read it belongs to, and the progress of an added one after it.
+   */
+  async function refreshLoaded() {
+    const run = refetchLoaded()
+    refreshing = run
+    await run
+    if (refreshing === run) refreshing = null
+  }
+
+  async function refetchLoaded() {
     const bookId = bookIdRef.value
+    const current = ++generation
+    const wanted = Math.max(sessions.value.length, pageSize.value)
+    const size = Math.min(wanted, MAX_PAGE_SIZE)
+    const items: BookReadingSession[] = []
     try {
-      const res = await api(`/api/v1/books/${bookId}/sessions?${buildParams({ page: 1, pageSize: 1 }).toString()}`)
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data: BookReadingSessionListResponse = await res.json()
+      let data: BookReadingSessionListResponse
+      do {
+        const params = buildParams({ page: Math.floor(items.length / size) + 1, pageSize: size })
+        const res = await api(`/api/v1/books/${bookId}/sessions?${params.toString()}`)
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        data = await res.json()
+        items.push(...data.items)
+      } while (items.length < wanted && data.items.length === size)
+      if (current !== generation) return
+      sessions.value = items
       total.value = data.total
       stats.value = data.stats
     } catch {
-      // Stats refresh is best-effort; the optimistic list update already happened.
+      // Best-effort: the change itself is saved, and the rows catch up with the next load.
+    } finally {
+      // This may have taken over from a load that was still running.
+      if (current === generation) loading.value = false
     }
   }
 
@@ -102,7 +135,7 @@ export function useBookReadingLog(bookIdRef: Ref<number>) {
     try {
       const res = await api(`/api/v1/books/${bookId}/sessions/${sessionId}`, { method: 'DELETE' })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      await refreshStats()
+      await refreshLoaded()
     } catch (e) {
       sessions.value = prev
       total.value = prevTotal
@@ -110,25 +143,15 @@ export function useBookReadingLog(bookIdRef: Ref<number>) {
     }
   }
 
-  async function addSession(payload: AddReadingSessionPayload) {
-    const bookId = bookIdRef.value
-    const res = await api(`/api/v1/books/${bookId}/sessions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-    if (!res.ok) {
-      let message = `HTTP ${res.status}`
-      try {
-        const body = (await res.json()) as { message?: string | string[] }
-        if (body.message) message = Array.isArray(body.message) ? body.message.join(', ') : body.message
-      } catch {
-        // Keep the HTTP status message.
-      }
-      throw new Error(message)
-    }
+  async function addSession(payload: NewReadingSession) {
+    await createReadingSession(bookIdRef.value, payload)
     page.value = 1
     await fetchSessions()
+  }
+
+  async function updateSession(sessionId: number, patch: ReadingSessionPatch) {
+    await updateReadingSession(bookIdRef.value, sessionId, patch)
+    await refreshLoaded()
   }
 
   async function reload(opts?: { silent?: boolean }) {
@@ -141,7 +164,7 @@ export function useBookReadingLog(bookIdRef: Ref<number>) {
     const items: BookReadingSession[] = []
     let expectedTotal = Number.POSITIVE_INFINITY
     for (let exportPage = 1; exportPage <= EXPORT_MAX_PAGES && items.length < expectedTotal; exportPage += 1) {
-      const params = buildParams({ page: exportPage, pageSize: EXPORT_PAGE_SIZE })
+      const params = buildParams({ page: exportPage, pageSize: MAX_PAGE_SIZE })
       params.set('sortBy', 'startedAt')
       params.set('sortDir', 'desc')
       const res = await api(`/api/v1/books/${bookId}/sessions?${params.toString()}`)
@@ -198,6 +221,7 @@ export function useBookReadingLog(bookIdRef: Ref<number>) {
     hasMore,
     deleteSession,
     addSession,
+    updateSession,
     reload,
     exportAll,
     loadMore,

@@ -3,8 +3,7 @@ import type { SelectionDetail } from './useFoliateSelection'
 
 export function useReaderSelection() {
   const visible = ref(false)
-  const position = ref({ x: 0, y: 0 })
-  const showBelow = ref(false)
+  const getAnchor = ref<SelectionDetail['getAnchor'] | null>(null)
   const text = ref('')
   const cfi = ref<string | null>(null)
   const selectionRange = ref<Range | null>(null)
@@ -16,14 +15,14 @@ export function useReaderSelection() {
     text.value = detail.text
     cfi.value = detail.cfi ?? null
     selectionRange.value = detail.range ?? null
-    position.value = { x: detail.popupPosition.x, y: detail.popupPosition.y }
-    showBelow.value = detail.popupPosition.showBelow
+    getAnchor.value = detail.getAnchor
     overlappingAnnotationId.value = overlappingId
     visible.value = true
   }
 
   function dismiss() {
     visible.value = false
+    getAnchor.value = null
   }
 
   function openNoteDialog(initialNote = '') {
@@ -32,5 +31,5 @@ export function useReaderSelection() {
     dismiss()
   }
 
-  return { visible, position, showBelow, text, cfi, selectionRange, overlappingAnnotationId, showNoteDialog, noteText, show, dismiss, openNoteDialog }
+  return { visible, getAnchor, text, cfi, selectionRange, overlappingAnnotationId, showNoteDialog, noteText, show, dismiss, openNoteDialog }
 }

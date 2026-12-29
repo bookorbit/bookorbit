@@ -28,6 +28,12 @@ export function useProviderRows(): ComputedRef<ProviderRowDef[]> {
           alwaysEditable: true,
           widthClass: SECRET_WIDTH,
         },
+        {
+          key: 'coverSearchEnabled',
+          label: t('settings.metadata.providers.fields.coverSearchEnabled'),
+          type: 'checkbox',
+          helper: t('settings.metadata.providers.helpers.googleCoverSearch'),
+        },
       ],
       enableRequirement: {
         isConfigured: (c) => !!c.google.apiKey.trim(),

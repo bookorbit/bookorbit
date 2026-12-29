@@ -46,6 +46,8 @@ export interface SourceBookFile {
 export interface SourceBook {
   sourceBookId: string;
   title: string | null;
+  sortTitle?: string | null;
+  seriesSortName?: string | null;
   /**
    * Legacy display value retained for existing matching/report code. New code
    * should prefer the structured authors array.

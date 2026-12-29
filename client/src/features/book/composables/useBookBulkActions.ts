@@ -14,7 +14,7 @@ import { i18n } from '@/i18n'
 import { formatNumber } from '@/i18n/formatters'
 import { api } from '@/lib/api'
 import { toast } from 'vue-sonner'
-import { useLibraryCountsRefresh } from '@/features/library/composables/useLibraryCountsRefresh'
+import { useLibraries } from '@/features/library/composables/useLibraries'
 import { useCoverVersions } from './useCoverVersions'
 import { useRefreshingBooks } from './useRefreshingBooks'
 import { useBookDownload } from './useBookDownload'
@@ -75,6 +75,8 @@ type RefreshMetadataEvent = {
 }
 
 /** What the cover re-extract stream sends: one event per book it tried, then the summary. */
+type ResetSortTitleEvent = { bookId?: number; done?: boolean; reset?: number; unchanged?: number; failed?: number }
+
 type ReExtractCoverEvent = { bookId?: number; done?: boolean; processed?: number; updated?: number }
 
 export type QuerySelectionState = BookSelectionQuery & {
@@ -107,7 +109,7 @@ export function useBookBulkActions(
   const { markRefreshing, clearRefreshing } = useRefreshingBooks()
   const refreshFeedback = useBookRefreshFeedback()
   const { exportBooks } = useBookDownload()
-  const refreshLibraryCounts = useLibraryCountsRefresh()
+  const { refreshLibraries } = useLibraries()
 
   const tracker = useBulkRunTracker()
   const inFlight = tracker.inFlight
@@ -225,6 +227,53 @@ export function useBookBulkActions(
     if (outcome.cancelled) reportCancelled(outcome)
     else if (failed > 0) toast.warning(t('book.bulkRefresh.completedWithFailures', { processed, failed: formatNumber(failed) }))
     else toast.success(t('book.bulkRefresh.completed', { processed }))
+  }
+
+  async function handleBulkResetSortTitles() {
+    if (!hasSelection()) return
+    const selection = querySelection?.value
+    const total = selection?.editionTotal ?? selection?.total ?? selectedIds.value.size
+    const payload: BookSelectionPayload = selection
+      ? { query: { libraryId: selection.libraryId, filter: selection.filter, q: selection.q, sort: selection.sort } }
+      : getSelectionPayload()
+    const run = tracker.begin('book-reset-sort-title', total)
+    try {
+      const res = await api('/api/v1/books/bulk-reset-sort-title', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: run.signal,
+      })
+      if (!res.ok || !res.body) {
+        toast.error(bulkRunRefusalText(res, t('titleSorting.bulk.failed')))
+        return
+      }
+
+      let summary: ResetSortTitleEvent = {}
+      const outcome = await run.follow<ResetSortTitleEvent>(res, (data) => {
+        if (data.bookId !== undefined) run.advance()
+        if (!data.done) return false
+        summary = data
+        return true
+      })
+      if (outcome.end !== 'done') return
+      if (outcome.cancelled) {
+        reportCancelled(outcome)
+      } else {
+        const toastFn = summary.failed ? toast.warning : toast.success
+        toastFn(
+          t('titleSorting.bulk.completed', {
+            reset: formatNumber(summary.reset ?? 0),
+            unchanged: formatNumber(summary.unchanged ?? 0),
+            failed: formatNumber(summary.failed ?? 0),
+          }),
+        )
+      }
+    } catch {
+      if (!run.signal.aborted) toast.error(t('titleSorting.bulk.failed'))
+    } finally {
+      run.end()
+    }
   }
 
   async function handleBulkReExtractCover() {
@@ -486,7 +535,7 @@ export function useBookBulkActions(
       return
     }
     onDeleted(ids)
-    refreshLibraryCounts()
+    void refreshLibraries()
     toast.success(t('book.bulkActions.deleted', { count }))
   }
 
@@ -496,6 +545,7 @@ export function useBookBulkActions(
     hideInFlight: tracker.detach,
     handleBulkRefreshMetadata,
     handleBulkReExtractCover,
+    handleBulkResetSortTitles,
     handleBulkEmbedAudioCover,
     handleDownloadFiles,
     handleBulkSetStatus,

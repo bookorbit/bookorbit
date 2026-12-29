@@ -7,7 +7,6 @@ opens, and opens on the cache first so the catalog never waits on the
 network.
 ]]
 
-local NetworkMgr = require("ui/network/manager")
 local _ = require("bookorbit_gettext")
 
 local Capabilities = require("bookorbit_capabilities")
@@ -30,6 +29,8 @@ end
 
 function CatalogDashboard:cacheDashboard(body)
     if type(body) ~= "table" then return end
+    -- By this device's clock, which is what its own reading is dated by.
+    body.savedAt = os.time()
     self:persistSetting("catalog_dashboard_cache", body)
 end
 
@@ -49,6 +50,7 @@ function CatalogDashboard:dashboardContext(dashboard, opts)
         title = self.title,
         dashboard = dashboard,
         stale = opts.stale == true,
+        answered_here = opts.answered_here == true,
         unavailable = opts.unavailable == true,
         loading = opts.loading == true,
     }
@@ -68,33 +70,21 @@ end
 -- loaded, because a connection may never come.
 function CatalogDashboard:initialDashboardContext()
     local cached = self:dashboardCache()
+    local offline = self:isOffline()
     if cached then
-        return self:cachedDashboardContext(cached)
+        return self:cachedDashboardContext(cached, { answered_here = offline })
     end
-    if NetworkMgr:isConnected() then
-        return self:dashboardContext(nil, { stale = true, loading = true })
+    if offline then
+        return self:dashboardContext(nil, { stale = true, answered_here = true, unavailable = true })
     end
-    return self:dashboardContext(nil, { stale = true, unavailable = true })
+    return self:dashboardContext(nil, { stale = true, loading = true })
 end
 
--- An offline-tolerant catalog never asks for a connection on its own. An
--- explicit open is not offline-tolerant until its first refresh has asked.
-function CatalogDashboard:shouldRefreshDashboardOnOpen()
-    if self.prefer_cached_dashboard and not NetworkMgr:isConnected() then
-        return false
-    end
-    return true
-end
-
--- The refresh behind a dashboard that has just been shown. An explicit open
--- asks for a connection once, through the user's Wi-Fi policy, while the
--- cached dashboard is already on screen. Returning to the dashboard later
--- keeps the cache while offline rather than asking again.
+-- The refresh behind a dashboard that has just been shown. Without a
+-- connection what is shown stays; the Offline button asks for one.
 function CatalogDashboard:refreshDashboardOnOpen()
-    if self:shouldRefreshDashboardOnOpen() then
-        self:loadDashboardRoot(true, { invisible = true })
-    end
-    self.prefer_cached_dashboard = true
+    if self:isOffline() then return end
+    self:loadDashboardRoot(true, { invisible = true })
 end
 
 -- One loading pill for the dashboard's requests, so it does not blink
@@ -115,9 +105,6 @@ function CatalogDashboard:dashboardRootFetch(opts)
         return not opts or not opts.is_current or opts.is_current()
     end
     local cached = self:dashboardCache()
-    if self.prefer_cached_dashboard and cached and not NetworkMgr:isConnected() then
-        return self:cachedDashboardContext(cached)
-    end
 
     local body, err = self:fetch(_("Updating Home…"), function()
         return self.client:catalogDashboard()
@@ -195,7 +182,9 @@ function CatalogDashboard:dashboardRootFetch(opts)
         end
 
         -- The board asks only for the shelves and names its pages show. A
-        -- source that failed is left empty rather than failing the dashboard.
+        -- source that failed keeps the books it had rather than failing the
+        -- dashboard.
+        local had = cached or {}
         local sources, names = {}, {}
         if self.boardSources then sources, names = self:boardSources() end
         body.boardShelves = {}
@@ -208,7 +197,7 @@ function CatalogDashboard:dashboardRootFetch(opts)
             else
                 local section, section_err = fetchSection({ type = props.source, params = props.params })
                 if section_err == "cancelled" then return nil, section_err end
-                body.boardShelves[key] = section_err and {} or (section and section.books or {})
+                body.boardShelves[key] = section_err and (had.boardShelves or {})[key] or section and section.books or {}
             end
         end
         body.boardNames = {}
@@ -222,7 +211,7 @@ function CatalogDashboard:dashboardRootFetch(opts)
             for _, entry in ipairs(type(response) == "table" and response.items or {}) do
                 if type(entry.title) == "string" then table.insert(list, entry.title) end
             end
-            body.boardNames[key] = list
+            body.boardNames[key] = type(response) == "table" and list or (had.boardNames or {})[key] or list
         end
         self:cacheDashboard(body)
         return self:dashboardContext(body)
@@ -235,16 +224,18 @@ function CatalogDashboard:dashboardRootFetch(opts)
         return self:rootItems(), { kind = "root", title = self.title }
     end
 
-    if cached then
-        return self:cachedDashboardContext(cached)
-    end
-
-    if err ~= "cancelled" and requestIsCurrent() then
+    local unreachable = self:noteUnreachable(err)
+    -- With a saved Home to show, only a reader who asked for the server is told.
+    if err ~= "cancelled" and requestIsCurrent() and (not cached or opts and opts.connect) then
         self:showServerError(err)
     end
-    return self:dashboardContext(nil, { stale = true, unavailable = true })
+    if cached then
+        return self:cachedDashboardContext(cached, { answered_here = unreachable })
+    end
+    return self:dashboardContext(nil, { stale = true, answered_here = unreachable, unavailable = true })
 end
 
+-- opts.connect: the reader asked for the server, so a connection is asked for.
 function CatalogDashboard:loadDashboardRoot(replace, opts)
     self.dashboard_request_generation = (self.dashboard_request_generation or 0) + 1
     local request_generation = self.dashboard_request_generation
@@ -256,7 +247,14 @@ function CatalogDashboard:loadDashboardRoot(replace, opts)
             and request_generation == self.dashboard_request_generation
             and self.current_context == expected_context
     end
-    self:runConnected(function()
+    local function show(items, context)
+        -- A refresh keeps the board on the page the reader was looking at.
+        if context and expected_context and expected_context.board_page then
+            context.board_page = expected_context.board_page
+        end
+        self:switchTo(context.title or self.title, items, context, not replace)
+    end
+    self:askOrAnswer(function()
         -- The screen said the dashboard could not be loaded while this waited
         -- for a connection, so the fetch shows that it is now loading.
         if expected_context and expected_context.unavailable then
@@ -267,12 +265,8 @@ function CatalogDashboard:loadDashboardRoot(replace, opts)
                 or self.current_context ~= expected_context then
             return
         end
-        -- A refresh keeps the board on the page the reader was looking at.
-        if context and expected_context and expected_context.board_page then
-            context.board_page = expected_context.board_page
-        end
-        self:switchTo(context.title or self.title, items, context, not replace)
-    end)
+        show(items, context)
+    end, function() show(self:initialDashboardContext()) end, opts)
 end
 
 -- Every book the board can draw, used for thumbnail prefetching and

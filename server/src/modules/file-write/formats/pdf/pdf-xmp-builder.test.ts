@@ -1,6 +1,11 @@
-import { buildXmp } from './pdf-xmp-builder';
+import type { BookWritePayload, BookWritePayloadKey } from '../../interfaces/book-write-payload.interface';
+import { mergeXmp } from './pdf-xmp-builder';
 
-describe('buildXmp', () => {
+function buildXmp(payload: BookWritePayload, fieldMask: Set<BookWritePayloadKey>): string {
+  return mergeXmp(null, payload, fieldMask, new Date()).xmpXml;
+}
+
+describe('mergeXmp without a packet', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-02-03T04:05:06.000Z'));

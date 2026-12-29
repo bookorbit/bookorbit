@@ -1,9 +1,11 @@
 import { LibraryScopeService } from '../../common/library-scope/library-scope.service';
 import { visibleIdsOrAllForPlace } from '../../common/library-visibility/library-visibility';
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import type { ReadingHistoryMarks, ReadingHistoryPage, ReadingHistoryRatingResponse, ReadingHistorySummary } from '@bookorbit/types';
+import type { CawpileRating, ReadingHistoryMarks, ReadingHistoryPage, ReadingHistoryRatingResponse, ReadingHistorySummary } from '@bookorbit/types';
+import { cawpileScore, cawpileStars } from '@bookorbit/types';
 
 import { StatsCache } from '../../common/cache/stats-cache';
+import { cawpileRating, type CawpileInput } from '../../common/utils/cawpile.utils';
 import { principalCacheKey, type RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
@@ -47,11 +49,18 @@ export class ReadingHistoryService implements OnModuleInit, OnModuleDestroy {
     this.readingAttemptEvents.removeListener(READING_ATTEMPT_CHANGED, this.onReadingAttemptChanged);
   }
 
-  /** History of one book is about that book, so only the whole-history views leave out libraries hidden from Stats. */
-  private async scope(user: RequestUser, bookId: number | null = null): Promise<ReadingHistoryScope> {
+  /**
+   * History of one book is about that book, so only the whole-history views leave out libraries hidden
+   * from Stats, and not one that is asked for by name.
+   */
+  private async scope(user: RequestUser, bookId: number | null = null, libraryId?: number): Promise<ReadingHistoryScope> {
+    const visible =
+      bookId === null
+        ? await visibleIdsOrAllForPlace(this.libraryScope, user, 'stats', libraryId === undefined ? undefined : [libraryId])
+        : await this.libraryScope.visibleIdsOrAll(user);
     return {
       userId: user.id,
-      libraryIds: bookId === null ? await visibleIdsOrAllForPlace(this.libraryScope, user, 'stats') : await this.libraryScope.visibleIdsOrAll(user),
+      libraryIds: libraryId === undefined ? visible : visible === null || visible.includes(libraryId) ? [libraryId] : [],
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,
       timeZone: resolveTimeZone(user.settings?.timezone),
     };
@@ -68,7 +77,7 @@ export class ReadingHistoryService implements OnModuleInit, OnModuleDestroy {
   }
 
   async list(user: RequestUser, query: ReadingHistoryQueryDto): Promise<ReadingHistoryPage> {
-    const scope = await this.scope(user, query.bookId ?? null);
+    const scope = await this.scope(user, query.bookId ?? null, query.libraryId);
     const filter = {
       period: this.period(query),
       outcomes: query.outcomes?.length ? [...new Set(query.outcomes)] : ['completed' as const],
@@ -87,10 +96,10 @@ export class ReadingHistoryService implements OnModuleInit, OnModuleDestroy {
   }
 
   async summary(user: RequestUser, query: ReadingHistoryPeriodQueryDto): Promise<ReadingHistorySummary> {
-    const scope = await this.scope(user);
+    const scope = await this.scope(user, null, query.libraryId);
     const period = this.period(query);
     const libraryKey = scope.libraryIds === null ? 'all' : [...scope.libraryIds].sort((a, b) => a - b).join(',');
-    const key = `${scope.timeZone}:${libraryKey}:${query.year ?? 'all'}:${query.quarter ?? '-'}`;
+    const key = `${scope.timeZone}:${libraryKey}:${query.libraryId ?? 'any'}:${query.year ?? 'all'}:${query.quarter ?? '-'}`;
     return this.summaryCache.get(`${user.id}:`, principalCacheKey(user, key), () => this.loadSummary(user, scope, period, query));
   }
 
@@ -131,7 +140,8 @@ export class ReadingHistoryService implements OnModuleInit, OnModuleDestroy {
 
       const target = Number((user.settings?.dashboardConfig as { readingGoal?: unknown } | undefined)?.readingGoal);
       let goal: ReadingHistorySummary['goal'] = null;
-      if (yearPeriod && Number.isInteger(target) && target > 0) {
+      // The goal counts every library, so one library alone says nothing about it.
+      if (yearPeriod && query.libraryId === undefined && Number.isInteger(target) && target > 0) {
         const reached = query.quarter == null ? totals.reads : (years.years.find((row) => row.year === query.year)?.reads ?? 0);
         goal = { target, reached, metOn: reached >= target ? await this.repo.goalMetOn(scope, yearPeriod, target) : null };
       }
@@ -172,17 +182,52 @@ export class ReadingHistoryService implements OnModuleInit, OnModuleDestroy {
    * rates the book too, through the same path as rating the book directly.
    */
   async setRating(user: RequestUser, attemptId: number, rating: number | null): Promise<ReadingHistoryRatingResponse> {
-    const read = await this.repo.findOwnedRead(user.id, attemptId);
-    if (!read) throw new NotFoundException('Read not found');
+    const read = await this.findOwnedRead(user, attemptId);
     await this.repo.setReadRating(user.id, attemptId, rating);
-    const bookId = read.latestCompleted ? read.bookId : null;
+    const bookId = this.bookOf(read);
     if (bookId !== null) await this.bookService.bulkSetRating([bookId], rating, user);
     this.summaryCache.clearForScopePrefix(`${user.id}:`);
+    return this.ratingResponse(rating, bookId !== null, read.cawpile);
+  }
+
+  /** Stores a CAWPILE rating on one read and sets the stars it gives, reaching the book as `setRating` does. */
+  async saveCawpile(user: RequestUser, attemptId: number, input: CawpileInput): Promise<ReadingHistoryRatingResponse> {
+    const read = await this.findOwnedRead(user, attemptId);
+    const rating = cawpileStars(cawpileScore(input.scores));
+    await this.repo.setReadRating(user.id, attemptId, rating, input);
+    const bookId = this.bookOf(read);
+    if (bookId !== null) await this.bookService.bulkSetRating([bookId], rating, user, input);
+    this.summaryCache.clearForScopePrefix(`${user.id}:`);
+    return this.ratingResponse(rating, bookId !== null, cawpileRating(input.variant, input.scores));
+  }
+
+  /** Removes one read's CAWPILE scores, and the book's when this read is the one the book follows. Stars stay. */
+  async removeCawpile(user: RequestUser, attemptId: number): Promise<ReadingHistoryRatingResponse> {
+    const read = await this.findOwnedRead(user, attemptId);
+    await this.repo.clearReadCawpile(user.id, attemptId);
+    const bookId = this.bookOf(read);
+    if (bookId !== null) await this.bookService.bulkClearCawpile([bookId], user);
+    return this.ratingResponse(read.ratingExact ?? read.rating, bookId !== null, null);
+  }
+
+  private async findOwnedRead(user: RequestUser, attemptId: number) {
+    const read = await this.repo.findOwnedRead(user.id, attemptId);
+    if (!read) throw new NotFoundException('Read not found');
+    return read;
+  }
+
+  /** The book a read's rating reaches: only its latest completed read rates the book. */
+  private bookOf(read: { latestCompleted: boolean; bookId: number | null }): number | null {
+    return read.latestCompleted ? read.bookId : null;
+  }
+
+  private ratingResponse(rating: number | null, bookRatingChanged: boolean, cawpile: CawpileRating | null): ReadingHistoryRatingResponse {
     const ratingExact = rating !== null && !Number.isInteger(rating) ? rating : null;
     return {
       rating: rating === null ? null : Math.round(rating),
       ...(ratingExact === null ? {} : { ratingExact }),
-      bookRatingChanged: bookId !== null,
+      bookRatingChanged,
+      cawpile,
     };
   }
 

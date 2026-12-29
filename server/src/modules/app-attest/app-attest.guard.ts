@@ -15,7 +15,7 @@ import { apiKeyCredentialOf, type RequestUser } from '../../common/types/request
 import { hasInjectedEmptyBody } from '../../common/utils/bootstrap.utils';
 import { APP_ATTEST_HEADERS, AppAttestService } from './app-attest.service';
 
-export const APP_ATTEST_UNSIGNED_KEY = 'appAttest:unsignedOutsideProduction';
+const APP_ATTEST_OPTIONS_KEY = 'appAttest:options';
 
 /**
  * Runs after the global JWT guard, so the assertion is always checked against an authenticated user.
@@ -35,19 +35,14 @@ export class AppAttestGuard implements CanActivate {
     if (apiKeyCredentialOf(request.user)) {
       throw new ForbiddenException({ message: 'API keys cannot use this route', errorCode: 'API_KEY_ROUTE_FORBIDDEN' });
     }
-    if (this.acceptsUnsigned(context) && !carriesAssertion(request.headers)) return true;
-    this.appAttest.verifyRequest(request.user, {
-      method: request.method,
-      url: request.url,
-      headers: request.headers,
-      body: rawBodyOf(request),
-    });
+    const options = this.reflector.getAllAndOverride<RequireAppAttestOptions>(APP_ATTEST_OPTIONS_KEY, [context.getHandler(), context.getClass()]);
+    if (options?.unsignedOutsideProduction && this.appAttest.acceptsUnsigned() && !carriesAssertion(request.headers)) return true;
+    this.appAttest.verifyRequest(
+      request.user,
+      { method: request.method, url: request.url, headers: request.headers, body: rawBodyOf(request) },
+      options?.releaseOnly === true,
+    );
     return true;
-  }
-
-  private acceptsUnsigned(context: ExecutionContext): boolean {
-    const marked = this.reflector.getAllAndOverride<boolean | undefined>(APP_ATTEST_UNSIGNED_KEY, [context.getHandler(), context.getClass()]);
-    return marked === true && this.appAttest.acceptsUnsigned();
   }
 }
 
@@ -63,15 +58,8 @@ function rawBodyOf(request: RawBodyRequest<FastifyRequest>): Buffer | null {
   return declared ? null : Buffer.alloc(0);
 }
 
-export interface RequireAppAttestOptions {
-  /**
-   * Outside production, also accept a request with no assertion headers. A request that carries any
-   * of them is verified as usual.
-   */
-  unsignedOutsideProduction?: boolean;
-}
+type RequireAppAttestOptions =
+  { unsignedOutsideProduction?: boolean; releaseOnly?: never } | { releaseOnly: true; unsignedOutsideProduction?: never };
 
 export const RequireAppAttest = (options: RequireAppAttestOptions = {}) =>
-  options.unsignedOutsideProduction
-    ? applyDecorators(SetMetadata(APP_ATTEST_UNSIGNED_KEY, true), UseGuards(AppAttestGuard))
-    : UseGuards(AppAttestGuard);
+  applyDecorators(SetMetadata(APP_ATTEST_OPTIONS_KEY, options), UseGuards(AppAttestGuard));

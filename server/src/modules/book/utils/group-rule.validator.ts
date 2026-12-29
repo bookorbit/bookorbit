@@ -7,6 +7,10 @@ import {
   CUSTOM_FIELD_OPERATORS,
   FIELD_OPERATORS,
   RULE_OPERATORS,
+  isCawpileRuleField,
+  isCawpileScoreRuleValue,
+  isCawpileSlotRuleValue,
+  isCawpileVariant,
   isCustomRuleField,
   isRuleField,
   type CommunityRatingProvider,
@@ -91,6 +95,25 @@ function checkCustomFieldValue(rule: UnvalidatedRule, ctx: z.RefinementCtx): voi
   }
 }
 
+/** CAWPILE rules compare numbers or a kind only: the base schema's strings and lists never reach the query. */
+function checkCawpileValue(rule: UnvalidatedRule, ctx: z.RefinementCtx): void {
+  const { field, operator, value, valueTo } = rule;
+  if (operator === 'isEmpty' || operator === 'isNotEmpty') return;
+  if (field === 'cawpileKind') {
+    if (!isCawpileVariant(value)) {
+      ctx.addIssue({ code: 'custom', message: "CAWPILE kind rules require 'fiction' or 'nonfiction'", path: ['value'] });
+    }
+    return;
+  }
+  const score = field === 'cawpileScore';
+  const isValid = score ? isCawpileScoreRuleValue : isCawpileSlotRuleValue;
+  const message = score
+    ? 'CAWPILE score rules require a number from 1 to 10 with at most one decimal place'
+    : 'CAWPILE slot rules require a whole number from 1 to 10';
+  if (!isValid(value)) ctx.addIssue({ code: 'custom', message, path: ['value'] });
+  if (operator === 'between' && !isValid(valueTo)) ctx.addIssue({ code: 'custom', message, path: ['valueTo'] });
+}
+
 const ruleSchema: z.ZodType<Rule> = z
   .object({
     type: z.literal('rule'),
@@ -124,6 +147,10 @@ const ruleSchema: z.ZodType<Rule> = z
     }
     if (custom) {
       checkCustomFieldValue(rule, ctx);
+      return;
+    }
+    if (isCawpileRuleField(rule.field)) {
+      checkCawpileValue(rule, ctx);
       return;
     }
     const nameListMessage = NAME_LIST_FIELD_MESSAGES.get(rule.field);

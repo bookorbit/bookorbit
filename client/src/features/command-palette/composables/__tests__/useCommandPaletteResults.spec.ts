@@ -19,6 +19,8 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('@/lib/api', () => ({ api: mocks.api }))
 
+vi.mock('@/composables/usePublicDemo', () => ({ isPublicDemo: () => false }))
+
 vi.mock('@/composables/useSidebarNav', async () => {
   const { ref: vueRef } = await import('vue')
   return {

@@ -7,6 +7,7 @@ import { addDateKeyDays } from '../../common/utils/reading-daily-stats.utils';
 import { resolveTimeZone, toDateKeyInTimeZone, toTimeZoneStartOfDay } from '../../common/utils/timezone.utils';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import {
   achievements,
@@ -33,7 +34,7 @@ import {
 import type { AchievementRow, NewAchievement, UserAchievementRow } from '../../db/schema';
 import {
   andRaw,
-  annotationSince,
+  annotationCounts,
   attemptEndedSince,
   finishedSince,
   ratingSince,
@@ -332,7 +333,7 @@ export class AchievementRepository {
     const [{ value }] = await this.db
       .select({ value: count() })
       .from(annotations)
-      .where(and(eq(annotations.userId, userId), annotationSince(cutoff)));
+      .where(and(eq(annotations.userId, userId), annotationCounts(cutoff)));
     return value;
   }
 
@@ -894,7 +895,7 @@ export class AchievementRepository {
     const [{ value }] = await this.db
       .select({ value: count() })
       .from(annotations)
-      .where(and(eq(annotations.userId, userId), gte(annotations.createdAt, dayStart), lt(annotations.createdAt, dayEnd), annotationSince(cutoff)));
+      .where(and(eq(annotations.userId, userId), gte(annotations.createdAt, dayStart), lt(annotations.createdAt, dayEnd), annotationCounts(cutoff)));
     return value;
   }
 
@@ -902,7 +903,7 @@ export class AchievementRepository {
     const [{ value }] = await this.db
       .select({ value: count() })
       .from(annotations)
-      .where(and(eq(annotations.userId, userId), isNotNull(annotations.note), ne(annotations.note, ''), annotationSince(cutoff)));
+      .where(and(eq(annotations.userId, userId), isNotNull(annotations.note), ne(annotations.note, ''), annotationCounts(cutoff)));
     return value;
   }
 
@@ -1080,7 +1081,7 @@ export class AchievementRepository {
       SELECT EXISTS (
         SELECT 1
         FROM annotations
-        WHERE user_id = ${userId}${andRaw(cutoff, (c) => sql`coalesce(source_created_at, created_at) >= ${rawInstant(c)}`)}
+        WHERE user_id = ${userId} AND origin <> 'import'${andRaw(cutoff, (c) => sql`coalesce(source_created_at, created_at) >= ${rawInstant(c)}`)}
         GROUP BY DATE_TRUNC('day', created_at)
         HAVING COUNT(*) >= ${minCount}
       ) AS found
@@ -1218,7 +1219,7 @@ export class AchievementRepository {
           AND bm.page_count IS NOT NULL AND bm.page_count > 0
           AND rs.progress_delta IS NOT NULL AND rs.progress_delta > 0 AND rs.progress_delta <= 100
           AND rs.duration_seconds > 0${andRaw(cutoff, (c) => sql`rs.started_at >= ${rawInstant(c)}`)}
-        GROUP BY DATE_TRUNC('day', rs.started_at AT TIME ZONE ${timeZone})
+        GROUP BY DATE_TRUNC('day', rs.started_at AT TIME ZONE ${postgresTimeZone(timeZone)})
       ) daily
     `);
     const rows = (result as unknown as { rows: Array<{ max_pages: number }> }).rows;
@@ -1231,7 +1232,7 @@ export class AchievementRepository {
     const [row] = await this.db
       .select({ note: annotations.note })
       .from(annotations)
-      .where(and(eq(annotations.id, annotationId), eq(annotations.userId, userId), annotationSince(cutoff)))
+      .where(and(eq(annotations.id, annotationId), eq(annotations.userId, userId), annotationCounts(cutoff)))
       .limit(1);
     if (!row || row.note === null) return null;
     return row.note.length;
@@ -1241,7 +1242,7 @@ export class AchievementRepository {
     const [result] = await this.db
       .select({ value: sql<number>`coalesce(max(char_length(${annotations.note})), 0)::int` })
       .from(annotations)
-      .where(and(eq(annotations.userId, userId), isNotNull(annotations.note), annotationSince(cutoff)));
+      .where(and(eq(annotations.userId, userId), isNotNull(annotations.note), annotationCounts(cutoff)));
     return Number(result?.value ?? 0);
   }
 
@@ -1249,7 +1250,7 @@ export class AchievementRepository {
     const [{ value }] = await this.db
       .select({ value: countDistinct(annotations.color) })
       .from(annotations)
-      .where(and(eq(annotations.userId, userId), annotationSince(cutoff)));
+      .where(and(eq(annotations.userId, userId), annotationCounts(cutoff)));
     return value;
   }
 
@@ -1258,7 +1259,7 @@ export class AchievementRepository {
     const [row] = await this.db
       .select({ id: annotations.id })
       .from(annotations)
-      .where(and(eq(annotations.id, annotationId), eq(annotations.userId, userId), annotationSince(cutoff)))
+      .where(and(eq(annotations.id, annotationId), eq(annotations.userId, userId), annotationCounts(cutoff)))
       .limit(1);
     return !!row;
   }

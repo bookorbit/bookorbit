@@ -1,7 +1,18 @@
-import type { BulkRunKind } from '@bookorbit/types';
+import { Permission, type BulkRunKind } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import type { BulkRunRow } from '../../db/schema';
+
+export function bulkRunPermission(kind: BulkRunKind): Permission {
+  switch (kind) {
+    case 'book-read-aloud':
+      return Permission.LibraryGenerateReadAloud;
+    case 'book-story-guide':
+      return Permission.LibraryGenerateStoryGuide;
+    default:
+      return Permission.LibraryEditMetadata;
+  }
+}
 
 /** How one item went. `skipped` covers an item that is gone or no longer reachable. */
 export interface BulkItemOutcome {

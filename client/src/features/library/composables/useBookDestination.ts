@@ -1,15 +1,18 @@
 import { computed, ref, watchEffect } from 'vue'
+import type { Library } from '@bookorbit/types'
 import { useLibraries } from './useLibraries'
 
 interface BookDestinationOptions {
   libraryId?: number | null
   folderId?: number | null
   defaultToFirstLibrary?: boolean
+  filterLibrary?: (library: Library) => boolean
 }
 
 export function useBookDestination(options: BookDestinationOptions = {}) {
   const source = useLibraries()
-  const libraries = source.libraries
+  const { filterLibrary } = options
+  const libraries = filterLibrary ? computed(() => source.libraries.value.filter(filterLibrary)) : source.libraries
   const libraryId = ref<number | null>(options.libraryId ?? null)
   const folderId = ref<number | null>(options.folderId ?? null)
   const selectedLibrary = computed(() => libraries.value.find((library) => library.id === libraryId.value))

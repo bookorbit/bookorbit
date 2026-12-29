@@ -230,7 +230,7 @@ describe('KoreaderService', () => {
     mockRepo.updateKoreaderUser.mockResolvedValue(undefined);
     mockRepo.upsertDeviceProgress.mockResolvedValue(undefined);
     mockRepo.upsertDeviceProgressMany.mockResolvedValue(undefined);
-    mockRepo.upsertReadingProgress.mockResolvedValue(undefined);
+    mockRepo.upsertReadingProgress.mockResolvedValue(true);
     accessibleLibraryIds.mockResolvedValue([1, 2]);
     mockChapterService.parseChapterIndexFromProgress.mockReturnValue(null);
     mockChapterExtractor.extractAndStoreChapters.mockResolvedValue([]);
@@ -477,7 +477,7 @@ describe('KoreaderService', () => {
         55,
         44,
         70,
-        expect.objectContaining({ sourceUpdatedAt: new Date('2026-10-10T17:00:00Z') }),
+        expect.objectContaining({ sourceUpdatedAt: new Date('2026-10-10T17:00:00Z'), savedFrom: 'KOReader' }),
       );
     });
 
@@ -553,16 +553,19 @@ describe('KoreaderService', () => {
       expect(mockRepo.resolveBookFileByHash).toHaveBeenCalledWith('abcdef1234567890fedcba', [1, 2], 12);
       expect(mockChapterService.parseChapterIndexFromProgress).toHaveBeenCalledWith('/body/DocFragment[7]');
       expect(mockChapterExtractor.extractAndStoreChapters).toHaveBeenCalledWith(44);
-      expect(mockRepo.upsertDeviceProgress).toHaveBeenCalledWith({
-        bookFileId: 44,
-        userId: 12,
-        device: 'Kobo Sage',
-        deviceId: 'device-12',
-        percentage: 0.5,
-        progress: '/body/DocFragment[7]',
-        chapterIndex: 6,
-        syncTimestamp: 1700000000,
-      });
+      expect(mockRepo.upsertDeviceProgress).toHaveBeenCalledWith(
+        {
+          bookFileId: 44,
+          userId: 12,
+          device: 'Kobo Sage',
+          deviceId: 'device-12',
+          percentage: 0.5,
+          progress: '/body/DocFragment[7]',
+          chapterIndex: 6,
+          syncTimestamp: 1700000000,
+        },
+        expect.any(Date),
+      );
       // Stamped as a text move, so a client can tell the device's page from narration saved before it.
       expect(mockRepo.upsertReadingProgress).toHaveBeenCalledWith({
         bookFileId: 44,
@@ -571,6 +574,7 @@ describe('KoreaderService', () => {
         cfi: null,
         xpointer: '/body/DocFragment[7]',
         pageNumber: null,
+        receivedAt: expect.any(Date),
         readAt: new Date(1700000000 * 1000),
         lastReadAt: new Date(1700000000 * 1000),
       });
@@ -645,6 +649,7 @@ describe('KoreaderService', () => {
           progress: null,
           syncTimestamp: null,
         }),
+        expect.any(Date),
       );
     });
   });
@@ -902,6 +907,24 @@ describe('KoreaderService', () => {
       );
     });
 
+    it.each([
+      [0.45, true],
+      [0.46, false],
+    ])('reports whether a position of %s moved on from the one already known', async (percentage, positionUnchanged) => {
+      mockRepo.getDeviceProgressForFiles.mockResolvedValue(
+        new Map([[10, [{ device: 'Kobo Libra 2', deviceId: 'device-a', percentage: 0.45, syncTimestamp: 1600000000, updatedAt: new Date() }]]]),
+      );
+
+      await service.applyBulkProgress(7, [{ bookFile: bookFile(10), percentage, timestamp: 1700000000 }], device);
+
+      expect(mockBookService.autoUpdateReadStatusForProgress).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({ id: 10 }),
+        expect.any(Number),
+        expect.objectContaining({ positionUnchanged }),
+      );
+    });
+
     it('extracts chapters once per non-stale file', async () => {
       await service.applyBulkProgress(
         7,
@@ -983,14 +1006,17 @@ describe('KoreaderService', () => {
       expect(mockBookService.autoUpdateReadStatusForProgress).not.toHaveBeenCalled();
     });
 
-    it('lets a push that reports the start position through, and marks that device converged', async () => {
+    it.each([
+      { progress: '/body/DocFragment[1]/body', percentage: 0.004 },
+      { progress: '/body[1]/DocFragment[1]/body/p[1]/text().0', percentage: 0.01 },
+    ])('accepts a push at $progress and marks the device converged', async ({ progress, percentage }) => {
       mockRepo.resolveBookFileByHash.mockResolvedValue({ id: 10, bookId: 20, libraryId: 1, format: 'epub' });
       mockRepo.getProgressReset.mockResolvedValue(resetAt);
 
       await service.saveProgress(syncUser(7), {
         document: 'doc-hash',
-        percentage: 0.004,
-        progress: '/body/DocFragment[1]/body',
+        percentage,
+        progress,
         device_id: 'device-1',
       });
 
@@ -1091,6 +1117,25 @@ describe('KoreaderService', () => {
       });
 
       expect(mockRepo.upsertReadingProgress).toHaveBeenCalledTimes(1);
+    });
+
+    it('requires the first body, first fragment and low progress for indexed XPointers in bulk sync', async () => {
+      mockRepo.getProgressResetsForFiles.mockResolvedValue(new Map([10, 11, 12, 13].map((id) => [id, resetAt])));
+
+      const result = await service.applyBulkProgress(
+        7,
+        [
+          { bookFile: bookFile(10), percentage: 0, progress: '/body[1]/DocFragment[1]/body' },
+          { bookFile: bookFile(11), percentage: 0.0101, progress: '/body[1]/DocFragment[1]/body' },
+          { bookFile: bookFile(12), percentage: 0, progress: '/body[1]/DocFragment[2]/body' },
+          { bookFile: bookFile(13), percentage: 0, progress: '/body[2]/DocFragment[1]/body' },
+        ],
+        device,
+      );
+
+      expect(result).toEqual({ shared: 1, stale: 0, held: 3 });
+      expect(mockRepo.recordResetConvergence).toHaveBeenCalledExactlyOnceWith(10, 7, device.deviceId);
+      expect(mockRepo.clearProgressReset).not.toHaveBeenCalled();
     });
 
     it('holds swept positions behind a pending reset and reports them separately from stale ones', async () => {
@@ -1268,6 +1313,18 @@ describe('KoreaderService', () => {
         device: 'web',
         device_id: 'bookorbit-web',
         timestamp: Math.floor(readerTime.getTime() / 1000),
+      });
+    });
+
+    it('names the client a BookOrbit position came from, beside the identity the plugin knows a reset by', async () => {
+      mockRepo.resolveBookFileByHash.mockResolvedValue({ id: 10, bookId: 20, libraryId: 1 });
+      mockRepo.getLatestDeviceProgress.mockResolvedValue(null);
+      mockRepo.getReadingProgress.mockResolvedValue({ percentage: 50, cfi: null, savedFrom: 'iPhone', updatedAt: new Date('2026-02-01T11:00:00Z') });
+
+      await expect(service.getProgress(7, 'doc-hash')).resolves.toMatchObject({
+        device: 'web',
+        device_id: 'bookorbit-web',
+        device_name: 'iPhone',
       });
     });
 

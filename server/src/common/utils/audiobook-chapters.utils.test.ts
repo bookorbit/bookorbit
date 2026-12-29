@@ -1,4 +1,6 @@
 import {
+  audiobookLayout,
+  playbackChapters,
   chapterProvenance,
   computeAudiobookManifestRevision,
   computeAudiobookPositionsKey,
@@ -13,6 +15,51 @@ import {
 function track(absolutePath: string, durationSeconds: number | null, sortOrder: number | null = null) {
   return { absolutePath, format: 'mp3', durationSeconds, sortOrder };
 }
+
+describe('audiobookLayout', () => {
+  const book = { ...track('Book.m4b', 600, 1), format: 'm4b' };
+  const other = { ...track('Book.opus', 601, 0), format: 'opus' };
+
+  it('plays the preferred encoding once independent of file order, retaining the physical files', () => {
+    const layout = audiobookLayout([other, { ...track('Book.epub', null), format: 'epub' }, book]);
+    expect(layout.files).toEqual([other, book]);
+    expect(layout.tracks).toEqual([book]);
+    expect(audiobookLayout([book, other]).tracks).toEqual([book]);
+    expect(playbackChapters(null, layout)).toBeNull();
+    const chapters = [
+      { title: 'Opening', startMs: 0 },
+      { title: 'Closing', startMs: 500000 },
+      { title: 'Opening', startMs: 601000 },
+    ];
+    expect(playbackChapters(chapters, layout)).toEqual(chapters.slice(0, 2));
+    expect(chapters).toHaveLength(3);
+  });
+
+  it('keeps a valid closing marker when the alternate rounds down by one second', () => {
+    const layout = audiobookLayout([book, { ...other, durationSeconds: 599 }]);
+    const chapters = [{ title: 'End', startMs: 599500 }];
+    expect(playbackChapters(chapters, layout)).toEqual(chapters);
+  });
+
+  it.each([
+    [book, { ...other, absolutePath: 'Book 2.opus' }],
+    [
+      { ...book, absolutePath: 'Disc 1/Book.m4b' },
+      { ...other, absolutePath: 'Disc 2/Book.opus' },
+    ],
+    [book, { ...other, absolutePath: 'Book.M4B', format: 'M4B' }],
+    [book, { ...other, durationSeconds: null }],
+    [book, { ...other, durationSeconds: 0 }],
+    [book, { ...other, durationSeconds: NaN }],
+    [book, { ...other, durationSeconds: 602 }],
+    [book, other, track('Book.mp3', 599)],
+    [book, other, track('Bonus.mp3', 600)],
+  ])('keeps every track for ambiguous or incomplete input %#', (...files) => {
+    const layout = audiobookLayout(files);
+    expect(layout.tracks).toEqual(orderAudiobookTracks(files));
+    expect(layout.tracks).toHaveLength(files.length);
+  });
+});
 
 describe('normalizeAudiobookChapters', () => {
   it('sorts, rounds, clamps and drops entries without a usable start', () => {

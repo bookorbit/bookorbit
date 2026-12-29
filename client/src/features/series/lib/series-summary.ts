@@ -87,7 +87,7 @@ export function seriesRowFacts(series: SeriesSummary): SeriesRowFacts {
     readChapters,
     ownedTotal,
     readTotal,
-    percentRead: ownedTotal > 0 ? Math.round((readTotal / ownedTotal) * 100) : 0,
+    percentRead: series.kind === 'periodical' ? partialPercent(readTotal, ownedTotal) : percentOf(readTotal, ownedTotal),
     isComplete: ownedTotal > 0 && readTotal === ownedTotal,
     isStarted: readTotal > 0 || reading > 0,
     isSingleVolume: owned === 1 && chapters === 0,
@@ -95,6 +95,16 @@ export function seriesRowFacts(series: SeriesSummary): SeriesRowFacts {
     volumeGapCount: chapterLadder ? 0 : series.gapCount,
     isNumbered: series.volumes.some((slot) => slot.index !== null),
   }
+}
+
+function percentOf(read: number, total: number): number {
+  return total > 0 ? Math.round((read / total) * 100) : 0
+}
+
+/** Among thousands of issues, one read is not yet 0% and one unread not yet 100%. */
+export function partialPercent(read: number, total: number): number {
+  const percent = percentOf(read, total)
+  return read > 0 && read < total ? Math.min(99, Math.max(1, percent)) : percent
 }
 
 /**
@@ -109,6 +119,8 @@ export function chapterGapTotal(series: Pick<SeriesSummary, 'chapterGapCount' | 
 export function seriesCoverSlots(series: SeriesSummary): SeriesVolumeSlot[] {
   const present = series.volumes.filter((slot) => slot.bookId !== null)
   if (present.length > 0) return present
+  // A magazine names only issues with a cover, so without any it draws one placeholder.
+  if (series.kind === 'periodical' && series.coverBookIds.length === 0) return [{ index: null, bookId: null, title: null, status: 'unread' }]
   // A ladder we could not build still has covers worth showing.
   return series.coverBookIds.map((bookId) => ({ index: null, bookId, title: null, status: 'unread' as const }))
 }

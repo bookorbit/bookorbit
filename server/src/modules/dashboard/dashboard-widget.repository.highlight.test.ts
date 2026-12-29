@@ -20,6 +20,7 @@ function makeCountQuery(rows: { count: number }[]) {
 
 function makeOffsetQuery(
   rows: {
+    annotationId: number;
     text: string;
     note: string | null;
     bookTitle: string;
@@ -81,13 +82,14 @@ describe('DashboardWidgetRepository highlight queries', () => {
     query.where.mockReturnValue(query);
     query.orderBy.mockReturnValue(query);
     query.limit.mockResolvedValue([
-      { text: 'Other book', note: null, bookTitle: 'Other', bookId: 9, coverSource: null, chapterTitle: null, createdAt },
+      { annotationId: 19, text: 'Other book', note: null, bookTitle: 'Other', bookId: 9, coverSource: null, chapterTitle: null, createdAt },
     ]);
     const db = { selectDistinctOn: vi.fn().mockReturnValue(query) };
     const repository = new DashboardWidgetRepository(db as never);
 
     await expect(repository.getHighlightsFromOtherBooks(42, [7, 8], 5, 2)).resolves.toEqual([
       {
+        annotationId: 19,
         text: 'Other book',
         note: null,
         bookTitle: 'Other',
@@ -131,6 +133,7 @@ describe('DashboardWidgetRepository highlight queries', () => {
     const createdAt = new Date('2026-07-01T12:00:00.000Z');
     const query = makeOffsetQuery([
       {
+        annotationId: 21,
         text: 'Second active highlight',
         note: 'A note',
         bookTitle: 'Test Book',
@@ -144,6 +147,7 @@ describe('DashboardWidgetRepository highlight queries', () => {
     const repository = new DashboardWidgetRepository(db as never);
 
     await expect(repository.getAnnotationByOffset(42, [7, 8], 1)).resolves.toEqual({
+      annotationId: 21,
       text: 'Second active highlight',
       note: 'A note',
       bookTitle: 'Test Book',

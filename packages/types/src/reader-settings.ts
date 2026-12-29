@@ -137,7 +137,7 @@ export interface CbxReaderSettings {
 }
 
 export interface AudioReaderSettings {
-  playbackSpeed: number; // 0.5-3.0
+  playbackSpeed: number; // 0.5-4.0
   volume: number; // 0.0-1.0
   skipBackSeconds: number;
   skipForwardSeconds: number;

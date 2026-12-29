@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { join } from 'path';
 import { eq, sql } from 'drizzle-orm';
 
 import type {
@@ -22,6 +23,7 @@ import {
   grantLibraryAccess,
   locateBookByAbsolutePath,
   triggerAndWaitForLibraryScan,
+  type CreatedLibrary,
   type LocatedBookFile,
   type ReaderStateIsolationE2EContext,
   type TestUserSession,
@@ -39,6 +41,8 @@ describe('Notebook hub (e2e)', { timeout: 180_000 }, () => {
   let bookA!: LocatedBookFile;
   let bookB!: LocatedBookFile;
   let bookC!: LocatedBookFile;
+  let bookD!: LocatedBookFile;
+  let library!: CreatedLibrary;
   let owner!: TestUserSession;
   let outsider!: TestUserSession;
   const ids: Record<string, string> = {};
@@ -126,6 +130,44 @@ describe('Notebook hub (e2e)', { timeout: 180_000 }, () => {
     ids[name] = `bookmark:${row.id}`;
   }
 
+  /** A PDF page bookmark, which the notebook must never list: no released client can open one. */
+  async function pageBookmark(
+    name: string,
+    book: LocatedBookFile,
+    values: { title: string; note?: string; pageIndex: number; createdAt: string; deletedAt?: string },
+  ) {
+    const [file] = await ctx.db
+      .insert(schema.bookFiles)
+      .values({
+        bookId: book.bookId,
+        libraryFolderId: library.libraryFolderId,
+        absolutePath: join(library.folderPath, `page-${randomUUID()}.pdf`),
+        relPath: `page-${randomUUID()}.pdf`,
+        ino: 0n,
+        format: 'pdf',
+        role: 'content',
+        sizeBytes: 10,
+      })
+      .returning({ id: schema.bookFiles.id });
+    const [row] = await ctx.db
+      .insert(schema.bookmarks)
+      .values({
+        userId: owner.userId,
+        bookId: book.bookId,
+        bookFileId: file!.id,
+        pageIndex: values.pageIndex,
+        cfi: null,
+        positionSeconds: null,
+        title: values.title,
+        note: values.note ?? null,
+        createdAt: at(values.createdAt),
+        updatedAt: at(values.createdAt),
+        deletedAt: values.deletedAt ? at(values.deletedAt) : null,
+      })
+      .returning({ id: schema.bookmarks.id });
+    ids[name] = `bookmark:${row!.id}`;
+  }
+
   async function nameBook(book: LocatedBookFile, title: string, author: string) {
     await ctx.db
       .insert(schema.bookMetadata)
@@ -172,16 +214,18 @@ describe('Notebook hub (e2e)', { timeout: 180_000 }, () => {
 
   beforeAll(async () => {
     ctx = await createReaderStateIsolationE2EContext();
-    const library = await createLibraryWithFolder(ctx, { name: `notebook-hub-${randomUUID()}` });
+    library = await createLibraryWithFolder(ctx, { name: `notebook-hub-${randomUUID()}` });
     const hidden = await createLibraryWithFolder(ctx, { name: `notebook-hub-hidden-${randomUUID()}` });
     const pathA = await createEpubFixture(library.folderPath, 'hub-a.epub', { title: `Hub A ${randomUUID()}`, uid: `urn:uuid:${randomUUID()}` });
     const pathB = await createEpubFixture(library.folderPath, 'hub-b.epub', { title: `Hub B ${randomUUID()}`, uid: `urn:uuid:${randomUUID()}` });
     const pathC = await createEpubFixture(hidden.folderPath, 'hub-c.epub', { title: `Hub C ${randomUUID()}`, uid: `urn:uuid:${randomUUID()}` });
+    const pathD = await createEpubFixture(library.folderPath, 'hub-d.epub', { title: `Hub D ${randomUUID()}`, uid: `urn:uuid:${randomUUID()}` });
     await triggerAndWaitForLibraryScan(ctx, library.libraryId);
     await triggerAndWaitForLibraryScan(ctx, hidden.libraryId);
     bookA = await locateBookByAbsolutePath(ctx, pathA);
     bookB = await locateBookByAbsolutePath(ctx, pathB);
     bookC = await locateBookByAbsolutePath(ctx, pathC);
+    bookD = await locateBookByAbsolutePath(ctx, pathD);
 
     owner = await createUserAndLogin(ctx);
     outsider = await createUserAndLogin(ctx);
@@ -222,6 +266,18 @@ describe('Notebook hub (e2e)', { timeout: 180_000 }, () => {
 
     await highlight('hA3', bookA, { text: 'Trashed highlight', createdAt: '2026-02-01T00:00:00.000000Z', deletedAt: '2026-03-07T00:00:00.000000Z' });
     await journal('jA2', bookA, 'Trashed thought', '2026-02-02T00:00:00.000000Z', '2026-03-08T00:00:00.000000Z');
+
+    // PDF page bookmarks: the newest write of all, a tie, an earlier year's day, a trashed one, and a book with nothing else.
+    await pageBookmark('pgA1', bookA, { title: 'Page 12', note: 'the newest write', pageIndex: 11, createdAt: '2026-03-20T00:00:00.000000Z' });
+    await pageBookmark('pgB1', bookB, { title: 'Tied page', pageIndex: 0, createdAt: TIE });
+    await pageBookmark('pgA2', bookA, { title: 'Berlin night', pageIndex: 5, createdAt: '2025-10-04T00:30:00.000000Z' });
+    await pageBookmark('pgA3', bookA, {
+      title: 'Trashed page',
+      pageIndex: 3,
+      createdAt: '2026-03-01T00:00:00.000000Z',
+      deletedAt: '2026-03-21T00:00:00.000000Z',
+    });
+    await pageBookmark('pgD1', bookD, { title: 'Only page', note: 'alone', pageIndex: 2, createdAt: '2019-01-01T00:00:00.000000Z' });
 
     const [hidden1] = await ctx.db
       .insert(schema.annotations)
@@ -267,6 +323,9 @@ describe('Notebook hub (e2e)', { timeout: 180_000 }, () => {
         chapterTitle: null,
         cfi: 'epubcfi(/6/2!/4/2/1:0)',
         positionStatus: 'repaired',
+        pageno: null,
+        jumpFileId: null,
+        jumpFileFormat: null,
         origin: 'kobo',
         starredAt: '2026-03-05T00:00:00.000Z',
       });
@@ -491,6 +550,41 @@ describe('Notebook hub (e2e)', { timeout: 180_000 }, () => {
     });
   });
 
+  describe('PDF page bookmarks', () => {
+    it('never reaches a listing, a count, a search, the trash or the book list', async () => {
+      const pageRefs = new Set(['pgA1', 'pgB1', 'pgA2', 'pgA3', 'pgD1'].map((name) => ids[name]!));
+      const leaked = (items: NotebookEntry[]) => items.filter((item) => pageRefs.has(`${item.kind}:${item.id}`));
+
+      const everything = await walk('/notebook/entries', 3);
+      expect(everything).toEqual(NEWEST);
+      const bookmarksOnly = (await get<NotebookEntriesResponse>(owner, '/notebook/entries?kinds=bookmark')).body.items;
+      expect(names(bookmarksOnly)).toEqual(['bmA1', 'bmB1']);
+      expect(leaked((await get<NotebookEntriesResponse>(owner, '/notebook/entries?sort=edited')).body.items)).toEqual([]);
+      expect(leaked((await get<NotebookEntriesResponse>(owner, '/notebook/entries?q=alone')).body.items)).toEqual([]);
+      expect(leaked((await get<NotebookEntriesResponse>(owner, '/notebook/entries?hasNote=true')).body.items)).toEqual([]);
+      expect(leaked((await get<NotebookTrashResponse>(owner, '/notebook/trash')).body.items)).toEqual([]);
+
+      const overview = await get<NotebookOverview>(owner, '/notebook/overview');
+      expect(overview.body).toMatchObject({ total: 11, bookmarks: 2, books: 2, withNotes: 5 });
+
+      const books = await get<NotebookBooksResponse>(owner, '/notebook/books');
+      expect(books.body.items.map((row) => row.book.id)).toEqual([bookA.bookId, bookB.bookId]);
+      expect(books.body.items.map((row) => row.bookmarks)).toEqual([1, 1]);
+      expect(books.body.items[0]).toMatchObject({ lastActivityAt: '2026-03-06T00:00:00.000Z' });
+    });
+
+    it('does not make a book that holds only page bookmarks appear in the notebook', async () => {
+      const bookIds = (await get<NotebookBooksResponse>(owner, '/notebook/books')).body.items.map((row) => row.book.id);
+      expect(bookIds).not.toContain(bookD.bookId);
+      expect((await get<NotebookEntriesResponse>(owner, `/notebook/entries?bookId=${bookD.bookId}`)).body.items).toEqual([]);
+      expect((await get<NotebookOverview>(owner, `/notebook/overview?bookId=${bookD.bookId}`)).body).toMatchObject({
+        total: 0,
+        bookmarks: 0,
+        books: 0,
+      });
+    });
+  });
+
   describe('GET /notebook/trash', () => {
     it('lists deleted highlights and journal entries by deletion time, with deletedAt', async () => {
       const first = await get<NotebookTrashResponse>(owner, '/notebook/trash?limit=1');
@@ -502,6 +596,72 @@ describe('Notebook hub (e2e)', { timeout: 180_000 }, () => {
       expect(second.body.items[0]).toMatchObject({ kind: 'highlight', deletedAt: '2026-03-07T00:00:00.000Z' });
       expect(second.body.nextCursor).toBeNull();
       expect((await get<NotebookTrashResponse>(outsider, '/notebook/trash')).body).toEqual({ items: [], books: {}, nextCursor: null });
+    });
+  });
+
+  describe('PDF highlights', () => {
+    let reader!: TestUserSession;
+    let fileId!: number;
+    let onPage!: number;
+    let fileGone!: number;
+    let unplaced!: number;
+
+    async function pdfHighlight(text: string, position?: { pageno: number; bookFileId: number | null }) {
+      const [row] = await ctx.db
+        .insert(schema.annotations)
+        .values({ userId: reader.userId, bookId: bookD.bookId, text, style: 'highlight', origin: 'web' })
+        .returning({ id: schema.annotations.id });
+      if (position) {
+        await ctx.db.insert(schema.annotationPositions).values({
+          annotationId: row!.id,
+          userId: reader.userId,
+          bookFileId: position.bookFileId,
+          format: 'pdf',
+          pos0: JSON.stringify({ page: position.pageno - 1, rect: {}, rects: [] }),
+          extras: { pageno: position.pageno },
+          status: 'exact',
+        });
+      }
+      return row!.id;
+    }
+
+    beforeAll(async () => {
+      reader = await createUserAndLogin(ctx);
+      await grantLibraryAccess(ctx, reader.userId, library.libraryId, 'viewer');
+      const relPath = `placed-${randomUUID()}.pdf`;
+      const [file] = await ctx.db
+        .insert(schema.bookFiles)
+        .values({
+          bookId: bookD.bookId,
+          libraryFolderId: library.libraryFolderId,
+          absolutePath: join(library.folderPath, relPath),
+          relPath,
+          ino: 0n,
+          format: 'pdf',
+          role: 'content',
+          sizeBytes: 10,
+        })
+        .returning({ id: schema.bookFiles.id });
+      fileId = file!.id;
+      onPage = await pdfHighlight('On page three', { pageno: 3, bookFileId: fileId });
+      fileGone = await pdfHighlight('Its file was removed', { pageno: 8, bookFileId: null });
+      unplaced = await pdfHighlight('No position at all');
+    });
+
+    it('returns the page and file of a PDF highlight', async () => {
+      const { status, body } = await get<NotebookEntriesResponse>(reader, '/notebook/entries');
+      expect(status).toBe(200);
+      const byId = new Map(body.items.map((item) => [item.id, item]));
+      expect(byId.get(onPage)).toMatchObject({ cfi: null, positionStatus: null, pageno: 3, jumpFileId: fileId, jumpFileFormat: 'pdf' });
+      expect(byId.get(fileGone)).toMatchObject({ pageno: 8, jumpFileId: null, jumpFileFormat: null });
+      expect(byId.get(unplaced)).toMatchObject({ pageno: null, jumpFileId: null, jumpFileFormat: null });
+    });
+
+    it('counts only the highlight with no position as approximate', async () => {
+      const { body } = await get<NotebookEntriesResponse>(reader, '/notebook/entries?approximate=true');
+      expect(body.items.map((item) => item.id)).toEqual([unplaced]);
+      const overview = await get<NotebookOverview>(reader, '/notebook/overview');
+      expect(overview.body).toMatchObject({ highlights: 3, approximate: 1 });
     });
   });
 });

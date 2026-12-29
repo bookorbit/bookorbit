@@ -42,7 +42,7 @@ type YearFieldKey = 'publishedYear' | 'originalPublishedYear'
 const ARRAY_FIELDS = BULK_EDITABLE_ARRAY_FIELDS
 const SCALAR_FIELDS: readonly ScalarFieldKey[] = ['seriesName', 'publisher', 'editionName', 'language', 'publishedYear', 'originalPublishedYear']
 const YEAR_FIELDS: readonly YearFieldKey[] = ['publishedYear', 'originalPublishedYear']
-const MIN_STORED_YEAR = 1000
+const MIN_STORED_YEAR = 1
 const MAX_STORED_YEAR = 2200
 
 const FIELD_LABELS = computed<Record<FieldKey, string>>(() => ({

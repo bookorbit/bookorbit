@@ -35,6 +35,12 @@ export const bookDockFiles = pgTable(
     confidence: integer('confidence'),
     fetchedMetadataSources: jsonb('fetched_metadata_sources').$type<Partial<Record<keyof BookDockMetadata, string>>>(),
     errorMessage: text('error_message'),
+    /**
+     * Times this file was started on since it was last read to the end. Counted before the read and
+     * cleared after it, so it only grows when the server stops in between, which is how a file that
+     * takes the server down with it is recognised on the next start (#2799).
+     */
+    unfinishedReads: integer('unfinished_reads').notNull().default(0),
     metadataEditedAt: timestamp('metadata_edited_at', { withTimezone: true }),
     uploadedBy: integer('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
     /**

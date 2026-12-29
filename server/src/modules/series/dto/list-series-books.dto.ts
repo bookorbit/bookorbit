@@ -1,12 +1,9 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, Max, Min, ValidateIf } from 'class-validator';
 
-import { SERIES_UNIT_CLASSES, type SeriesUnitClass } from '@bookorbit/types';
+import { type IssueYear, SERIES_BOOK_SORTS, SERIES_UNIT_CLASSES, type SeriesBookSort, type SeriesUnitClass } from '@bookorbit/types';
 
 import { SORT_DIRECTIONS, type SortDirection } from './list-series.dto';
-
-export const SERIES_BOOK_SORTS = ['seriesIndex', 'title', 'addedAt'] as const;
-export type SeriesBookSort = (typeof SERIES_BOOK_SORTS)[number];
 
 export class ListSeriesBooksDto {
   @IsOptional()
@@ -46,4 +43,13 @@ export class ListSeriesBooksDto {
   @IsOptional()
   @IsIn(SERIES_UNIT_CLASSES)
   unit?: SeriesUnitClass;
+
+  /** Issues of one year of a magazine, or `none` for those without a date. Sent only to servers with `magazines`. */
+  @IsOptional()
+  @Transform(({ value }) => (value === 'none' ? value : Number(value)))
+  @ValidateIf((dto: ListSeriesBooksDto) => dto.year !== 'none')
+  @IsInt()
+  @Min(1000)
+  @Max(2200)
+  year?: IssueYear;
 }

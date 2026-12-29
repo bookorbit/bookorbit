@@ -266,11 +266,13 @@ describe('useFieldRuleScopes', () => {
   it('counts a changed advanced option as unsaved on the global scope', async () => {
     const { api } = await setup()
     expect(api.isDirty.value).toBe(false)
+    expect(api.optionsDraft.value?.audiobookSourcesForEbooks).toBe(false)
 
     api.setOptions({
       genres: { mode: 'firstProvider', blocklist: [], maxCount: 12 },
       saveProviderIds: false,
       providerIdMode: 'existingOnly',
+      audiobookSourcesForEbooks: true,
     })
     await nextTick()
 
@@ -280,5 +282,6 @@ describe('useFieldRuleScopes', () => {
     const body = put?.body as MetadataFetchPreferences
     expect(body.options?.genres.maxCount).toBe(12)
     expect(body.options?.providerIdMode).toBe('existingOnly')
+    expect(body.options?.audiobookSourcesForEbooks).toBe(true)
   })
 })

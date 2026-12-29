@@ -1,12 +1,13 @@
-vi.mock('fs/promises');
 vi.mock('./mobi-text', () => ({ collectMobiIsbnHits: vi.fn() }));
 
-import { readFile } from 'fs/promises';
+import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
+
 import { parseMobiBuffer, parseMobiFile, extractMobiCover, readMobiIsbnHits } from './mobi-parser';
 import { collectMobiIsbnHits } from './mobi-text';
 import type { IsbnHit } from './isbn-detect';
 
-const mockReadFile = readFile as MockedFunction<typeof readFile>;
 const mockCollectMobiIsbnHits = collectMobiIsbnHits as MockedFunction<typeof collectMobiIsbnHits>;
 
 function labeledHit(value: string): IsbnHit {
@@ -117,6 +118,13 @@ function buildMobiBuffer(opts: MobiOptions = {}): Buffer {
   return palm;
 }
 
+let folder: string;
+let book: string;
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'mobi-parser-'));
+  book = join(folder, 'book.mobi');
+});
+afterAll(() => rm(folder, { recursive: true, force: true }));
 beforeEach(() => vi.resetAllMocks());
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -261,48 +269,46 @@ describe('parseMobiBuffer', () => {
 
 describe('parseMobiFile', () => {
   it('returns null when file read throws', async () => {
-    mockReadFile.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
-    expect(await parseMobiFile('/nonexistent/path/book.mobi')).toBeNull();
+    expect(await parseMobiFile(join(folder, 'missing.mobi'))).toBeNull();
   });
 
   it('parses metadata from a valid buffer', async () => {
     const buf = buildMobiBuffer({ updatedTitle: 'File Title', authors: ['File Author'] });
-    mockReadFile.mockResolvedValue(buf as unknown as ReturnType<typeof readFile> extends Promise<infer T> ? T : never);
-    const r = await parseMobiFile('/book.mobi');
+    await writeFile(book, buf);
+    const r = await parseMobiFile(book);
     expect(r?.title).toBe('File Title');
     expect(r?.authors).toEqual(['File Author']);
   });
 
   it('keeps a usable EXTH ISBN without reading the text', async () => {
-    mockReadFile.mockResolvedValue(buildMobiBuffer({ isbn: '9780306406157' }) as never);
-    const r = await parseMobiFile('/book.mobi');
+    await writeFile(book, buildMobiBuffer({ isbn: '9780306406157' }));
+    const r = await parseMobiFile(book);
     expect(r?.isbn).toBe('9780306406157');
     expect(mockCollectMobiIsbnHits).not.toHaveBeenCalled();
   });
 
   it('falls back to the one ISBN the text prints', async () => {
-    mockReadFile.mockResolvedValue(buildMobiBuffer({ isbn: 'unknown' }) as never);
-    mockCollectMobiIsbnHits.mockReturnValue([labeledHit('9780306406157'), labeledHit('0306406152')]);
-    expect((await parseMobiFile('/book.mobi'))?.isbn).toBe('9780306406157');
+    await writeFile(book, buildMobiBuffer({ isbn: 'unknown' }));
+    mockCollectMobiIsbnHits.mockResolvedValue([labeledHit('9780306406157'), labeledHit('0306406152')]);
+    expect((await parseMobiFile(book))?.isbn).toBe('9780306406157');
   });
 
   it('fills nothing when the text prints several ISBNs', async () => {
-    mockReadFile.mockResolvedValue(buildMobiBuffer({}) as never);
-    mockCollectMobiIsbnHits.mockReturnValue([labeledHit('9780306406157'), labeledHit('9781635766264')]);
-    expect((await parseMobiFile('/book.mobi'))?.isbn).toBeNull();
+    await writeFile(book, buildMobiBuffer({}));
+    mockCollectMobiIsbnHits.mockResolvedValue([labeledHit('9780306406157'), labeledHit('9781635766264')]);
+    expect((await parseMobiFile(book))?.isbn).toBeNull();
   });
 });
 
 describe('readMobiIsbnHits', () => {
   it('returns the text hits of a readable file', async () => {
-    mockReadFile.mockResolvedValue(buildMobiBuffer({}) as never);
-    mockCollectMobiIsbnHits.mockReturnValue([labeledHit('9780306406157')]);
-    expect(await readMobiIsbnHits('/book.mobi')).toEqual([labeledHit('9780306406157')]);
+    await writeFile(book, buildMobiBuffer({}));
+    mockCollectMobiIsbnHits.mockResolvedValue([labeledHit('9780306406157')]);
+    expect(await readMobiIsbnHits(book)).toEqual([labeledHit('9780306406157')]);
   });
 
   it('returns null when the file cannot be read', async () => {
-    mockReadFile.mockRejectedValue(new Error('ENOENT'));
-    expect(await readMobiIsbnHits('/book.mobi')).toBeNull();
+    expect(await readMobiIsbnHits(join(folder, 'missing.mobi'))).toBeNull();
   });
 });
 
@@ -310,9 +316,9 @@ describe('extractMobiCover', () => {
   it('returns JPEG cover bytes when magic bytes are 0xFF 0xD8', async () => {
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x01, 0x02, 0x03]);
     const buf = buildMobiBuffer({ firstImageIndex: 1, coverOffset: 0, imageData: jpeg });
-    mockReadFile.mockResolvedValue(buf as unknown as ReturnType<typeof readFile> extends Promise<infer T> ? T : never);
+    await writeFile(book, buf);
 
-    const cover = await extractMobiCover('/book.mobi');
+    const cover = await extractMobiCover(book);
     expect(cover).not.toBeNull();
     expect(cover![0]).toBe(0xff);
     expect(cover![1]).toBe(0xd8);
@@ -321,9 +327,9 @@ describe('extractMobiCover', () => {
   it('returns PNG cover bytes when magic bytes are 0x89 0x50 0x4E 0x47', async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const buf = buildMobiBuffer({ firstImageIndex: 1, coverOffset: 0, imageData: png });
-    mockReadFile.mockResolvedValue(buf as unknown as ReturnType<typeof readFile> extends Promise<infer T> ? T : never);
+    await writeFile(book, buf);
 
-    const cover = await extractMobiCover('/book.mobi');
+    const cover = await extractMobiCover(book);
     expect(cover).not.toBeNull();
     expect(cover![0]).toBe(0x89);
     expect(cover![1]).toBe(0x50);
@@ -332,28 +338,27 @@ describe('extractMobiCover', () => {
   it('returns null when image record has unrecognized magic bytes', async () => {
     const invalid = Buffer.from([0x47, 0x49, 0x46, 0x38]); // GIF magic — not accepted
     const buf = buildMobiBuffer({ firstImageIndex: 1, coverOffset: 0, imageData: invalid });
-    mockReadFile.mockResolvedValue(buf as unknown as ReturnType<typeof readFile> extends Promise<infer T> ? T : never);
+    await writeFile(book, buf);
 
-    expect(await extractMobiCover('/book.mobi')).toBeNull();
+    expect(await extractMobiCover(book)).toBeNull();
   });
 
   it('returns null when coverRecordIndex is out of bounds', async () => {
     // coverOffset=99 pushes coverRecordIndex beyond the 2 records in the buffer
     const buf = buildMobiBuffer({ firstImageIndex: 1, coverOffset: 99, imageData: Buffer.from([0xff, 0xd8]) });
-    mockReadFile.mockResolvedValue(buf as unknown as ReturnType<typeof readFile> extends Promise<infer T> ? T : never);
+    await writeFile(book, buf);
 
-    expect(await extractMobiCover('/book.mobi')).toBeNull();
+    expect(await extractMobiCover(book)).toBeNull();
   });
 
   it('returns null when EXTH cover record is absent', async () => {
     const buf = buildMobiBuffer({ palmTitle: 'No Cover' });
-    mockReadFile.mockResolvedValue(buf as unknown as ReturnType<typeof readFile> extends Promise<infer T> ? T : never);
+    await writeFile(book, buf);
 
-    expect(await extractMobiCover('/book.mobi')).toBeNull();
+    expect(await extractMobiCover(book)).toBeNull();
   });
 
   it('returns null when file read throws', async () => {
-    mockReadFile.mockRejectedValue(new Error('ENOENT'));
-    expect(await extractMobiCover('/missing.mobi')).toBeNull();
+    expect(await extractMobiCover(join(folder, 'missing.mobi'))).toBeNull();
   });
 });

@@ -111,10 +111,27 @@ function zipEntryIndex(files: unzipper.File[]): EpubZipEntryIndex {
  * decoded, so an entry whose name holds a literal escape such as `%20` is found only that way, but
  * it must not answer for the entry its escape decodes to. Within each tier the first entry wins.
  */
-export function findEpubZipEntry(files: unzipper.File[], path: string): unzipper.File | undefined {
-  const index = zipEntryIndex(files);
+function findIndexedEntry(index: EpubZipEntryIndex, path: string): unzipper.File | undefined {
   const clean = normalizeEpubZipPath(path);
   return index.exact.get(cleanEpubZipPath(path)) ?? index.decoded.get(clean) ?? index.caseless.get(clean.toLowerCase());
+}
+
+export function findEpubZipEntry(files: unzipper.File[], path: string): unzipper.File | undefined {
+  const index = zipEntryIndex(files);
+  const entry = findIndexedEntry(index, path);
+  if (entry || !path.includes('%')) return entry;
+
+  // Preserve the previous match for archives that mix literal @ with escape-looking filenames.
+  const atPath = path.replaceAll('%40', '@');
+  if (atPath !== path) {
+    const atEntry = findIndexedEntry(index, atPath);
+    if (atEntry) return atEntry;
+  }
+
+  // Only at ZIP lookup, after query and fragment parsing, can # and ? be filename characters.
+  // Decode the remaining escapes left by decodeURI except '/', which would change the path.
+  const literal = atPath.replace(/%(?:23|24|26|2B|2C|3A|3B|3D|3F)/gi, decodeURIComponent);
+  return literal === atPath ? undefined : findIndexedEntry(index, literal);
 }
 
 function parseClock(value: unknown): number | null {
@@ -336,11 +353,17 @@ async function parseSmilItems(
     .filter((item): item is NonNullable<typeof item> => item != null);
 }
 
+export type MediaOverlayPlaylistOptions = {
+  /** Read an EPUB made without its narration, whose clips are wanted for their timings and not to be played. */
+  timingsOnly?: boolean;
+};
+
 export async function buildEpubMediaOverlayPlaylist(
   epubPath: string,
   info: EpubBookInfo,
   bookId: number,
   fileId: number | null,
+  options: MediaOverlayPlaylistOptions = {},
 ): Promise<EpubMediaOverlayPlaylist> {
   const manifestById = new Map(info.manifest.map((item) => [item.id, item]));
   const manifestByHref = new Map(info.manifest.map((item) => [item.href, item]));
@@ -416,12 +439,19 @@ export async function buildEpubMediaOverlayPlaylist(
 
   const resources = [...audioHrefs].map((href) => {
     const manifestItem = manifestByHref.get(href);
+    const entry = findEpubZipEntry(zip.files, href);
     return {
       href,
       mediaType: manifestItem?.mediaType ?? 'application/octet-stream',
-      size: manifestItem?.size ?? findEpubZipEntry(zip.files, href)?.uncompressedSize ?? 0,
+      size: entry?.type === 'File' ? entry.uncompressedSize : 0,
     };
   });
+
+  // Keep the original clip offsets for partially damaged books. Removing individual clips
+  // would shift saved narration positions, even on chapters whose audio still plays.
+  if (!options.timingsOnly && resources.length > 0 && resources.every(({ size }) => size === 0)) {
+    return { bookId, fileId, durationSeconds: null, items: [], sections: [], resources: [] };
+  }
 
   return {
     bookId,
@@ -437,9 +467,10 @@ export async function buildEpubMediaOverlayPlaylistFromFile(
   epubPath: string,
   bookId: number,
   fileId: number | null,
+  options: MediaOverlayPlaylistOptions = {},
 ): Promise<EpubMediaOverlayPlaylist> {
   const info = await parseEpubMediaOverlayBookInfo(epubPath);
-  return buildEpubMediaOverlayPlaylist(epubPath, info, bookId, fileId);
+  return buildEpubMediaOverlayPlaylist(epubPath, info, bookId, fileId, options);
 }
 
 export async function inspectEpubMediaOverlay(epubPath: string, info: EpubBookInfo): Promise<EpubMediaOverlayCapability> {

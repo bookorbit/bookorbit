@@ -11,6 +11,7 @@ import { useSidebarNav } from '@/composables/useSidebarNav'
 import { SIDEBAR_SECTIONS, type SidebarListKind } from '@/composables/useSidebarSections'
 import { fetchAuthors } from '@/features/author/api/author'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
+import { isPublicDemo } from '@/composables/usePublicDemo'
 import { useBookRequestVisibility } from '@/features/book-requests/composables/useBookRequestVisibility'
 import { useGlobalSearch } from '@/features/book/composables/useGlobalSearch'
 import { useCollections } from '@/features/collection/composables/useCollections'
@@ -208,13 +209,15 @@ export function useCommandPaletteResults(query: Ref<string>, tab: Ref<PaletteTab
       icon: toLight ? Sun : Moon,
       run: themeStore.toggleTheme,
     })
-    list.push({
-      kind: 'action',
-      key: 'action:whats-new',
-      label: t('components.appHeader.whatsNew'),
-      icon: Sparkles,
-      run: () => handlers.navigate({ name: 'whats-new' }),
-    })
+    if (!isPublicDemo()) {
+      list.push({
+        kind: 'action',
+        key: 'action:whats-new',
+        label: t('components.appHeader.whatsNew'),
+        icon: Sparkles,
+        run: () => handlers.navigate({ name: 'whats-new' }),
+      })
+    }
     list.push({
       kind: 'action',
       key: 'action:customize-sidebar',
@@ -227,7 +230,7 @@ export function useCommandPaletteResults(query: Ref<string>, tab: Ref<PaletteTab
       key: 'action:settings',
       label: t('components.appHeader.settings'),
       icon: Settings,
-      run: () => handlers.navigate({ name: 'settings-libraries' }),
+      run: () => handlers.navigate({ name: isPublicDemo() ? 'settings-appearance-theme' : 'settings-libraries' }),
     })
     return list
   })
@@ -239,6 +242,7 @@ export function useCommandPaletteResults(query: Ref<string>, tab: Ref<PaletteTab
       permissions: userPermissions.value,
       isDemoRestricted: isDemoRestrictedAccount.value,
       showBookRequests: showBookRequests.value,
+      publicDemo: isPublicDemo(),
     })
     return searchSettingsNav(groups, trimmed.value, t).map(({ item, group }) => ({
       kind: 'setting' as const,

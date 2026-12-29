@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { routes } from '@/router'
-import { resolveRouteViewKey } from '@/router/view-key'
+import { isPdfReader, resolveRouteViewKey } from '@/router/view-key'
 
 function route(path: string, matchedPath: string, meta: Record<string, unknown> = {}): RouteLocationNormalizedLoaded {
   return { path, matched: [{ path: matchedPath }], meta } as unknown as RouteLocationNormalizedLoaded
 }
+
+describe('isPdfReader', () => {
+  it('only bypasses the route fade for PDF readers', () => {
+    const pdf = { ...route('/read/1/10', '/read/:bookId/:fileId'), name: 'reader', query: { format: 'pdf' } }
+    expect(isPdfReader(pdf)).toBe(true)
+    expect(isPdfReader({ ...pdf, name: 'dashboard' })).toBe(false)
+    expect(isPdfReader({ ...pdf, query: { format: 'epub' } })).toBe(false)
+  })
+})
 
 describe('resolveRouteViewKey', () => {
   it('keeps one key per matched route so param changes reuse the view', () => {

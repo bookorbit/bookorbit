@@ -6,6 +6,7 @@ import { join } from 'path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { closeE2EContext, createE2EContext, type Db, type E2EContext, waitForCondition } from '../app-harness';
+import { reclaimOwnership } from '../docker-ownership';
 
 const DEFAULT_CWA_IMAGE = 'crocodilestick/calibre-web-automated:v4.0.6';
 const ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -78,6 +79,7 @@ export async function createMigrationCalibreWebAutomatedE2EContext<TSourceFixtur
     cwa = await startCalibreWebAutomatedContainer({ configDir, cwaLibraryDir, ingestDir });
     await ensureRealProgressSchemas(cwa);
     await stopCalibreWebAutomatedContainer(cwa);
+    await reclaimOwnership(cwa.image, fixtureRoot);
 
     const appDatabasePath = join(configDir, 'app.db');
     const metadataDatabasePath = join(cwaLibraryDir, 'metadata.db');

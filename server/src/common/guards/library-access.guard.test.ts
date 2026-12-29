@@ -5,7 +5,7 @@ import { LibraryAccessGuard } from './library-access.guard';
 import { LibraryScopeRepository } from '../library-scope/library-scope.repository';
 import { LibraryScopeService } from '../library-scope/library-scope.service';
 import { EMPTY_CONTENT_FILTER_RULES } from '@bookorbit/types';
-import { LIBRARY_ACCESS_KEY } from '../decorators/require-library-access.decorator';
+import { KEY_LIBRARY_SCOPE_KEY, LIBRARY_ACCESS_KEY } from '../decorators/require-library-access.decorator';
 
 function makeUser(overrides: Partial<RequestUser> = {}): RequestUser {
   return {
@@ -40,11 +40,15 @@ function makeContext(user: RequestUser, params: Record<string, string> = {}): Ex
 function makeGuard(
   overrides: {
     required?: 'viewer' | 'editor' | 'owner' | undefined;
+    keyScoped?: boolean;
     row?: { accessLevel: 'viewer' | 'editor' | 'owner' } | undefined;
   } = {},
 ) {
   const reflector = {
-    getAllAndOverride: vi.fn((key: string) => (key === LIBRARY_ACCESS_KEY ? overrides.required : undefined)),
+    getAllAndOverride: vi.fn((key: string) => {
+      if (key === LIBRARY_ACCESS_KEY) return overrides.required;
+      return key === KEY_LIBRARY_SCOPE_KEY ? overrides.keyScoped : undefined;
+    }),
   };
   const findFirst = vi.fn().mockResolvedValue(overrides.row);
   const db = {
@@ -111,5 +115,48 @@ describe('LibraryAccessGuard', () => {
       row: { accessLevel: 'owner' },
     });
     await expect(guard.canActivate(makeContext(makeUser(), { libraryId: '5' }))).resolves.toBe(true);
+  });
+
+  describe('a route scoped by key only', () => {
+    function keyUser(libraryIds: readonly number[] | null): RequestUser {
+      return makeUser({
+        credential: { kind: 'api_key', keyId: 1, keyName: 'k', audience: 'api', access: 'write', libraryIds, ownerIsSuperuser: false },
+      });
+    }
+
+    it('refuses a key limited to other libraries, without reading the grant table', async () => {
+      const { guard, findFirst } = makeGuard({ keyScoped: true });
+
+      await expect(guard.canActivate(makeContext(keyUser([1, 2]), { id: '3' }))).rejects.toThrow(ForbiddenException);
+      await expect(guard.canActivate(makeContext(keyUser([]), { libraryId: '3' }))).rejects.toThrow(ForbiddenException);
+      expect(findFirst).not.toHaveBeenCalled();
+    });
+
+    it('lets a key reach a library it was given, and one with no limit reach any', async () => {
+      const { guard, findFirst } = makeGuard({ keyScoped: true });
+
+      await expect(guard.canActivate(makeContext(keyUser([1, 3]), { id: '3' }))).resolves.toBe(true);
+      await expect(guard.canActivate(makeContext(keyUser(null), { id: '3' }))).resolves.toBe(true);
+      expect(findFirst).not.toHaveBeenCalled();
+    });
+
+    it('asks nothing more of a signed-in user, who is held to the route permission alone', async () => {
+      const { guard, findFirst } = makeGuard({ keyScoped: true, row: undefined });
+
+      await expect(guard.canActivate(makeContext(makeUser(), { id: '3' }))).resolves.toBe(true);
+      expect(findFirst).not.toHaveBeenCalled();
+    });
+
+    it('still needs a library id to judge a limited key by', async () => {
+      const { guard } = makeGuard({ keyScoped: true });
+
+      await expect(guard.canActivate(makeContext(keyUser([1]), {}))).rejects.toThrow(BadRequestException);
+    });
+
+    it('leaves a route that is not marked alone', async () => {
+      const { guard } = makeGuard({ keyScoped: false });
+
+      await expect(guard.canActivate(makeContext(keyUser([1]), { id: '3' }))).resolves.toBe(true);
+    });
   });
 });

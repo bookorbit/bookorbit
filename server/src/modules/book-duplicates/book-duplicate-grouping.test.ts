@@ -72,4 +72,35 @@ describe('groupDuplicatePairs', () => {
 
     expect(Object.fromEntries(roots)).toEqual({ 5: 5, 6: 5 });
   });
+
+  describe('issues of one magazine', () => {
+    const issue = (bookId: number, orderDate: string | null, seriesIndex: string | null = null) => ({
+      bookId,
+      seriesId: 7,
+      seriesIndex,
+      seriesUnit: 'issue',
+      orderDate,
+    });
+    const group = (pairs: DuplicateGroupingPair[], positions: ReturnType<typeof issue>[]) =>
+      Object.fromEntries(groupDuplicatePairs(pairs, positions));
+
+    it('are copies at one date and apart at two, with no number on either', () => {
+      expect(group([exact(1, 2), exact(1, 3)], [issue(1, '1928-07-01'), issue(2, '1928-07-01'), issue(3, '1928-08-01')])).toEqual({ 1: 1, 2: 1 });
+    });
+
+    it('are compared by number while one has no date', () => {
+      expect(group([exact(1, 2)], [issue(1, '1928-07-01', '4'), issue(2, null, '4')])).toEqual({ 1: 1, 2: 1 });
+      expect(group([exact(1, 2)], [issue(1, '1928-07-01', '4'), issue(2, null, '5')])).toEqual({});
+    });
+
+    it('never join two dates through an undated copy of the number they share', () => {
+      const positions = [issue(1, '1928-07-01', '4'), issue(2, '1929-07-01', '4'), issue(3, null, '4')];
+
+      expect(group([fuzzy(1, 3, 0.95), fuzzy(2, 3, 0.91)], positions)).toEqual({ 1: 1, 3: 1 });
+    });
+
+    it('of two magazines share no dates', () => {
+      expect(group([exact(1, 2)], [issue(1, '1928-07-01'), { ...issue(2, '1929-01-01'), seriesId: 8 }])).toEqual({ 1: 1, 2: 1 });
+    });
+  });
 });

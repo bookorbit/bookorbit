@@ -40,6 +40,17 @@ async function fetchPreferences(): Promise<boolean> {
 }
 
 export function useCoverSearchPreferences() {
+  async function loadAvailableProviders(): Promise<string[]> {
+    try {
+      const response = await api('/api/v1/books/cover/providers')
+      if (!response.ok) return []
+      const providers: unknown = await response.json()
+      return Array.isArray(providers) ? providers.filter((provider): provider is string => typeof provider === 'string') : []
+    } catch {
+      return []
+    }
+  }
+
   async function load(): Promise<boolean> {
     if (hasLoaded) return true
     inFlightLoad ??= fetchPreferences().finally(() => {
@@ -73,5 +84,5 @@ export function useCoverSearchPreferences() {
     }
   }
 
-  return { defaultProvider, isLoading, isSaving, load, update }
+  return { defaultProvider, isLoading, isSaving, load, update, loadAvailableProviders }
 }

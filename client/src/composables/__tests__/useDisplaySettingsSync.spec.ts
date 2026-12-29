@@ -423,4 +423,27 @@ describe('useDisplaySettingsSync', () => {
 
     expect(displaySettings.useDisplaySettings().openHighlightsInPeek.value).toBe(true)
   })
+
+  it('loads and syncs the book card primary action', async () => {
+    vi.useFakeTimers()
+    const { apiMock, displaySettings, sync } = await loadModules()
+    apiMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ settings: validDisplayPreferences({ bookCardPrimaryAction: 'peek' }) }),
+    })
+    apiMock.mockResolvedValue({ ok: true })
+
+    sync.initDisplaySettingsSync()
+    await sync.loadDisplaySettingsFromServer()
+    const { bookCardPrimaryAction } = displaySettings.useDisplaySettings()
+    expect(bookCardPrimaryAction.value).toBe('peek')
+
+    bookCardPrimaryAction.value = 'read'
+    await vi.advanceTimersByTimeAsync(1500)
+
+    expect(apiMock).toHaveBeenLastCalledWith(
+      '/api/v1/user-preferences/display',
+      expect.objectContaining({ method: 'PUT', body: expect.stringContaining('"bookCardPrimaryAction":"read"') }),
+    )
+  })
 })

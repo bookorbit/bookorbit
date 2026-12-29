@@ -15,6 +15,7 @@ const ALLOWED: Record<string, string> = {
   'modules/user/user.repository.ts': 'administrator user management',
   'modules/auth/auth.service.ts': 'default library grants written at registration',
   'modules/notification/notification.repository.ts': 'fan-out: which users a notification reaches',
+  'modules/notification/channels/channel-reader.repository.ts': 'fan-out: which readers a message to their own channel may reach',
   'modules/scanner/scanner.repository.ts': 'fan-out: which users see a scan event',
   'modules/book-move/book-move.repository.ts': 'fan-out: which readers lose access when books move',
   'modules/book-merge/book-merge.repository.ts': 'fan-out: which readers a merge affects',

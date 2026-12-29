@@ -2,12 +2,15 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { EpubDomService } from './epub-dom.service';
-import { collapsedRangeToCfi } from './position-converter.core';
+import { chapterIndexFromSpineStep, parseCfi } from './cfi.utils';
+import { cfiRangeToCollapsed, collapsedRangeToCfi } from './position-converter.core';
+import { buildQuoteSearchText, findQuote, type QuoteMatch, quoteKey, sourceLengthOfLetters } from './quote-locator.core';
 import {
   buildLocateIndex,
   findDensestMatch,
   LOCATE_MIN_QUERY_WORDS,
   LocateBookIndex,
+  type LocatedRange,
   prepareRecognisedText,
   resolveLocatedRange,
   tokenizeWords,
@@ -24,6 +27,22 @@ const CLOSING_PUNCTUATION = /^[.,;:!?"'”’»)\]]$/u;
 
 export type TextLocateOutcome =
   { status: 'matched'; chapterIndex: number; cfi: string; confidence: number; excerpt: string } | { status: 'no_match' } | { status: 'unavailable' };
+
+/** Searching is synchronous, so a long list gives other requests a turn this often. */
+const QUOTES_PER_TURN = 20;
+
+export interface SavedQuote {
+  text: string;
+  /** Where the quote was, if its source recorded that. Used only when the same words are there. */
+  cfi?: string | null;
+}
+
+export interface QuotePlace {
+  cfi: string;
+  chapterIndex: number;
+  /** `exact`: the same words, in the one place they occur. `repaired`: the likeliest place. */
+  status: 'exact' | 'repaired';
+}
 
 @Injectable()
 export class TextLocatorService {
@@ -68,6 +87,72 @@ export class TextLocatorService {
       confidence: Math.round(candidate.share * 100) / 100,
       excerpt: excerptOf(doc.index.extractCollapsed(startCp, endCp)),
     };
+  }
+
+  /**
+   * Finds each saved quote in an EPUB or KEPUB file. A null place means the quote is not in the text,
+   * or is a short phrase that occurs more than once. Null for the whole list when the file has no
+   * text to search.
+   */
+  async placeQuotes(bookFileId: number, quotes: readonly SavedQuote[]): Promise<(QuotePlace | null)[] | null> {
+    const index = await this.indexFor(bookFileId);
+    if (!index) return null;
+    const search = buildQuoteSearchText(index.words);
+    const places: (QuotePlace | null)[] = Array.from({ length: quotes.length }, () => null);
+    const found: { at: number; match: QuoteMatch; range: LocatedRange }[] = [];
+
+    for (const [at, quote] of quotes.entries()) {
+      if (at > 0 && at % QUOTES_PER_TURN === 0) await new Promise((resolve) => setImmediate(resolve));
+      const words = tokenizeWords(quote.text).words;
+      if (words.length === 0) continue;
+      places[at] = quote.cfi ? await this.verifiedPlace(bookFileId, quote.cfi, quote.text) : null;
+      if (places[at]) continue;
+      const match = findQuote(index, search, words);
+      const range = match && resolveLocatedRange(index, match);
+      if (match && range) found.push({ at, match, range });
+    }
+
+    // Only a few parsed chapters stay in memory, so each one is opened once for all its quotes.
+    found.sort((a, b) => a.range.chapterIndex - b.range.chapterIndex);
+    for (const { at, match, range } of found) {
+      places[at] = await this.placeOf(bookFileId, index, match, range, quotes[at].text);
+    }
+    return places;
+  }
+
+  private async verifiedPlace(bookFileId: number, cfi: string, text: string): Promise<QuotePlace | null> {
+    const chapterIndex = chapterIndexFromSpineStep(parseCfi(cfi)?.spineStep ?? null);
+    if (chapterIndex === null) return null;
+    const doc = await this.epubDom.getChapter(bookFileId, chapterIndex);
+    const range = doc && cfiRangeToCollapsed(doc, cfi);
+    if (!range || quoteKey(doc.index.extractCollapsed(range.startCp, range.endCp)) !== quoteKey(text)) return null;
+    return { cfi, chapterIndex, status: 'exact' };
+  }
+
+  private async placeOf(
+    bookFileId: number,
+    index: LocateBookIndex,
+    match: QuoteMatch,
+    range: LocatedRange,
+    text: string,
+  ): Promise<QuotePlace | null> {
+    const { chapterIndex } = range;
+    const doc = await this.epubDom.getChapter(bookFileId, chapterIndex);
+    if (!doc || range.endCp > doc.index.collapsedCpLength) return null;
+    const length = doc.index.collapsedCpLength;
+    const char = (cp: number) => doc.index.extractCollapsed(cp, cp + 1);
+    const word = (at: number) => doc.index.extractCollapsed(index.starts[at], index.ends[at]);
+
+    let { startCp, endCp } = range;
+    if (match.skipStart > 0) startCp += sourceLengthOfLetters(word(match.firstWord), match.skipStart);
+    if (match.takeEnd !== null) endCp = index.starts[match.lastWord] + sourceLengthOfLetters(word(match.lastWord), match.takeEnd);
+    // Words carry no punctuation, so take in what the quote itself starts and ends with.
+    const trimmed = text.trim();
+    if (OPENING_PUNCTUATION.test([...trimmed][0] ?? '')) while (startCp > 0 && OPENING_PUNCTUATION.test(char(startCp - 1))) startCp -= 1;
+    if (CLOSING_PUNCTUATION.test([...trimmed].at(-1) ?? '')) while (endCp < length && CLOSING_PUNCTUATION.test(char(endCp))) endCp += 1;
+
+    const cfi = collapsedRangeToCfi(doc, chapterIndex, startCp, endCp);
+    return cfi ? { cfi, chapterIndex, status: match.status } : null;
   }
 
   private async indexFor(bookFileId: number): Promise<LocateBookIndex | null> {

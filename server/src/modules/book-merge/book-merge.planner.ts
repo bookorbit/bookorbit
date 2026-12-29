@@ -28,7 +28,7 @@ import {
   type CoverMedium,
 } from '@bookorbit/types';
 
-import { buildNameExcludeMatcher } from '../../common/fs-walk.utils';
+import { buildPathExcludeMatcher } from '../../common/fs-walk.utils';
 import { FileLockService, bookOperationLockKey } from '../../common/services/file-lock.service';
 import { LibraryOperationGate, type LibraryOperationLease } from '../../common/services/library-operation-gate.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -147,13 +147,6 @@ interface DiskInfo {
 
 function isFilePerBook(book: Pick<MergeBookRow, 'organizationMode'>): boolean {
   return book.organizationMode === 'book_per_file';
-}
-
-/** True when the scanner would skip this path: a segment below the library folder matches an exclude pattern. */
-function isExcludedPath(libraryFolderPath: string, absolutePath: string, excluded: (name: string) => boolean): boolean {
-  return relative(libraryFolderPath, absolutePath)
-    .split(sep)
-    .some((segment) => segment !== '' && excluded(segment));
 }
 
 function passesFilter(rules: ContentFilterRules, tagIds: ReadonlySet<number>, genreIds: ReadonlySet<number>): boolean {
@@ -834,7 +827,7 @@ export class BookMergePlanner {
     if (file.role === 'content' && allowed.length > 0 && (!file.format || !allowed.includes(file.format.toLowerCase()))) {
       blockers.push({ code: 'FORMAT_NOT_ALLOWED', bookId: book.id, libraryId: library.id, format: file.format ?? '' });
     }
-    if (isExcludedPath(destination.libraryFolderPath, to, buildNameExcludeMatcher(library.excludePatterns))) {
+    if (buildPathExcludeMatcher(destination.libraryFolderPath, library.excludePatterns)(to)) {
       blockers.push({ code: 'PATH_EXCLUDED', bookId: book.id, libraryId: library.id, relPath: relative(destination.libraryFolderPath, to) });
     }
   }
@@ -862,7 +855,8 @@ export class BookMergePlanner {
     library: MergeLibraryRow,
     blockers: BookMergeBlocker[],
   ): Promise<void> {
-    const excluded = buildNameExcludeMatcher(library.excludePatterns);
+    const excluded = buildPathExcludeMatcher(book.libraryFolderPath, library.excludePatterns);
+    if (excluded(book.folderPath)) return;
     const allowed = library.allowedFormats.map((format) => format.toLowerCase());
     const found: string[] = [];
     let seen = 0;
@@ -875,8 +869,8 @@ export class BookMergePlanner {
       }
       for (const entry of dirEntries) {
         if (seen >= LEFTOVER_SCAN_LIMIT) return;
-        if (excluded(entry.name)) continue;
         const path = join(directory, entry.name);
+        if (excluded(path)) continue;
         if (entry.isDirectory()) {
           await walk(path);
           continue;

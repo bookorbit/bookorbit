@@ -1,4 +1,6 @@
-import { boolean, index, integer, pgTable, real, serial, text, timestamp, unique, varchar } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, real, serial, text, timestamp, unique, uuid, varchar } from 'drizzle-orm/pg-core';
+
+import type { EntityType } from '@bookorbit/types';
 
 import { users } from './auth';
 
@@ -81,3 +83,59 @@ export const entityDuplicateScanStatus = pgTable('entity_duplicate_scan_status',
 });
 
 export type EntityDuplicateScanStatus = typeof entityDuplicateScanStatus.$inferSelect;
+
+/** A name that arrives with a book and what it becomes: one name after a merge, several after a split. */
+export const nameRules = pgTable(
+  'name_rules',
+  {
+    id: serial('id').primaryKey(),
+    kind: varchar('kind', { length: 50 }).$type<EntityType>().notNull(),
+    fromName: varchar('from_name', { length: 500 }).notNull(),
+    /** `fromName` with spaces and capitals evened out, which is how arriving names are matched. */
+    fromKey: varchar('from_key', { length: 500 }).notNull(),
+    toNames: text('to_names').array().notNull(),
+    createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('name_rules_kind_from_key_unique').on(t.kind, t.fromKey),
+    index('name_rules_created_at_idx').on(t.createdAt, t.id),
+    index('name_rules_created_by_idx').on(t.createdBy),
+  ],
+);
+
+export type NameRuleRow = typeof nameRules.$inferSelect;
+export type NewNameRuleRow = typeof nameRules.$inferInsert;
+
+/** What a merge took away, kept for a day so it can be put back. */
+export const nameUndos = pgTable(
+  'name_undos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: varchar('kind', { length: 50 }).$type<EntityType>().notNull(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    snapshot: jsonb('snapshot').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('name_undos_expires_at_idx').on(t.expiresAt), index('name_undos_user_id_idx').on(t.userId)],
+);
+
+export type NameUndoRow = typeof nameUndos.$inferSelect;
+
+/** When a genre on the metadata blocklist was blocked. The blocklist itself stays in the metadata settings. */
+export const genreBlocks = pgTable(
+  'genre_blocks',
+  {
+    /** The genre in lower case, as the blocklist compares it. */
+    token: varchar('token', { length: 200 }).primaryKey(),
+    booksChanged: integer('books_changed').notNull().default(0),
+    blockedBy: integer('blocked_by').references(() => users.id, { onDelete: 'set null' }),
+    blockedAt: timestamp('blocked_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('genre_blocks_blocked_by_idx').on(t.blockedBy)],
+);
+
+export type GenreBlockRow = typeof genreBlocks.$inferSelect;

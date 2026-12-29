@@ -16,6 +16,10 @@ export interface StageCounters {
 
 export type RunStateCheck = (force?: boolean) => Promise<void>;
 
+export function importedReadingSessionPrefix(sourceType: string): string {
+  return `${sourceType}:rs:`;
+}
+
 export class RunInterruptedError extends Error {
   constructor(
     readonly runId: number,

@@ -26,6 +26,7 @@ function makeRow(overrides: Partial<HubAnnotationRow> = {}): HubAnnotationRow {
     cfiExtras: null,
     bookTitle: 'Test Book',
     author: null,
+    isbn: null,
     jumpFileId: 10,
     pageno: null,
     xpointer: null,
@@ -86,16 +87,19 @@ describe('AnnotationExportService', () => {
   });
 
   it('escapes CSV fields containing quotes, commas and newlines', () => {
-    const rows = [makeRow({ text: 'He said "hi", twice\nand left', note: 'plain', author: 'Ada "A.J." Parker, Jo Reed' }), makeRow({ id: 2 })];
+    const rows = [
+      makeRow({ text: 'He said "hi", twice\nand left', note: 'plain', author: 'Ada "A.J." Parker, Jo Reed', isbn: '9780141439587' }),
+      makeRow({ id: 2 }),
+    ];
 
     const result = service.export(rows, 'csv', 'book-20');
 
     expect(result.contentType).toContain('csv');
     expect(result.content).toContain('"He said ""hi"", twice\nand left"');
     const [header, authoredRow, anonymousRow] = result.content.split('\r\n');
-    expect(header).toBe('book,chapter,text,note,color,style,origin,page,cfi,xpointer,highlightedAt,createdAt,author');
-    expect(authoredRow).toMatch(/,"Ada ""A\.J\."" Parker, Jo Reed"$/);
-    expect(anonymousRow).toMatch(/,$/);
+    expect(header).toBe('book,chapter,text,note,color,style,origin,page,cfi,xpointer,highlightedAt,createdAt,author,isbn');
+    expect(authoredRow).toMatch(/,"Ada ""A\.J\."" Parker, Jo Reed",9780141439587$/);
+    expect(anonymousRow).toMatch(/,,$/);
   });
 
   it('renders JSON with stable fields', () => {
@@ -112,6 +116,7 @@ describe('AnnotationExportService', () => {
       cfi: 'epubcfi(/6/2!/4/2,/1:0,/1:5)',
     });
     expect(parsed[1]).toHaveProperty('author', null);
+    expect(parsed[1]).toHaveProperty('isbn', null);
   });
 
   it('exports source time and KOReader position while preserving ingestion time', () => {

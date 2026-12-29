@@ -47,7 +47,7 @@ jobs:
       checks: write
     services:
       postgres:
-        image: pgvector/pgvector:pg18
+        image: pgvector/pgvector:pg18-trixie
         env:
           POSTGRES_USER: bookorbit
           POSTGRES_PASSWORD: bookorbit
@@ -70,12 +70,22 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           prefetch: "true"
 
+      # The server shells out to these and the runner image ships neither.
+      - name: Install media tools
+        run: |
+          # A third-party source on the runner image can refuse the update; these packages come from Ubuntu's.
+          sudo apt-get update || echo "::warning::apt-get update failed for a package source"
+          sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils
+
       - name: Install DjVuLibre tools
         if: inputs.suite-id == 'djvu-reader' || inputs.suite-id == 'all'
-        run: sudo apt-get update && sudo apt-get install -y djvulibre-bin util-linux
+        run: sudo apt-get install -y djvulibre-bin util-linux
 
       - name: Run e2e suite
         shell: bash
+        env:
+          # Unset, the server falls back to /data, which the runner user cannot create.
+          APP_DATA_PATH: ${{ runner.temp }}/bookorbit-data
         run: |
           if [ -n "${{ inputs.vitest-args }}" ]; then
             pnpm run e2e:run -- ${{ inputs.suite-id }} ${{ inputs.vitest-args }}

@@ -1,3 +1,4 @@
+import { createCapturingDb } from '../../common/test-utils/capture-sql-db';
 import { RecommendationRepository } from './recommendation.repository';
 
 type SelectStep = {
@@ -196,19 +197,32 @@ describe('RecommendationRepository', () => {
   });
 
   it('returns id and trimmed name for getSeriesIdentity', async () => {
-    const { db } = makeDb([{ terminal: 'limit', result: [{ seriesId: 88, seriesName: '  Dune Saga  ' }] }]);
+    const { db } = makeDb([{ terminal: 'limit', result: [{ seriesId: 88, seriesName: '  Dune Saga  ', kind: 'books', orderDate: null }] }]);
     const repo = new RecommendationRepository(db);
 
     const result = await repo.getSeriesIdentity(7);
 
-    expect(result).toEqual({ id: 88, name: 'Dune Saga' });
+    expect(result).toEqual({ id: 88, name: 'Dune Saga', kind: 'books', orderDate: null });
+  });
+
+  it('returns the date an issue has in its magazine with the identity', async () => {
+    const { db } = makeDb([
+      { terminal: 'limit', result: [{ seriesId: 88, seriesName: 'Amazing Stories', kind: 'periodical', orderDate: '1928-07-01' }] },
+    ]);
+
+    expect(await new RecommendationRepository(db).getSeriesIdentity(7)).toEqual({
+      id: 88,
+      name: 'Amazing Stories',
+      kind: 'periodical',
+      orderDate: '1928-07-01',
+    });
   });
 
   it('returns identity with null name when series name is empty or whitespace', async () => {
-    const { db } = makeDb([{ terminal: 'limit', result: [{ seriesId: 88, seriesName: '   ' }] }]);
+    const { db } = makeDb([{ terminal: 'limit', result: [{ seriesId: 88, seriesName: '   ', kind: 'books', orderDate: null }] }]);
     const repo = new RecommendationRepository(db);
 
-    expect(await repo.getSeriesIdentity(7)).toEqual({ id: 88, name: null });
+    expect(await repo.getSeriesIdentity(7)).toEqual({ id: 88, name: null, kind: 'books', orderDate: null });
   });
 
   it('returns empty series books when libraryIds is empty', async () => {
@@ -301,6 +315,118 @@ describe('RecommendationRepository', () => {
         isComic: false,
       },
     ]);
+  });
+
+  describe('the shelf of a magazine', () => {
+    async function shelfQuery(orderDate: string | null) {
+      const { db, queries } = createCapturingDb();
+      await new RecommendationRepository(db as never).findSeriesBooks(
+        88,
+        [3],
+        undefined,
+        { userId: 1, openBookId: 70 },
+        { openBookId: 70, orderDate },
+      );
+      // The reader's id comes first, in the columns that pick an edition.
+      return { sql: queries[0]!.sql.replace(/\s+/g, ' '), params: queries[0]!.params.filter((param) => param !== 1) };
+    }
+
+    const SAME_DATE_PLACES = /WITH placed AS \(select .*?row_number\(\) OVER \(ORDER BY .*?"books"."id" asc\) as "place".*?\), open AS/;
+    const WITHIN_REACH = /placed.place BETWEEN open.place - \$\d+::int AND open.place \+ \$\d+::int/;
+
+    it('takes the issues placed beside a dated one on its own date, and 25 of another date on either side', async () => {
+      const { sql, params } = await shelfQuery('1928-07-01');
+
+      const [sameDate, before, after] = sql.slice(sql.indexOf('"books"."id" in (')).split(' UNION ALL ');
+      expect(sameDate).toMatch(SAME_DATE_PLACES);
+      expect(sameDate).toMatch(/"book_metadata"."series_order_date" = \$\d+/);
+      expect(sameDate).toMatch(WITHIN_REACH);
+      expect(before).toMatch(
+        /"book_metadata"."series_order_date" < \$\d+\) order by "book_metadata"."series_order_date" desc, "books"."id" asc limit \$\d+\)/,
+      );
+      expect(after).toMatch(
+        /\("book_metadata"."series_order_date" > \$\d+ or "book_metadata"."series_order_date" is null\)\) order by "book_metadata"."series_order_date" asc, "books"."id" asc limit \$\d+\)/,
+      );
+      expect(params).toEqual([3, 88, '1928-07-01', 70, 25, 25, 3, 88, '1928-07-01', 25, 3, 88, '1928-07-01', 25, 101]);
+    });
+
+    it('takes the issues placed beside an undated one, and the newest dated ones', async () => {
+      const { sql, params } = await shelfQuery(null);
+
+      const [undated, dated, ...others] = sql.slice(sql.indexOf('"books"."id" in (')).split(' UNION ALL ');
+      expect(undated).toMatch(SAME_DATE_PLACES);
+      expect(undated).toMatch(/"book_metadata"."series_order_date" is null/);
+      expect(undated).toMatch(WITHIN_REACH);
+      expect(dated).toMatch(
+        /"book_metadata"."series_order_date" is not null\) order by "book_metadata"."series_order_date" desc, "books"."id" asc limit/,
+      );
+      expect(others).toEqual([]);
+      expect(params).toEqual([3, 88, 70, 25, 25, 3, 88, 25, 101]);
+    });
+
+    it.each([
+      ['in the middle of a year of undated scans', 60, 25],
+      ['at the start', 0, 0],
+      ['at the end', 100, 49],
+    ])('keeps the open issue on its shelf %s', async (_case, place, shownAt) => {
+      const around = { terminal: 'limit' as const, result: [] };
+      const issues = Array.from({ length: 101 }, (_, index) => ({ bookId: index + 1, title: null, coverSource: null, primaryFormat: 'pdf' }));
+      const { db } = makeDb([
+        { terminal: 'limit' as const, result: issues },
+        ...Array.from({ length: 3 }, () => around),
+        { terminal: 'where' as const, result: [] },
+      ]);
+
+      const shelf = await new RecommendationRepository(db).findSeriesBooks(88, [3], undefined, undefined, {
+        openBookId: place + 1,
+        orderDate: '1928-01-01',
+      });
+
+      expect(shelf).toHaveLength(50);
+      expect(shelf.findIndex((issue) => issue.bookId === place + 1)).toBe(shownAt);
+    });
+
+    it('says which issue each book is, and says nothing of issues in a book series', async () => {
+      const row = {
+        bookId: 70,
+        title: null,
+        coverAspectRatio: '2/3',
+        seriesIndex: '4',
+        coverSource: null,
+        primaryFormat: 'pdf',
+        publishedDate: '1928-07-01',
+        publishedYear: 1928,
+        publishedDatePrecision: 'month',
+        issueEndDate: null,
+        issueNumberEnd: null,
+        issueLabel: null,
+        issueSpecial: null,
+        seriesVolumeIndex: '3',
+      };
+      const shelf = { terminal: 'limit' as const, result: [row] };
+      const noAuthors = { terminal: 'where' as const, result: [] };
+      const around = { terminal: 'limit' as const, result: [] };
+
+      const books = makeDb([shelf, noAuthors]);
+      const [inSeries] = await new RecommendationRepository(books.db).findSeriesBooks(88, [3]);
+      expect(inSeries).not.toHaveProperty('issue');
+
+      const magazine = makeDb([shelf, around, around, around, noAuthors]);
+      const [inMagazine] = await new RecommendationRepository(magazine.db).findSeriesBooks(88, [3], undefined, undefined, {
+        openBookId: 70,
+        orderDate: '1928-07-01',
+      });
+      expect(inMagazine!.issue).toEqual({
+        date: '1928-07-01',
+        precision: 'month',
+        endDate: null,
+        number: '4',
+        numberEnd: null,
+        volume: '3',
+        label: null,
+        special: false,
+      });
+    });
   });
 
   it('returns empty author books when libraryIds is empty', async () => {
@@ -421,6 +547,34 @@ describe('RecommendationRepository', () => {
 
     expect(result.map((book) => book.bookId)).toEqual([11, 12]);
     expect(chains[1].limit).toHaveBeenCalledWith(100);
+  });
+
+  it('groups author books by the same title key expression used in orderBy', async () => {
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const dialect = new PgDialect();
+    for (const [titleOrder, expectedColumn] of [
+      ['library', '"book_metadata"."sort_title_key"'],
+      ['original', '"book_metadata"."title_key"'],
+    ] as const) {
+      const { db, chains } = makeDb([
+        { terminal: 'where', result: undefined },
+        { terminal: 'limit', result: [] },
+      ]);
+      const repo = new RecommendationRepository(db);
+
+      await repo.findAuthorBooks(1, [3], undefined, { userId: 7, openBookId: 1, titleOrder });
+
+      const groupByArgs = chains[1].groupBy.mock.calls[0] ?? [];
+      const orderByArgs = chains[1].orderBy.mock.calls[0] ?? [];
+      const groupBySql = groupByArgs.map((arg: unknown) =>
+        typeof arg === 'object' && arg !== null && 'queryChunks' in arg ? dialect.sqlToQuery(arg as never).sql : '',
+      );
+      const orderBySql = orderByArgs.map((arg: unknown) =>
+        typeof arg === 'object' && arg !== null && 'queryChunks' in arg ? dialect.sqlToQuery(arg as never).sql : '',
+      );
+      expect(groupBySql).toContain(expectedColumn);
+      expect(orderBySql.some((fragment: string) => fragment.includes(expectedColumn))).toBe(true);
+    }
   });
 
   it('returns author books with empty authorNames when no authors exist', async () => {

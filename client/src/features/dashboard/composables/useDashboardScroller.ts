@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import {
   DASHBOARD_SCROLLER_BATCH_MAX,
   type BookCard,
+  type DashboardIssueStack,
   type ScrollerType,
   type DashboardScrollerBatchRequest,
   type DashboardScrollerBatchResponse,
@@ -10,6 +11,8 @@ import {
 } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { useBookProgressRefresh } from '@/features/book/composables/useBookProgressRefresh'
+import { useCollections } from '@/features/collection/composables/useCollections'
+import { listIdField } from '../lib/list-shelf'
 
 type PendingScrollerRequest = {
   item: DashboardScrollerBatchRequest['items'][number]
@@ -54,7 +57,7 @@ async function flushBatch(): Promise<void> {
   }
 }
 
-function requestScroller(type: ScrollerType, limit: number, smartScopeId?: number): Promise<DashboardScrollerBatchResult> {
+function requestScroller(type: ScrollerType, limit: number, listId?: number): Promise<DashboardScrollerBatchResult> {
   return new Promise((resolve, reject) => {
     requestSequence += 1
     pendingRequests.push({
@@ -62,7 +65,8 @@ function requestScroller(type: ScrollerType, limit: number, smartScopeId?: numbe
         id: String(requestSequence),
         type,
         limit,
-        ...(type === 'smart-scope' && smartScopeId ? { smartScopeId } : {}),
+        ...listIdField(type, listId),
+        ...(type === 'recently-added' ? { stackIssues: true } : {}),
       },
       resolve,
       reject,
@@ -71,17 +75,26 @@ function requestScroller(type: ScrollerType, limit: number, smartScopeId?: numbe
   })
 }
 
-export function useDashboardScroller(type: ScrollerType, limit = 20, smartScopeId?: number) {
+/** `listId` is the Smart Scope or collection a shelf of that type shows. */
+export function useDashboardScroller(type: ScrollerType, limit = 20, listId?: number) {
   const books = ref<BookCard[]>([])
+  /** Issues of a magazine that arrived together, by the book whose cover they stand behind. */
+  const stacks = ref<ReadonlyMap<number, DashboardIssueStack>>(new Map())
   const loading = ref(true)
   const error = ref(false)
 
   async function load() {
     loading.value = true
     error.value = false
+    await update()
+  }
+
+  /** Swaps the covers in place, for a change the reader made on the page and is looking at. */
+  async function update() {
     try {
-      const result = await requestScroller(type, limit, smartScopeId)
+      const result = await requestScroller(type, limit, listId)
       books.value = result.books
+      stacks.value = new Map((result.stacks ?? []).map((stack) => [stack.bookId, stack]))
       error.value = result.failed
     } catch {
       error.value = true
@@ -91,6 +104,11 @@ export function useDashboardScroller(type: ScrollerType, limit = 20, smartScopeI
   }
 
   useBookProgressRefresh(load)
+  if (type === 'collection') {
+    useCollections().onBookMembershipChanged((collectionId) => {
+      if (collectionId === listId) void update()
+    })
+  }
   onMounted(load)
-  return { books, loading, error, refresh: load }
+  return { books, stacks, loading, error, refresh: load }
 }

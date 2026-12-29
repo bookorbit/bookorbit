@@ -124,6 +124,7 @@ function makeRepo(): RepoMock {
     deleteState: vi.fn().mockResolvedValue(undefined),
     findStateByAnnotationAndDevice: vi.fn().mockResolvedValue(null),
     upsertPosition: vi.fn().mockResolvedValue(undefined),
+    recordXpointerFailures: vi.fn().mockResolvedValue(undefined),
     findPositionsByAnnotationIds: vi.fn().mockResolvedValue([]),
     findExternalKeyForAnnotation: vi.fn().mockResolvedValue(null),
     findStatesBySourceForBook: vi.fn().mockResolvedValue([]),
@@ -433,6 +434,34 @@ describe('AnnotationSyncService', () => {
   });
 
   describe('cross-device and derived matches', () => {
+    it.each(['shared key', 'moved range'])('keeps the current server version pending after an older note matches by %s', async (match) => {
+      const annotation = makeAnnotationRow({ version: 3, note: 'Newer note', contentUpdatedAt: new Date('2026-06-05T10:00:00Z') });
+      const position = makePositionRow();
+      repo.findDevicePosition.mockResolvedValue(position);
+      repo.applyContentPatch.mockResolvedValue(4);
+      if (match === 'shared key') {
+        repo.findStateByKeyAnyDevice.mockResolvedValue({ annotation, state: makeStateRow() });
+      } else {
+        repo.findCanonicalByDeviceDatetime.mockResolvedValue([{ annotation, position }]);
+      }
+      const incoming = makeIncoming({
+        note: 'Older note',
+        editedAt: new Date('2026-06-04T10:00:00Z'),
+        ...(match === 'moved range' ? { pos0: '/body/DocFragment[8]/body/p[12]/text().5' } : {}),
+      });
+
+      await ingest(service, [incoming]);
+
+      expect(repo.insertState).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lastAppliedVersion: match === 'shared key' ? 2 : 3,
+          deviceContent: expect.objectContaining({ note: 'Older note' }),
+        }),
+        TX,
+      );
+      expect(repo.applyContentPatch.mock.calls.every(([, patch]) => !('note' in patch))).toBe(true);
+    });
+
     it('links a second device to an existing annotation via the shared key', async () => {
       repo.findStateByKeyAnyDevice.mockResolvedValue({
         state: makeStateRow({ deviceId: 'other-device' }),
@@ -784,14 +813,15 @@ describe('AnnotationSyncService', () => {
       repo.findEditCandidates.mockResolvedValue([{ state: makeStateRow({ id: 2 }), annotation: makeAnnotationRow({ id: 12 }) }]);
       repo.findAddCandidates.mockResolvedValue([makeAnnotationRow({ id: 13 })]);
 
-      const result = await service.computePushDown(USER_ID, 'koreader', DEVICE_ID, BOOK_ID, 10);
+      const target = { bookFileId: BOOK_FILE_ID, converterVersion: 1 };
+      const result = await service.computePushDown(USER_ID, 'koreader', DEVICE_ID, BOOK_ID, 10, target);
 
       expect(result.deletes).toHaveLength(1);
       expect(result.edits).toHaveLength(1);
       expect(result.adds).toHaveLength(1);
       expect(result.more).toBe(false);
-      expect(repo.findEditCandidates).toHaveBeenCalledWith(USER_ID, 'koreader', DEVICE_ID, BOOK_ID, 10);
-      expect(repo.findAddCandidates).toHaveBeenCalledWith(USER_ID, 'koreader', DEVICE_ID, BOOK_ID, 9, ['xpointer', 'cfi']);
+      expect(repo.findEditCandidates).toHaveBeenCalledWith(USER_ID, 'koreader', DEVICE_ID, BOOK_ID, 10, target);
+      expect(repo.findAddCandidates).toHaveBeenCalledWith(USER_ID, 'koreader', DEVICE_ID, BOOK_ID, 9, ['xpointer', 'cfi'], target);
     });
 
     it('requests KOReader-compatible positions before add pagination', async () => {
@@ -803,13 +833,13 @@ describe('AnnotationSyncService', () => {
       const result = await service.computePushDown(USER_ID, 'koreader', DEVICE_ID, BOOK_ID, 100);
 
       expect(result.adds.map((row) => row.id)).toEqual([500]);
-      expect(repo.findAddCandidates).toHaveBeenCalledWith(USER_ID, 'koreader', DEVICE_ID, BOOK_ID, 101, ['xpointer', 'cfi']);
+      expect(repo.findAddCandidates).toHaveBeenCalledWith(USER_ID, 'koreader', DEVICE_ID, BOOK_ID, 101, ['xpointer', 'cfi'], undefined);
     });
 
     it('does not filter Kobo add candidates by KOReader position formats', async () => {
       await service.computePushDown(USER_ID, 'kobo', DEVICE_ID, BOOK_ID, 10);
 
-      expect(repo.findAddCandidates).toHaveBeenCalledWith(USER_ID, 'kobo', DEVICE_ID, BOOK_ID, 11, undefined);
+      expect(repo.findAddCandidates).toHaveBeenCalledWith(USER_ID, 'kobo', DEVICE_ID, BOOK_ID, 11, undefined, undefined);
     });
 
     it('reports more when a category overflows the remaining budget', async () => {

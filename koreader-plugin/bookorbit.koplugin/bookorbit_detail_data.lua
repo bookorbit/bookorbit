@@ -429,7 +429,8 @@ end
 -- ---------------------------------------------------------------- action
 
 -- The page's one action, with shorter labels for narrow buttons.
--- state: on_device, status, pct, offline, downloading = { pct, done, total }.
+-- state: on_device, status, pct, offline, waiting, files_unknown,
+-- downloading = { pct, done, total }.
 function DetailData.primary(state, usable, other)
     if state.downloading then
         return { kind = "downloading", icon = "download", pct = state.downloading.pct, sub = state.downloading.sub }
@@ -443,7 +444,7 @@ function DetailData.primary(state, usable, other)
         return { kind = "start", icon = "book-open", labels = { _("Start reading"), _.pgettext("Action", "Read") } }
     end
     local file = usable[1]
-    if not file then
+    if not file and not state.files_unknown then
         for _i, entry in ipairs(other or {}) do
             if entry.audio then
                 return { kind = "none", icon = "headphones", labels = { _("Audiobook · listen in BookOrbit"), _("Audiobook only") } }
@@ -451,7 +452,11 @@ function DetailData.primary(state, usable, other)
         end
         return { kind = "none", icon = "x", labels = { _("No file KOReader can open"), _("Unavailable") } }
     end
-    if state.offline then return { kind = "offline", icon = "cloud-off", labels = { _("Download when online"), _("Offline") } } end
+    if state.offline and state.waiting then
+        return { kind = "queued", icon = "clock", labels = { _("Waiting for Wi-Fi"), _.pgettext("Download", "Waiting") } }
+    elseif state.offline or not file then
+        return { kind = "later", icon = "download", labels = { _("Download when online"), _("Download later") } }
+    end
     -- The format rides the label only when there is a choice to make.
     local choice = #usable > 1
     local labels = {}
@@ -557,6 +562,9 @@ end
 
 local STATUS_LABELS = CatalogUtil.READ_STATUS_LABELS
 
+-- The statuses a reader picks from, in the order the sheet shows them.
+DetailData.STATUSES = { "want_to_read", "reading", "on_hold", "read", "abandoned", "unread" }
+
 function DetailData.statusLabel(status)
     return STATUS_LABELS[status or "unread"] or STATUS_LABELS.unread or _("Unread")
 end
@@ -597,7 +605,6 @@ DetailData.highlightView = highlightView
 -- detail context; now: os.time().
 function DetailData.build(catalog, context, now)
     now = now or os.time()
-    local NetworkMgr = require("ui/network/manager")
     local datetime = require("datetime")
     local BoardData = require("bookorbit_board_data")
     local detail = context.detail or {}
@@ -616,10 +623,10 @@ function DetailData.build(catalog, context, now)
     d.pages = tonumber(detail.pageCount)
     d.description = DetailData.cleanDescription(detail.description)
     d.excerpt = DetailData.excerpt(d.description)
+    d.partial = detail.partial == true
     d.chips = DetailData.chips(detail)
     d.facts = DetailData.facts(detail)
-    d.online = NetworkMgr:isConnected()
-    d.offline = context.stale == true or not d.online
+    d.offline = context.stale == true or catalog:isOffline()
     d.clock = datetime.secondsToHour(now, G_reader_settings:isTrue("twelve_hour_clock"))
 
     local path, state = catalog:thumbnailDisplay(detail)
@@ -627,6 +634,13 @@ function DetailData.build(catalog, context, now)
 
     d.read_path = catalog:detailReadPath(detail)
     d.on_device = d.read_path ~= nil
+    -- Without the server only a book that is here can be rated or marked, and
+    -- only as KOReader's own record of it can hold.
+    d.verdict_locked = d.offline and not d.on_device
+    d.status_locked = {}
+    for _i, id in ipairs(d.offline and DetailData.STATUSES or {}) do
+        if not catalog.offlineSettable(id) then d.status_locked[id] = true end
+    end
     local lfs = require("libs/libkoreader-lfs")
     d.usable, d.other = DetailData.files(detail, {
         opens = function(fmt) return CatalogUtil.isSupportedFormat(fmt) and true or false end,
@@ -698,7 +712,9 @@ function DetailData.build(catalog, context, now)
         on_device = d.on_device,
         status = d.status,
         pct = d.pct,
-        offline = not d.online,
+        offline = d.offline,
+        waiting = d.offline and catalog:isWaiting(detail.id),
+        files_unknown = d.offline and #(detail.files or {}) == 0 and detail.formats == nil,
         downloading = context.downloading,
     }, d.usable, d.other)
 

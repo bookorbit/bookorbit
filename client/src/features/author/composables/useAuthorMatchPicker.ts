@@ -2,7 +2,14 @@ import { computed, ref, shallowRef, type Ref } from 'vue'
 
 import type { AuthorDetail, AuthorMetadataCandidate, MetadataCandidateCacheInfo } from '@bookorbit/types'
 import { METADATA_CACHE_REFRESH, summarizeCandidateCache } from '@/features/metadata-cache/lib/metadata-cache'
-import { lookupAuthorMetadata, pinAuthorMetadataMatch, streamAuthorMetadataCandidates, unpinAuthorMetadataMatch } from '../api/author'
+import {
+  AUTHOR_METADATA_PROVIDER_UNAVAILABLE,
+  AuthorMetadataMatchError,
+  lookupAuthorMetadata,
+  pinAuthorMetadataMatch,
+  streamAuthorMetadataCandidates,
+  unpinAuthorMetadataMatch,
+} from '../api/author'
 import { parseAuthorProviderReference, type AuthorProviderReference } from '../lib/author-metadata-match'
 
 export type AuthorMatchEntry = {
@@ -11,7 +18,7 @@ export type AuthorMatchEntry = {
   cache: MetadataCandidateCacheInfo | null
 }
 
-export type AuthorMatchReferenceError = 'unrecognised' | 'notFound' | 'failed'
+export type AuthorMatchReferenceError = 'unrecognised' | 'notFound' | 'providerUnavailable' | 'failed'
 
 const SEARCH_LIMIT = 10
 
@@ -153,8 +160,9 @@ export function useAuthorMatchPicker(author: Ref<AuthorDetail>) {
       details.value = { ...details.value, [entry.key]: entry }
       selectedKey.value = entry.key
       reference.value = ''
-    } catch {
-      referenceError.value = 'failed'
+    } catch (error) {
+      referenceError.value =
+        error instanceof AuthorMetadataMatchError && error.errorCode === AUTHOR_METADATA_PROVIDER_UNAVAILABLE ? 'providerUnavailable' : 'failed'
     } finally {
       lookingUpReference.value = false
     }

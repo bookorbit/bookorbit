@@ -393,6 +393,36 @@ describe('KoboSyncService', () => {
     expect(metadata).not.toHaveProperty('ISBN');
   });
 
+  it.each([
+    [
+      'a book of a series by its number',
+      { seriesKind: 'books', seriesIndex: '2', publishedDate: '2024-03-16' },
+      { Id: 'series_Wired', Number: '2', NumberFloat: 2 },
+    ],
+    ['a book without a number', { seriesKind: 'books', seriesIndex: null }, { Id: 'series_Wired', Number: '1', NumberFloat: 1 }],
+    ['an issue by its day', { seriesIndex: '57', publishedDate: '2024-03-16' }, { Number: '57', NumberFloat: 2024.0316 }],
+    [
+      'an issue by its month',
+      { seriesIndex: null, publishedDate: '2024-10-01', publishedDatePrecision: 'month' },
+      { Number: '2024.10', NumberFloat: 2024.1 },
+    ],
+    ['an issue by its year', { seriesIndex: null, publishedYear: 2024 }, { Number: '2024', NumberFloat: 2024 }],
+    ['an undated issue by its number', { seriesIndex: '57' }, { Id: 'magazine_Wired', Number: '57', NumberFloat: 57 }],
+  ])('places %s', (_case, overrides, series) => {
+    const entry = {
+      ...makeBook(12),
+      seriesName: 'Wired',
+      seriesKind: 'periodical',
+      publishedDate: null,
+      publishedYear: null,
+      publishedDatePrecision: null,
+      ...overrides,
+    };
+    const metadata = (makeService(makeDb()) as any).buildBookMetadata(entry, 'tok', 'https://base');
+
+    expect(metadata.Series).toMatchObject({ Name: 'Wired', ...series });
+  });
+
   it('removeBookFromSync handles missing snapshot/row and delete-vs-mark paths', async () => {
     const db = makeDb();
     const service = makeService(db);

@@ -142,6 +142,17 @@ describe('BookDockService', () => {
     vi.restoreAllMocks();
   });
 
+  it.each([
+    ['a file the server never survived reading', { status: 'error', unfinishedReads: 3 }, 'stops_server'],
+    ['any other failure', { status: 'error', unfinishedReads: 0 }, null],
+    ['a file being read for the last time', { status: 'extracting', unfinishedReads: 3 }, null],
+  ])('names the reason only for %s', async (_what, overrides, errorCode) => {
+    const { service, repo } = makeService();
+    repo.findById.mockResolvedValue(row(overrides));
+
+    await expect(service.getFile(1, 1, true)).resolves.toMatchObject({ errorCode });
+  });
+
   it('maps list rows to API DTOs with pagination fields', async () => {
     const { service, repo } = makeService();
     repo.findAll.mockResolvedValue({ items: [row()], total: 1 });

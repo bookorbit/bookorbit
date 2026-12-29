@@ -4,16 +4,12 @@ import type { BookLinksChangedEvent } from '@bookorbit/types'
 
 const mocks = vi.hoisted(() => ({
   refreshLibraries: vi.fn<() => Promise<void>>(),
-  refreshSmartScopes: vi.fn<() => Promise<void>>(),
   refreshCollections: vi.fn<() => Promise<void>>(),
   stop: vi.fn<() => void>(),
   listener: null as ((event: BookLinksChangedEvent) => void) | null,
 }))
 
 vi.mock('@/features/library/composables/useLibraries', () => ({ useLibraries: () => ({ refreshLibraries: mocks.refreshLibraries }) }))
-vi.mock('@/features/smart-scope/composables/useSmartScopes', () => ({
-  useSmartScopes: () => ({ refreshSmartScopes: mocks.refreshSmartScopes }),
-}))
 vi.mock('@/features/collection/composables/useCollections', () => ({
   useCollections: () => ({ refreshCollections: mocks.refreshCollections }),
 }))
@@ -28,7 +24,7 @@ vi.mock('@/features/book/composables/useBookEvents', () => ({
 
 const { useEditionCountsRefresh } = await import('../useEditionCountsRefresh')
 
-const refreshes = [mocks.refreshLibraries, mocks.refreshSmartScopes, mocks.refreshCollections]
+const refreshes = [mocks.refreshLibraries, mocks.refreshCollections]
 
 beforeEach(() => {
   vi.useFakeTimers()

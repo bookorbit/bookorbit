@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMediaQuery } from '@vueuse/core'
 import { Loader2, MoreHorizontal, X } from '@lucide/vue'
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { useDoubleClickGuard } from '../composables/useDoubleClickGuard'
 import type { EditorMenuAction } from '../lib/editor-actions'
 
 /**
@@ -26,6 +27,8 @@ const props = defineProps<{
   /** Blocks a close that would throw typed changes away. */
   dirty?: boolean
   busy?: boolean
+  /** Says what saving means right now, such as after a test that failed. */
+  saveLabel?: string
   /** Hidden while creating, because there is nothing yet to remove. */
   removable?: boolean
   removeLabel?: string
@@ -39,9 +42,18 @@ const props = defineProps<{
    * the record opens with the question already asked, instead of a second click to find it.
    */
   armedAction?: string | null
+  /** Which one is on screen, for a sheet with several: a double click that changes it does nothing in the next one. */
+  step?: string
 }>()
 
-const emit = defineEmits<{ save: []; cancel: []; remove: []; action: [id: string] }>()
+const emit = defineEmits<{
+  save: []
+  cancel: []
+  remove: []
+  action: [id: string]
+  /** The sheet is gone and the focus went back, if what opened it is still there. */
+  closed: []
+}>()
 
 const { t } = useI18n()
 
@@ -104,6 +116,9 @@ function requestClose() {
   emit('cancel')
 }
 
+const content = useTemplateRef<HTMLElement>('content')
+const { handlePressOutside } = useDoubleClickGuard(content, () => (props.open || props.step === undefined ? props.step : null), requestClose)
+
 function handleOpenChange(open: boolean) {
   if (!open) requestClose()
 }
@@ -115,6 +130,11 @@ function handleDiscard() {
 
 function cancelDiscard() {
   confirmingDiscard.value = false
+}
+
+async function handleClosed() {
+  await nextTick()
+  emit('closed')
 }
 
 function handleSave() {
@@ -141,12 +161,24 @@ function confirmPending() {
 function cancelPending() {
   pendingId.value = null
 }
+
+/** The key that asked the question may still be held down, and only one pressed anew answers it. */
+function handleConfirmKeydown(event: KeyboardEvent) {
+  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+}
 </script>
 
 <template>
   <Sheet :open="open" @update:open="handleOpenChange">
-    <SheetContent :side="side" hide-close class="gap-0 p-0" :class="sizeClass">
-      <div class="flex min-h-0 flex-1 flex-col">
+    <SheetContent
+      :side="side"
+      hide-close
+      class="gap-0 p-0"
+      :class="sizeClass"
+      @close-auto-focus="handleClosed"
+      @pointer-down-outside="handlePressOutside"
+    >
+      <div ref="content" class="flex min-h-0 flex-1 flex-col">
         <header class="flex items-start justify-between gap-3 border-b border-border px-4 py-3.5 md:px-5">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
@@ -168,10 +200,12 @@ function cancelPending() {
         </div>
 
         <footer class="border-t border-border bg-card px-4 py-3 md:px-5">
+          <!-- How the last action went. Always there, so that a screen reader hears what appears in it. -->
+          <div role="status"><slot name="notice" /></div>
           <!-- Overridable, so a step that is a choice rather than a form can name its own action. -->
           <slot name="footer" :request-close="requestClose">
             <!-- The answer keeps to the right whether or not the question fits beside it. -->
-            <div v-if="pending" ref="confirmBar" class="flex flex-wrap items-center gap-3">
+            <div v-if="pending" ref="confirmBar" class="flex flex-wrap items-center gap-3" @keydown="handleConfirmKeydown">
               <p role="alert" class="min-w-0 flex-1 text-xs">
                 <span class="text-foreground">{{ pending.confirm }}</span>
                 <span v-if="pending.consequence" class="ms-1 text-muted-foreground">{{ pending.consequence }}</span>
@@ -190,7 +224,7 @@ function cancelPending() {
               <div class="flex items-center gap-2">
                 <Button size="sm" :disabled="busy" @click="handleSave">
                   <Loader2 v-if="busy" class="animate-spin" aria-hidden="true" />
-                  {{ t('common.save') }}
+                  {{ saveLabel ?? t('common.save') }}
                 </Button>
                 <Button size="sm" variant="outline" :disabled="busy" @click="requestClose">{{ t('common.cancel') }}</Button>
               </div>

@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Injectable, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Injectable, Param, ParseIntPipe, Post, Query, UseInterceptors } from '@nestjs/common';
 
 import type { BookQuery, JumpBucketsQuery, TaxonomyKind } from '@bookorbit/types';
 import { KeyReadSafe } from '../../common/decorators/api-key-policy.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequestAbortInterceptor } from '../../common/interceptors/request-abort.interceptor';
 import type { RequestUser } from '../../common/types/request-user';
 import { BookQueryPipe, JumpBucketsQueryPipe } from '../book/pipes/book-query.pipe';
 import { ListTaxonomyDto } from './dto/list-taxonomy.dto';
@@ -39,6 +40,7 @@ abstract class TaxonomyControllerBase {
   }
 
   @Post(':id/books/query')
+  @UseInterceptors(RequestAbortInterceptor)
   @KeyReadSafe()
   queryBooks(
     @Param('id', ParseIntPipe) id: number,

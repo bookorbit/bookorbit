@@ -17,6 +17,7 @@ local CatalogUtil = require("bookorbit_catalog_util")
 local DetailData = require("bookorbit_detail_data")
 local DialogUI = require("bookorbit_dialog_ui")
 local MenuUI = require("bookorbit_menu_ui")
+local Toast = require("bookorbit_toast")
 
 local INK = BoardMetrics.INK
 
@@ -60,6 +61,10 @@ function BookPeek.data(catalog, detail, opts)
         status = status,
         status_label = DetailData.statusLabel(status),
         pct = (status == "reading" or status == "rereading") and pct and pct > 0 and pct or nil,
+        -- Without the server a download can only wait for one.
+        stale = opts.stale == true,
+        offline = opts.stale == true or catalog:isOffline(),
+        waiting = read_path == nil and catalog:isWaiting(detail.id),
         allow_select = opts.allow_select == true,
         selected = opts.allow_select and catalog.bulkIsBookSelected and catalog:bulkIsBookSelected(detail) or false,
     }
@@ -79,13 +84,19 @@ local function body(page, w)
     elseif d.status ~= "unread" then
         table.insert(chips, MenuUI.chip(d.status_label, { icon = d.status == "read" and "book-check" or "bookmark" }))
     end
-    table.insert(chips, d.on_device and MenuUI.chip(_("On this device"), { icon = "bo-device" }) or MenuUI.chip(_("Not on this device"), { icon = "cloud" }))
+    table.insert(chips, d.on_device and MenuUI.chip(_("On this device"), { icon = "bo-device" })
+        or d.offline and d.waiting and MenuUI.chip(_("Waiting for Wi-Fi"), { icon = "clock" })
+        or MenuUI.chip(_("Not on this device"), { icon = "cloud" }))
     local items = {
         DialogUI.bookHead(w, { title = d.title, author = d.author }, { cover_path = d.cover_path, chips = chips }),
     }
     local pills = {}
     if d.on_device then
         table.insert(pills, { label = _.pgettext("Action", "Read"), icon = "book-open", action = { kind = "read" } })
+    elseif d.offline and d.waiting then
+        table.insert(pills, { label = _("Cancel download"), icon = "x", kind = "outline", action = { kind = "stop-waiting" } })
+    elseif d.offline and d.file then
+        table.insert(pills, { label = _("Download later"), icon = "download", action = { kind = "wait" } })
     elseif d.file then
         table.insert(pills, { label = _("Download"), icon = "download", action = { kind = "download" } })
     end
@@ -104,7 +115,7 @@ local function body(page, w)
     end
     if d.on_device then
         table.insert(rows, MenuUI.row(iw, { icon = "trash", label = _("Remove from this device"), sub = _("Stays in your library"), chevron = true, action = { kind = "remove" } }))
-    elseif #d.supported > 0 then
+    elseif #d.supported > 0 and not d.offline then
         table.insert(rows, MenuUI.row(iw, { icon = "folder-open", label = _("Download options"), sub = _("Edition, folder and file name"), chevron = true, action = { kind = "download-options" } }))
     end
     if d.allow_select then
@@ -130,8 +141,14 @@ local function onAction(page, action)
             catalog:openDownloadedFile(d.read_path)
         elseif kind == "download" then
             catalog:downloadDefaultFile(detail, d.file)
+        elseif kind == "wait" then
+            catalog:waitForBook(detail)
+            Toast.show(_("Waiting for Wi-Fi"), { icon = "clock" })
+        elseif kind == "stop-waiting" then
+            catalog:stopWaitingFor({ detail.id })
+            Toast.show(_("Download cancelled"), { icon = "x" })
         elseif kind == "details" then
-            catalog:showBookDetail(detail)
+            catalog:showBookDetail(detail, { stale = d.stale })
         elseif kind == "about" then
             catalog:showFullText(_("About this book"), detail.description, detail)
         elseif kind == "tags" then
@@ -160,8 +177,12 @@ function BookPeek.remove(catalog, path)
         return
     end
     fm:showDeleteFileDialog(path, function()
-        catalog:refreshOnDevice()
+        require("bookorbit_state_manager").invalidate()
         catalog:markStackDirty()
+        -- A list of the books on this device is one shorter now.
+        local context = catalog.current_context or {}
+        if context.answered_here and not catalog:dashboardMode() then return catalog:listReload({ page = context.page }) end
+        catalog:refreshOnDevice()
         catalog:updateItems(nil, true)
     end)
 end

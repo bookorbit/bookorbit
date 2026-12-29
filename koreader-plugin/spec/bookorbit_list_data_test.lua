@@ -24,11 +24,6 @@ package.loaded["datetime"] = {
     longMonthTranslation = {},
     shortMonthTranslation = {},
     secondsToHour = function() return "12:00" end,
-    stringISO8601ToSeconds = function(iso)
-        local y, m, d, hh, mm, ss = iso:match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
-        if not y then return nil end
-        return os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = tonumber(hh), min = tonumber(mm), sec = tonumber(ss) })
-    end,
 }
 package.loaded["device"] = { hasFrontlight = function() return false end }
 package.loaded["ui/network/manager"] = { isConnected = function() return true end }

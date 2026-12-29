@@ -271,11 +271,30 @@ describe('tableColumnSchema', () => {
     expect(formatBytes).toHaveBeenCalledWith(null)
   })
 
-  it('fileSize accessor uses the first file when no primary file exists', () => {
-    const book = makeBook({ files: [{ id: 99, format: 'epub', role: 'content', sizeBytes: 512 }] })
+  it('fileSize accessor adds up every file of the book, whatever its role', () => {
     const def = COLUMN_DEFS.find((c) => c.id === 'fileSize')!
-    def.accessor!(book)
-    expect(formatBytes).toHaveBeenCalledWith(512)
+    const book = makeBook({
+      files: [
+        { id: 1, format: 'mp3', role: 'primary', sizeBytes: 100 },
+        { id: 2, format: 'mp3', role: 'content', sizeBytes: 200 },
+        { id: 3, format: 'epub', role: 'content', sizeBytes: 30 },
+        { id: 4, format: 'jpg', role: 'cover', sizeBytes: 4 },
+      ],
+    })
+    expect(def.accessor!(book)).toBe('formatted:334')
+  })
+
+  it('fileSize accessor skips files of unknown size and stays empty when no size is known', () => {
+    const def = COLUMN_DEFS.find((c) => c.id === 'fileSize')!
+    const partlyKnown = makeBook({
+      files: [
+        { id: 1, format: 'mp3', role: 'primary', sizeBytes: null },
+        { id: 2, format: 'mp3', role: 'content', sizeBytes: 200 },
+      ],
+    })
+    const unknown = makeBook({ files: [{ id: 1, format: 'mp3', role: 'primary', sizeBytes: null }] })
+    expect(def.accessor!(partlyKnown)).toBe('formatted:200')
+    expect(def.accessor!(unknown)).toBe('formatted:null')
   })
 })
 

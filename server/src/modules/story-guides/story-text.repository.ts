@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, eq, gt, lt, or } from 'drizzle-orm';
+import { and, asc, count, eq, gt, isNull, lt, or } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
@@ -63,6 +63,33 @@ export class StoryTextRepository {
       .orderBy(asc(bookFileTexts.fileId))
       .limit(limit);
     return rows.map((row) => row.fileId);
+  }
+
+  /** Files whose text was read without a sketch, or with an older one, in file order. */
+  async fileIdsWithoutSketch(sketchVersion: number, afterFileId: number, limit: number): Promise<number[]> {
+    const rows = await this.db
+      .select({ fileId: bookFileTexts.fileId })
+      .from(bookFileTexts)
+      .where(
+        and(
+          eq(bookFileTexts.outcome, 'ready'),
+          or(isNull(bookFileTexts.sketchVersion), lt(bookFileTexts.sketchVersion, sketchVersion)),
+          gt(bookFileTexts.fileId, afterFileId),
+        ),
+      )
+      .orderBy(asc(bookFileTexts.fileId))
+      .limit(limit);
+    return rows.map((row) => row.fileId);
+  }
+
+  /** Adds a sketch to a row that still describes the text it was made from. */
+  async saveSketch(fileId: number, textKey: string, sketch: number[], sketchVersion: number): Promise<BookFileTextRow | null> {
+    const [row] = await this.db
+      .update(bookFileTexts)
+      .set({ sketch, sketchVersion })
+      .where(and(eq(bookFileTexts.fileId, fileId), eq(bookFileTexts.textKey, textKey)))
+      .returning();
+    return row ?? null;
   }
 
   async countFilesWithKey(textKey: string): Promise<number> {

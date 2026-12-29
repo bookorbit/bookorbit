@@ -28,13 +28,14 @@ function makeRepo() {
 
 function makeSynthesis() {
   return {
-    synthesize: vi.fn().mockResolvedValue(Buffer.from('audio')),
+    synthesize: vi.fn().mockResolvedValue({ buffer: Buffer.from('audio'), format: 'mp3' }),
+    synthesizeCaptioned: vi.fn().mockResolvedValue({ buffer: Buffer.from('audio'), format: 'mp3', words: [] }),
     previewVoice: vi.fn().mockResolvedValue(Buffer.from('preview')),
   } as unknown as TtsSynthesisService;
 }
 
 const OPENAI_PROVIDER_MOCK = {
-  synthesize: vi.fn().mockResolvedValue(Buffer.from('openai-audio')),
+  synthesize: vi.fn().mockResolvedValue({ audio: Buffer.from('openai-audio'), format: 'mp3' }),
   listVoices: vi.fn().mockResolvedValue([
     {
       id: 'alloy',
@@ -108,6 +109,14 @@ describe('TtsService', () => {
       await service.synthesize({ providerId: '1', voiceId: 'alloy', text: 'Hello', speed: 1.0 });
       expect(factory.getOpenAiProvider).toHaveBeenCalledWith(DB_PROVIDER);
       expect(synthesis.synthesize).toHaveBeenCalledWith(OPENAI_PROVIDER_MOCK, '1', 'alloy', 1.0, 'Hello', 'mp3', undefined);
+    });
+
+    it('labels captioned audio with the format it is in, not the one asked for', async () => {
+      repo.findProviderById.mockResolvedValue(DB_PROVIDER);
+
+      const speech = await service.synthesizeCaptioned({ providerId: '1', voiceId: 'alloy', text: 'Hello', speed: 1.0, format: 'aac' });
+
+      expect(speech).toEqual({ audio: Buffer.from('audio').toString('base64'), format: 'mp3', words: [] });
     });
 
     it('should trim voiceId before synthesis', async () => {

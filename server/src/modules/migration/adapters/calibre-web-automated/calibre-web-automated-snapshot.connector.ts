@@ -112,8 +112,9 @@ const TABLE_INFO_SQL: Record<string, string> = Object.fromEntries(
 );
 
 const USER_SQL = 'SELECT id, name, email, role FROM "user" WHERE id > ? ORDER BY id LIMIT ?';
-const BOOK_SQL =
-  'SELECT id, title, pubdate, series_index AS seriesIndex, author_sort AS authorSort, path FROM books WHERE id > ? ORDER BY id LIMIT ?';
+function bookSql(hasSort: boolean): string {
+  return `SELECT id, title, ${hasSort ? 'sort' : 'NULL'} AS sortTitle, pubdate, series_index AS seriesIndex, author_sort AS authorSort, path FROM books WHERE id > ? ORDER BY id LIMIT ?`;
+}
 const FILE_SQL = 'SELECT id, book AS bookId, format, name FROM data WHERE id > ? ORDER BY id LIMIT ?';
 const AUTHOR_LINK_SQL =
   'SELECT books_authors_link.id, books_authors_link.book AS bookId, authors.id AS authorId, authors.name, authors.sort FROM books_authors_link INNER JOIN authors ON authors.id = books_authors_link.author WHERE books_authors_link.id > ? ORDER BY books_authors_link.id LIMIT ?';
@@ -435,7 +436,9 @@ function readSourceRecords(appDatabase: DatabaseSync, metadataDatabase: Database
 
   const users = readMapped(appDatabase, USER_SQL, CORE_PAGE_SIZE, (row) => mapUser(row, warnings));
   const userIds = new Set(users.map((row) => row.id));
-  const books = readMapped(metadataDatabase, BOOK_SQL, CORE_PAGE_SIZE, (row) => mapBook(row, warnings));
+  const books = readMapped(metadataDatabase, bookSql(getColumns(metadataDatabase, 'books').has('sort')), CORE_PAGE_SIZE, (row) =>
+    mapBook(row, warnings),
+  );
   const bookIds = new Set(books.map((row) => row.id));
   const files = readMapped(metadataDatabase, FILE_SQL, CORE_PAGE_SIZE, (row) => mapFile(row, bookIds, warnings));
 
@@ -636,6 +639,7 @@ function mapBook(row: SqlRow, warnings: WarningCollector): CalibreWebAutomatedBo
   return {
     id,
     title,
+    sortTitle: nullableText(row.sortTitle, MAX_TEXT_BYTES, warnings, 'invalid_book_sort'),
     pubdate: nullableDate(row.pubdate, warnings, 'invalid_book_date'),
     seriesIndex,
     authorSort: nullableText(row.authorSort, MAX_TEXT_BYTES, warnings, 'invalid_author_sort'),

@@ -22,6 +22,7 @@ const { t } = useI18n()
 const NAMESPACE_LABEL_KEYS: Record<MetadataCacheNamespace, string> = {
   book: 'settings.metadata.searchCache.providers.books',
   author: 'settings.metadata.searchCache.providers.authors',
+  discover: 'discover.title',
 }
 
 const usedFraction = computed(() => {

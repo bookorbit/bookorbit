@@ -52,7 +52,7 @@ describe('LibraryRepository', () => {
     txUpdate.mockImplementation(() => ({ set: txUpdateSet }));
     txUpdateSet.mockReturnValue({ where: txUpdateWhere });
     txUpdateWhere.mockResolvedValue(undefined);
-    txExecute.mockResolvedValue(undefined);
+    txExecute.mockResolvedValue({ rows: [] });
     txDelete.mockImplementation(() => ({ where: txDeleteWhere }));
     txDeleteWhere.mockResolvedValue(undefined);
   });
@@ -63,8 +63,8 @@ describe('LibraryRepository', () => {
     expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(retainFinishedReads).toHaveBeenCalledWith(tx, { op: 'eq', left: books.libraryId, right: 42 });
     expect(writeKoboTombstones).toHaveBeenCalledWith(tx, { op: 'eq', left: books.libraryId, right: 42 });
-    expect(txExecute).toHaveBeenCalledTimes(1);
-    const statement = txExecute.mock.calls[0]![0] as { text: string; values: unknown[] };
+    expect(txExecute).toHaveBeenCalledTimes(2);
+    const statement = txExecute.mock.calls[1]![0] as { text: string; values: unknown[] };
     expect(statement.text).toMatch(/^\s*delete from /);
     expect(statement.text).toContain(') < 2');
     expect(statement.values).toEqual([bookLinkGroups, bookLinks, books, 42, bookLinks, books, 42]);

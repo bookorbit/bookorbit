@@ -1,4 +1,4 @@
-import { libraryTakesMedium } from './library-takes-medium';
+import { libraryTakesMedium } from '@bookorbit/types';
 
 describe('libraryTakesMedium', () => {
   it('lets every medium into a library with no format list', () => {

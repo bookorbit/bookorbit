@@ -8,6 +8,8 @@ import { emailProviders } from '../../db/schema';
 
 type Db = NodePgDatabase<typeof schema>;
 
+const FOR_SERVER = or(eq(emailProviders.isSystemProvider, true), eq(emailProviders.isShared, true));
+
 @Injectable()
 export class EmailProviderRepository {
   constructor(@Inject(DB) private readonly db: Db) {}
@@ -30,6 +32,24 @@ export class EmailProviderRepository {
       .from(emailProviders)
       .where(and(eq(emailProviders.isShared, true), eq(emailProviders.isDefault, true)))
       .orderBy(desc(emailProviders.isSystemProvider), asc(emailProviders.id))
+      .limit(1);
+  }
+
+  /** The mail servers BookOrbit may use by itself, for nobody in particular: its own one first, then those shared with everybody. */
+  findForServer() {
+    return this.db
+      .select({ id: emailProviders.id, name: emailProviders.name, isSystem: emailProviders.isSystemProvider })
+      .from(emailProviders)
+      .where(FOR_SERVER)
+      .orderBy(desc(emailProviders.isSystemProvider), asc(emailProviders.name), asc(emailProviders.id));
+  }
+
+  /** None for one that is only its owner's. */
+  findOneForServer(id: number) {
+    return this.db
+      .select()
+      .from(emailProviders)
+      .where(and(eq(emailProviders.id, id), FOR_SERVER))
       .limit(1);
   }
 

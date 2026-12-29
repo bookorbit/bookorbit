@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { ANNOTATION_HIGHLIGHT_COLORS, READER_OPENABLE_FORMATS, type AnnotationItem, type BookDetail } from '@bookorbit/types'
@@ -21,12 +21,12 @@ import HighlightsSideRail from '@/features/book/components/detail/highlights/Hig
 import HighlightsEmptyStage from '@/features/book/components/detail/highlights/HighlightsEmptyStage.vue'
 import { annotationSourceKey } from '@/features/annotations/lib/source-label'
 
-const props = defineProps<{ book: BookDetail }>()
+const props = defineProps<{ book: BookDetail; annotationId?: number }>()
 
 const { t } = useI18n()
 const router = useRouter()
 const bookIdRef = computed(() => props.book.id)
-const hl = useBookHighlights(bookIdRef)
+const hl = useBookHighlights(bookIdRef, props.annotationId)
 const { density } = useDensity()
 const { openHighlightsInPeek } = useDisplaySettings()
 
@@ -233,6 +233,13 @@ onActivated(() => {
 
 <template>
   <div class="flex flex-col gap-4 xl:h-full xl:min-h-0">
+    <RouterLink
+      v-if="annotationId !== undefined"
+      :to="{ name: 'book-detail', params: { bookId: book.id }, query: { tab: 'highlights' } }"
+      class="self-start rounded-sm text-sm font-medium text-foreground underline decoration-primary/60 underline-offset-2 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {{ t('book.detail.highlights.showAll') }}
+    </RouterLink>
     <div v-if="hl.error.value" role="alert" class="rounded-md border border-destructive bg-destructive/10 px-4 py-3 text-sm text-destructive">
       {{ hl.error.value }}
     </div>
@@ -243,15 +250,18 @@ onActivated(() => {
       <div class="hidden h-full min-h-[24rem] animate-shimmer rounded-xl bg-muted xl:block" />
     </div>
 
-    <div v-else-if="blank" class="flex min-h-0 flex-1 flex-col">
-      <HighlightsEmptyStage :book-title="bookTitle" :can-read="readableFile != null" @read="handleOpenReader" />
+    <div v-else-if="blank && !hl.loading.value" class="flex min-h-0 flex-1 flex-col">
+      <p v-if="annotationId !== undefined" role="status" class="text-sm text-muted-foreground">
+        {{ t('book.detail.highlights.linkedHighlightUnavailable') }}
+      </p>
+      <HighlightsEmptyStage v-else :book-title="bookTitle" :can-read="readableFile != null" @read="handleOpenReader" />
     </div>
 
     <!--
       Two surfaces, the same as /annotations. The reading column owns the height; the rail
       hugs its content so a lightly marked book does not print an empty box.
     -->
-    <div v-else class="grid min-h-0 flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_21rem]">
+    <div v-else class="grid min-h-0 flex-1 gap-4" :class="{ 'xl:grid-cols-[minmax(0,1fr)_21rem]': annotationId === undefined }">
       <AnnotationStream
         v-model:search="hl.search.value"
         v-model:colors="hl.colors.value"
@@ -330,7 +340,7 @@ onActivated(() => {
       </AnnotationStream>
 
       <HighlightsSideRail
-        v-if="hl.stats.value"
+        v-if="annotationId === undefined && hl.stats.value"
         class="order-2 max-h-full"
         :stats="hl.stats.value"
         :chapter-groups="hl.chapterGroups.value"

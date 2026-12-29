@@ -1,5 +1,6 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnModuleInit } from '@nestjs/common';
 
+import { BookListingRegistry } from '../book/book-listing.registry';
 import { BookModule } from '../book/book.module';
 import { LibraryModule } from '../library/library.module';
 import { AchievementModule } from '../achievement/achievement.module';
@@ -11,5 +12,15 @@ import { CollectionService } from './collection.service';
   imports: [BookModule, LibraryModule, AchievementModule],
   controllers: [CollectionController],
   providers: [CollectionService, CollectionRepository],
+  exports: [CollectionService],
 })
-export class CollectionModule {}
+export class CollectionModule implements OnModuleInit {
+  constructor(
+    private readonly listings: BookListingRegistry,
+    private readonly collections: CollectionService,
+  ) {}
+
+  onModuleInit(): void {
+    this.listings.register('collection', ({ id }, user, query) => this.collections.resolveListing(id, user, query));
+  }
+}

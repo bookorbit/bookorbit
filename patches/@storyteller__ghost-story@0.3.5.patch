@@ -1,5 +1,40 @@
+diff --git a/dist/cli/install.js b/dist/cli/install.js
+index 9b072aaed29967e10974949789244e623958d7f5..bbf0e90470bbea47f966d15c816b5bdc3b306b77 100644
+--- a/dist/cli/install.js
++++ b/dist/cli/install.js
+@@ -138,7 +138,7 @@ export async function installBinary(options = {}) {
+         console.log(`Extracting to ${installDir}`);
+     }
+     await mkdir(installDir, { recursive: true });
+-    await pipeline(createReadStream(tarballPath), createGunzip(), extract({ cwd: installDir, strip: 1 }));
++    await extract({ file: tarballPath, cwd: installDir, strip: 1 });
+     await rm(tmpDir, { recursive: true }).catch(() => { });
+     if (printOutput) {
+         console.log(`whisper.cpp (${variant}) installed successfully`);
+@@ -220,7 +220,7 @@ export async function installCoremlModel(options) {
+         console.log(`Extracting CoreML model to ${modelDir}`);
+     }
+     await mkdir(modelDir, { recursive: true });
+-    await pipeline(createReadStream(tarballPath), createGunzip(), extract({ cwd: modelDir }));
++    await extract({ file: tarballPath, cwd: modelDir });
+     await rm(tmpDir, { recursive: true }).catch(() => { });
+     if (printOutput) {
+         console.log(`CoreML model ${model} installed successfully`);
+diff --git a/dist/emission/CtcServerClient.js b/dist/emission/CtcServerClient.js
+index 3361b28293b06ca997d9bcf6f1b4e16c04dd7982..3c7a46cc0d9e250c7108d1cacf79380b61611199 100644
+--- a/dist/emission/CtcServerClient.js
++++ b/dist/emission/CtcServerClient.js
+@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
+ import { createReadStream, openAsBlob } from "node:fs";
+ import { extname } from "node:path";
+ import { Readable } from "node:stream";
++// Use the fetch implementation that matches the dispatcher from createTimeoutAgent.
++import { fetch } from "undici";
+ import { createTimeoutAgent } from "../fetch.js";
+ import { PROTOCOL_VERSION, } from "../server/protocol.js";
+ const DEFAULT_TIMEOUT = 60 * 60 * 1000;
 diff --git a/dist/utilities/FileSystem.js b/dist/utilities/FileSystem.js
-index b8a491d..0e9019f 100644
+index a77ff43ef155ff5b9e448d9491cff136e4763412..f1cd385c75769982774f34746ce2c379c04e8634 100644
 --- a/dist/utilities/FileSystem.js
 +++ b/dist/utilities/FileSystem.js
 @@ -11,7 +11,8 @@ export function getAppDataDir(appName) {

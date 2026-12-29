@@ -14,6 +14,9 @@ export interface ReadingDailyStatsSegment {
   sessionsCount: number;
 }
 
+/** Less than this is a rounding difference, not the time a removed book left in the daily totals. */
+export const REMOVED_SECONDS_MIN = 60;
+
 export interface ReadingDailyStatsDayRange {
   start: Date;
   end: Date;
@@ -136,4 +139,58 @@ export function aggregateReadingSessionDailyStats(
     mergeReadingDailyStatsSegments(byDay, splitReadingSessionByDay(session, timeZone), days);
   }
   return sortReadingDailyStatsSegments(byDay);
+}
+
+export type LibraryDailyStats = ReadonlyMap<number, ReadonlyMap<string, ReadingDailyStatsSegment>>;
+
+/**
+ * The daily totals of a reader once some sessions of one book changed. `sessions` is what theirs add up
+ * to now, by library; `before` and `after` are the changed ones. A removed book leaves its time in
+ * the totals with no session behind it, so whatever the sessions did not explain before stays. That
+ * is judged over all libraries: a book that moved to another one has its time under the old one,
+ * and that is explained.
+ */
+export function settleReadingDailyStats(params: {
+  days: readonly string[];
+  libraryId: number;
+  stored: LibraryDailyStats;
+  sessions: LibraryDailyStats;
+  before: ReadonlyMap<string, ReadingDailyStatsSegment>;
+  after: ReadonlyMap<string, ReadingDailyStatsSegment>;
+}): Map<number, ReadingDailyStatsSegment[]> {
+  const { days, libraryId, stored, sessions, before, after } = params;
+  const libraryIds = [...new Set([...stored.keys(), ...sessions.keys()])].sort((a, b) => a - b);
+  const settled = new Map<number, ReadingDailyStatsSegment[]>(libraryIds.map((id) => [id, []]));
+
+  for (const day of days) {
+    const rows = libraryIds.map((id) => {
+      const total = stored.get(id)?.get(day);
+      const now = sessions.get(id)?.get(day);
+      const was = (field: 'readingSeconds' | 'progressDelta' | 'sessionsCount') =>
+        (now?.[field] ?? 0) + (id === libraryId ? (before.get(day)?.[field] ?? 0) - (after.get(day)?.[field] ?? 0) : 0);
+      return {
+        id,
+        now,
+        seconds: (total?.readingSeconds ?? 0) - was('readingSeconds'),
+        progressDelta: (total?.progressDelta ?? 0) - was('progressDelta'),
+        sessionsCount: (total?.sessionsCount ?? 0) - was('sessionsCount'),
+      };
+    });
+    const removed = rows.reduce((sum, row) => sum + row.seconds, 0);
+    let left = removed >= REMOVED_SECONDS_MIN ? removed : 0;
+
+    for (const { id, now, seconds, progressDelta, sessionsCount } of rows) {
+      const kept = Math.min(left, Math.max(0, seconds));
+      left -= kept;
+      const readingSeconds = (now?.readingSeconds ?? 0) + kept;
+      if (readingSeconds === 0) continue;
+      settled.get(id)!.push({
+        day,
+        readingSeconds,
+        progressDelta: (now?.progressDelta ?? 0) + (kept > 0 ? Math.max(0, progressDelta) * (kept / seconds) : 0),
+        sessionsCount: (now?.sessionsCount ?? 0) + (kept > 0 ? Math.max(1, sessionsCount) : 0),
+      });
+    }
+  }
+  return settled;
 }

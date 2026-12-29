@@ -1,7 +1,14 @@
 import type { StoryGuideStatus } from '@bookorbit/types'
 
 import { i18n } from '@/i18n'
-import { storyGuideBuiltLine, storyGuideEstimateSentence, storyGuideNoticeSentence, storyGuidePhaseText } from './story-guide-copy'
+import { buildsStartTime } from '@/features/ai/lib/ai-hours'
+import {
+  storyGuideBuiltLine,
+  storyGuideEstimateSentence,
+  storyGuideNoticeSentence,
+  storyGuideOfferDetail,
+  storyGuidePhaseText,
+} from './story-guide-copy'
 import type { StoryGuidePresentation } from './story-guide-presentation'
 
 const t = i18n.global.t
@@ -14,6 +21,8 @@ export type StoryGuideBuildView =
   /** The first answer is on its way, or the server is still reading the file. */
   | { kind: 'loading' }
   | { kind: 'confirm'; estimate: string | null }
+  /** Another copy has a guide that fits most of this one: using it costs nothing, building stays possible. */
+  | { kind: 'offer'; sentence: string; canBuild: boolean }
   /** The book cannot be built: too long, another language, story guides off. */
   | { kind: 'refused'; sentence: string; settingsHint: boolean }
   /** A build is queued, running, paused or failed; the book page has its controls. */
@@ -28,15 +37,20 @@ export function storyGuideBuildView(input: {
   answered: boolean
   status: StoryGuideStatus | null
   presentation: StoryGuidePresentation
+  /** The person would rather build than use the offered guide. */
+  buildInstead?: boolean
 }): StoryGuideBuildView {
-  const { answered, status, presentation } = input
+  const { answered, status, presentation, buildInstead = false } = input
   if (!answered) return { kind: 'loading' }
   if (!status) return { kind: 'failed' }
   if (!status.canManage) return { kind: 'unavailable' }
 
   if (status.job) {
     for (const row of presentation.rows) {
-      if (row.kind === 'waiting') return { kind: 'building', line: t('book.detail.storyGuide.waiting') }
+      if (row.kind === 'waiting') {
+        const time = buildsStartTime(row.startsAt)
+        return { kind: 'building', line: time ? t('book.detail.storyGuide.waitingForHours', { time }) : t('book.detail.storyGuide.waiting') }
+      }
       if (row.kind === 'progress') return { kind: 'building', line: storyGuidePhaseText(row.phase) }
       if (row.kind === 'notice') return { kind: 'building', line: storyGuideNoticeSentence(row.notice) }
     }
@@ -50,6 +64,10 @@ export function storyGuideBuildView(input: {
 
   for (const row of presentation.rows) {
     if (row.kind === 'buildCard') return { kind: 'confirm', estimate: storyGuideEstimateSentence(status.estimate) }
+    if (row.kind === 'offer') {
+      if (buildInstead && status.build.allowed) return { kind: 'confirm', estimate: storyGuideEstimateSentence(status.estimate) }
+      return { kind: 'offer', sentence: storyGuideOfferDetail(row), canBuild: status.build.allowed }
+    }
     if (row.kind === 'checking') return { kind: 'loading' }
     if (row.kind === 'notice') return { kind: 'refused', sentence: storyGuideNoticeSentence(row.notice), settingsHint: row.settingsHint }
   }

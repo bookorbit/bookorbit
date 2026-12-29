@@ -115,8 +115,9 @@ export interface TtsWordTiming {
 }
 
 export interface TtsCaptionedSpeech {
-  /** Base64 audio in the requested format. */
+  /** Base64 audio in `format`. */
   audio: string;
+  /** The requested format, or `mp3` when the provider refused that one. */
   format: string;
   words: TtsWordTiming[];
 }

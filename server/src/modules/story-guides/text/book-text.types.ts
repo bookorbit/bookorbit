@@ -22,6 +22,8 @@ export interface BookText {
   /** The book's language metadata as it stands, not yet normalised. */
   languages: string[];
   sections: BookTextSection[];
+  /** The smallest window hashes of the whole text (`print/hashes.ts`), when the read asked for them. */
+  sketch?: number[];
 }
 
 export type BookTextFailure = 'unreadable' | 'too-large';

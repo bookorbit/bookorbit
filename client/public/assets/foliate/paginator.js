@@ -769,7 +769,8 @@ export class Paginator extends HTMLElement {
     return { height, width, margin, gap, columnWidth }
   }
   render() {
-    if (!this.#view) return
+    // The window can be resized while a chapter is still loading, which lays itself out when it is there.
+    if (!this.#view?.document?.body) return
     this.#view.render(
       this.#beforeRender({
         vertical: this.#vertical,

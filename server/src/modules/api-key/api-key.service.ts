@@ -30,7 +30,6 @@ const LIST_LIMIT = 200;
 const PRUNE_BATCH_SIZE = 500;
 const PRUNE_MAX_BATCHES = 100;
 const GRANTABLE = new Set<string>(API_KEY_GRANTABLE_PERMISSIONS);
-const KNOWN_PERMISSIONS = new Set<string>(Object.values(Permission));
 
 interface ResolvedGrant {
   access: ApiKeyAccess;
@@ -51,7 +50,7 @@ export function toApiKeySummary(record: ApiKeyRecord): ApiKeySummary {
     hint: record.tokenHint,
     audience: record.audience as ApiKeyAudience,
     access: record.access as ApiKeyAccess,
-    permissions: record.permissions.filter((permission) => KNOWN_PERMISSIONS.has(permission)),
+    permissions: record.permissions.filter((permission) => GRANTABLE.has(permission)),
     admin: record.admin,
     libraryIds: record.libraryLimited ? record.libraryIds : null,
     createdAt: record.createdAt.toISOString(),
@@ -116,7 +115,7 @@ export class ApiKeyService {
       settings.maxLifetimeDays === null ? lifetimeDays : Math.min(lifetimeDays ?? settings.maxLifetimeDays, settings.maxLifetimeDays);
     const grant: ResolvedGrant = {
       access: current.access as ApiKeyAccess,
-      permissions: current.permissions,
+      permissions: current.permissions.filter((permission) => GRANTABLE.has(permission)),
       admin: current.admin && owner.isSuperuser,
       libraryIds: current.libraryLimited ? current.libraryIds : null,
       expiresAt: cappedDays === null ? null : new Date(Date.now() + cappedDays * DAY_MS),

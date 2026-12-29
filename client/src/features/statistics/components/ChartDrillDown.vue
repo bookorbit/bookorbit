@@ -5,7 +5,14 @@ import { RouterLink, useRouter } from 'vue-router'
 
 import AppChart from '@/components/charts/AppChart.vue'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
-import { categoryIndexAtPixel, nextTargetPosition, windowShowing, type ChartDrillDownHit, type ChartDrillDownTarget } from '../lib/chart-drill-down'
+import {
+  categoryIndexAtPixel,
+  nextTargetPosition,
+  windowShowing,
+  type ChartDrillDownHit,
+  type ChartDrillDownTarget,
+  type PixelChart,
+} from '../lib/chart-drill-down'
 
 /**
  * A chart whose entries open pages. A click opens the entry (Ctrl/Cmd+click a new tab). A touch
@@ -13,18 +20,26 @@ import { categoryIndexAtPixel, nextTargetPosition, windowShowing, type ChartDril
  * without leaving. Keyboard and screen readers get one Tab stop holding a hidden link per entry:
  * arrows move between them, the chart's tooltip follows focus, Enter opens.
  */
-const props = defineProps<{
-  option: Record<string, unknown>
-  /** In reading order, the order the arrow keys move through. */
-  targets: ChartDrillDownTarget[]
-  label: string
-  hit: ChartDrillDownHit
-}>()
+const props = withDefaults(
+  defineProps<{
+    option: Record<string, unknown>
+    /** In reading order, the order the arrow keys move through. */
+    targets: ChartDrillDownTarget[]
+    label: string
+    hit: ChartDrillDownHit
+    /** The series whose entries open pages. */
+    seriesIndex?: number
+    /** For `hit: 'pixel'`: the entry under a point of the chart, or null. */
+    indexAtPixel?: (chart: PixelChart, x: number, y: number) => number | null
+  }>(),
+  { seriesIndex: 0, indexAtPixel: undefined },
+)
 
 interface ChartClickParams {
   componentType?: string
   seriesIndex?: number
   dataIndex?: number
+  dataType?: string
   targetType?: string
   event?: { event?: Event }
 }
@@ -50,9 +65,12 @@ const chartRef = useTemplateRef<InstanceType<typeof AppChart>>('chart')
 const focusPosition = ref(0)
 const rovingPosition = computed(() => Math.min(focusPosition.value, Math.max(props.targets.length - 1, 0)))
 
+// A redrawn option replaces the last one whole, so a chart that switches between kinds keeps nothing of the old.
+const UPDATE_OPTIONS = { notMerge: true }
+
 let pointerType = 'mouse'
-let armedIndex: number | null = null
-let shownIndex: number | null = null
+let armed: ChartDrillDownTarget | null = null
+let shown: ChartDrillDownTarget | null = null
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
@@ -79,8 +97,24 @@ function chartApi() {
   return chartRef.value?.instance ?? null
 }
 
-function targetFor(dataIndex: number | undefined): ChartDrillDownTarget | null {
-  return props.targets.find((target) => target.dataIndex === dataIndex) ?? null
+function targetFor(dataIndex: number | null | undefined, dataType?: string): ChartDrillDownTarget | null {
+  return props.targets.find((target) => target.dataIndex === dataIndex && (target.dataType ?? null) === (dataType ?? null)) ?? null
+}
+
+function targetKey(target: ChartDrillDownTarget): string {
+  return `${target.dataType ?? 'item'}-${target.dataIndex}`
+}
+
+function entryPayload(target: ChartDrillDownTarget) {
+  return { seriesIndex: props.seriesIndex, dataIndex: target.dataIndex, ...(target.dataType ? { dataType: target.dataType } : {}) }
+}
+
+function indexAt(x: number, y: number): number | null {
+  const api = chartApi()
+  if (!api) return null
+  if (props.hit === 'category') return categoryIndexAtPixel(api, x, y)
+  if (props.hit === 'pixel' && props.indexAtPixel) return props.indexAtPixel(api, x, y)
+  return null
 }
 
 function scrollIntoView(dataIndex: number) {
@@ -97,33 +131,34 @@ function scrollIntoView(dataIndex: number) {
   if (next) api.dispatchAction({ type: 'dataZoom', dataZoomIndex: 0, startValue: next.start, endValue: next.end })
 }
 
-function showEntry(dataIndex: number) {
+function showEntry(target: ChartDrillDownTarget) {
   const api = chartApi()
   if (!api) return
-  scrollIntoView(dataIndex)
-  if (shownIndex !== null && shownIndex !== dataIndex) api.dispatchAction({ type: 'downplay', seriesIndex: 0, dataIndex: shownIndex })
-  api.dispatchAction({ type: 'highlight', seriesIndex: 0, dataIndex })
-  api.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex })
-  shownIndex = dataIndex
+  scrollIntoView(target.dataIndex)
+  if (shown && targetKey(shown) !== targetKey(target)) api.dispatchAction({ type: 'downplay', ...entryPayload(shown) })
+  api.dispatchAction({ type: 'highlight', ...entryPayload(target) })
+  // ECharts places a tooltip from the series' node data only, so an edge is shown by its highlight.
+  if (target.dataType === 'edge') api.dispatchAction({ type: 'hideTip' })
+  else api.dispatchAction({ type: 'showTip', seriesIndex: props.seriesIndex, dataIndex: target.dataIndex })
+  shown = target
 }
 
 function hideEntry() {
   const api = chartApi()
   if (!api) return
-  if (shownIndex !== null) api.dispatchAction({ type: 'downplay', seriesIndex: 0, dataIndex: shownIndex })
+  if (shown) api.dispatchAction({ type: 'downplay', ...entryPayload(shown) })
   api.dispatchAction({ type: 'hideTip' })
-  shownIndex = null
+  shown = null
 }
 
-function open(dataIndex: number | undefined, event: Event | undefined) {
-  const target = targetFor(dataIndex)
+function open(target: ChartDrillDownTarget | null, event: Event | undefined) {
   if (!target) return
-  if (pointerType === 'touch' && armedIndex !== target.dataIndex) {
-    armedIndex = target.dataIndex
-    showEntry(target.dataIndex)
+  if (pointerType === 'touch' && (!armed || targetKey(armed) !== targetKey(target))) {
+    armed = target
+    showEntry(target)
     return
   }
-  armedIndex = null
+  armed = null
   if (event instanceof MouseEvent && openInNewTabIfRequested(event, target.to)) return
   void router.push(target.to)
 }
@@ -133,31 +168,30 @@ function handlePointerDown(event: PointerEvent) {
 }
 
 function handleChartClick(params: ChartClickParams) {
-  const onEntry =
-    props.hit === 'item'
-      ? params.componentType === 'series' && params.seriesIndex === 0
-      : params.componentType === 'yAxis' && params.targetType === 'axisLabel'
-  if (onEntry) open(params.dataIndex, params.event?.event)
+  if (props.hit === 'item') {
+    if (params.componentType === 'series' && params.seriesIndex === props.seriesIndex)
+      open(targetFor(params.dataIndex, params.dataType), params.event?.event)
+  } else if (props.hit === 'category' && params.componentType === 'yAxis' && params.targetType === 'axisLabel') {
+    open(targetFor(params.dataIndex), params.event?.event)
+  }
 }
 
 function handleZrClick(event: ZrPointerEvent) {
-  if (props.hit !== 'category') return
-  const api = chartApi()
-  if (!api) return
-  const index = categoryIndexAtPixel(api, event.offsetX, event.offsetY)
-  if (index !== null) open(index, event.event)
+  if (props.hit === 'item') return
+  const index = indexAt(event.offsetX, event.offsetY)
+  if (index !== null) open(targetFor(index), event.event)
 }
 
 function handleZrMove(event: ZrPointerEvent) {
-  if (props.hit !== 'category') return
-  const api = chartApi()
-  if (api && categoryIndexAtPixel(api, event.offsetX, event.offsetY) !== null) api.getZr().setCursorStyle('pointer')
+  if (props.hit === 'item') return
+  const index = indexAt(event.offsetX, event.offsetY)
+  if (index !== null && targetFor(index)) chartApi()?.getZr().setCursorStyle('pointer')
 }
 
 function handleLinkFocus(position: number) {
   focusPosition.value = position
   const target = props.targets[position]
-  if (target) showEntry(target.dataIndex)
+  if (target) showEntry(target)
 }
 
 function handleLinkBlur() {
@@ -178,6 +212,7 @@ function handleLinkKeydown(event: KeyboardEvent) {
     <AppChart
       ref="chart"
       :option="chartOption"
+      :update-options="UPDATE_OPTIONS"
       autoresize
       style="height: 100%"
       @click="handleChartClick"
@@ -185,7 +220,7 @@ function handleLinkKeydown(event: KeyboardEvent) {
       @zr:mousemove="handleZrMove"
     />
     <ul class="sr-only" :aria-label="label">
-      <li v-for="(target, position) in targets" :key="target.dataIndex">
+      <li v-for="(target, position) in targets" :key="targetKey(target)">
         <RouterLink
           data-drill-link
           :to="target.to"

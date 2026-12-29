@@ -16,7 +16,9 @@ vi.mock('sharp', () => {
   };
   chain.resize.mockReturnValue(chain);
   chain.jpeg.mockReturnValue(chain);
-  const mockFn = vi.fn().mockReturnValue(chain);
+  const mockFn = Object.assign(vi.fn().mockReturnValue(chain), {
+    cache: vi.fn().mockReturnValue({ memory: { max: 50 }, files: { max: 20 }, items: { max: 100 } }),
+  });
   return { __esModule: true, default: mockFn };
 });
 
@@ -115,7 +117,7 @@ describe('generateThumbnail', () => {
   it('resizes with inside-fit to avoid cropping', async () => {
     await generateThumbnail(JPEG_BYTES);
     const sharpMock = sharp as unknown as MockedFunction<typeof sharp>;
-    expect(sharpMock).toHaveBeenCalledWith(JPEG_BYTES);
+    expect(sharpMock).toHaveBeenCalledWith(JPEG_BYTES, expect.objectContaining({ limitInputPixels: 50_000_000 }));
     const chain = sharpMock.mock.results[0]?.value as { resize: Mock };
     expect(chain.resize).toHaveBeenCalledWith(400, 600, { fit: 'inside', withoutEnlargement: true });
   });

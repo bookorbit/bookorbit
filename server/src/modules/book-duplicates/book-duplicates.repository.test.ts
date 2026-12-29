@@ -101,10 +101,59 @@ describe('BookDuplicatesRepository', () => {
     // the raw title|authors|family concatenation as the indexed `value` - only its
     // fixed-size md5 digest.
     expect(query).toContain(
-      "'exact_metadata', md5(eligible.title_key || chr(31) || array_to_string(eligible.author_keys, chr(30)) || chr(31) || family)",
+      "'exact_metadata', md5( CASE WHEN eligible.issue_key IS NULL THEN eligible.title_key || chr(31) || array_to_string(eligible.author_keys, chr(30)) ELSE 'issue' || chr(31) || eligible.issue_key END || chr(31) || family )",
     );
     expect(query.match(/\bmd5\(/g)).toHaveLength(1);
     expect(query).toContain("'pdf', 'djvu'");
+  });
+
+  it('matches issues of a magazine on the issue they are, since title and author are the same on each', async () => {
+    const execute = vi.fn().mockResolvedValue({ rows: [] });
+    const repo = new BookDuplicatesRepository(transactionalDb(execute));
+
+    await repo.insertExactMetadataKeys(9, [1, 2], { id: 7, isSuperuser: true, contentFilters: EMPTY_CONTENT_FILTER_RULES } as never);
+
+    const query = renderSql(execute.mock.calls[1]![0]).sql.replace(/\s+/g, ' ');
+    expect(query).toContain(`LEFT JOIN "book_series" ON "book_series"."id" = "book_metadata"."series_id" AND "book_series"."kind" = 'periodical'`);
+    // The number only counts while the date is no closer than a year: one copy's file name often lacks it.
+    expect(query).toContain(
+      `CASE WHEN "book_metadata"."series_index" IS NULL AND "book_metadata"."published_date" IS NULL AND ("book_metadata"."series_order_date" IS NULL OR coalesce(btrim("book_metadata"."issue_label"), '') = '') THEN '' ELSE concat_ws(chr(31), "book_series"."id", "book_metadata"."series_order_date", CASE WHEN "book_metadata"."published_date" IS NULL THEN concat_ws(chr(30), 'n' || "book_metadata"."series_index"::numeric::text, 'v' || "book_metadata"."series_volume_index"::numeric::text) END, lower(btrim("book_metadata"."issue_label")), CASE WHEN "book_metadata"."issue_special" THEN 's' END) END`,
+    );
+    // An issue that says nothing about itself, or no more than its year, matches nothing.
+    expect(query).toContain(
+      "WHERE CASE WHEN eligible.issue_key IS NULL THEN eligible.title_key <> '' AND cardinality(eligible.author_keys) > 0 ELSE eligible.issue_key <> '' END",
+    );
+  });
+
+  it('keeps issues of a magazine out of the search for similar titles', async () => {
+    const execute = vi.fn().mockResolvedValue({ rows: [] });
+    const repo = new BookDuplicatesRepository(transactionalDb(execute));
+
+    await repo.createFuzzyPairs(9, [1, 2], { id: 7, isSuperuser: true, contentFilters: EMPTY_CONTENT_FILTER_RULES } as never, 85);
+
+    const statements = execute.mock.calls.map(([statement]) => renderSql(statement).sql.replace(/\s+/g, ' '));
+    const search = statements.find((statement) => statement.includes('blocked AS'));
+    expect(search).toContain(`AND "book_series"."kind" = 'periodical'`);
+    expect(search).toContain('AND "book_series"."id" IS NULL');
+  });
+
+  it('drops pairs of one magazine that disagree on the date, or on the number while one has no date', async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ rowCount: 3 })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ rowCount: 4 });
+    const repo = new BookDuplicatesRepository(transactionalDb(execute));
+
+    await expect(repo.deleteSeriesConflictPairs(9)).resolves.toBe(7);
+
+    const otherIssues = renderSql(execute.mock.calls[3]![0]).sql.replace(/\s+/g, ' ');
+    expect(otherIssues).toContain("AND NOT ('file_hash' = ANY(pair.reasons))");
+    expect(otherIssues).toContain(`JOIN "book_series" magazine ON magazine.id = membership_a.series_id AND magazine.kind = 'periodical'`);
+    expect(otherIssues).toContain(
+      'CASE WHEN membership_a.series_order_date IS NULL OR membership_b.series_order_date IS NULL THEN (membership_a.series_index::numeric = membership_b.series_index::numeric) IS NOT TRUE ELSE membership_a.series_order_date <> membership_b.series_order_date END',
+    );
   });
 
   it('limits identical-file signatures to content files in accessible, non-processing books', async () => {

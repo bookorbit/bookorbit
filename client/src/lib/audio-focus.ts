@@ -4,7 +4,7 @@
  * imperative pause callback and the player that is about to produce sound claims focus, pausing
  * everyone else.
  */
-export type AudioFocusOwner = 'tts' | 'media-overlay' | 'chapter-preview'
+export type AudioFocusOwner = 'tts' | 'media-overlay' | 'chapter-preview' | 'audiobook'
 
 const owners = new Map<AudioFocusOwner, () => void>()
 

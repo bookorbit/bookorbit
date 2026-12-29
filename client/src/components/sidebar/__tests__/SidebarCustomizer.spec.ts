@@ -165,30 +165,35 @@ describe('SidebarCustomizer', () => {
     expect(layout.primaryStyle).toBe('list')
   })
 
-  it('offers an icon switch under Reading only, and switches its style', async () => {
+  it('offers an icon switch under Browse and Reading, off until turned on, and switches each alone', async () => {
     mountCustomizer()
     const toggles = wrapper!.findAll('button[role="switch"]')
-    expect(toggles).toHaveLength(2)
-    const readingToggle = toggles[1]!
-    const label = wrapper!.find(`label[for="${readingToggle.attributes('id')}"]`)
-    expect(label.text()).toBe('components.sidebar.customize.readingIcons')
+    expect(toggles).toHaveLength(3)
+    const [, browseToggle, readingToggle] = toggles
+    const labelOf = (toggle: typeof browseToggle) => wrapper!.find(`label[for="${toggle!.attributes('id')}"]`).text()
+    expect(labelOf(browseToggle)).toBe('components.sidebar.customize.browseIcons')
+    expect(labelOf(readingToggle)).toBe('components.sidebar.customize.readingIcons')
+    expect(browseToggle!.attributes('aria-checked')).toBe('false')
 
-    await readingToggle.trigger('click')
-    expect(layout.groupStyles).toEqual({ reading: 'icons' })
+    await browseToggle!.trigger('click')
+    expect(layout.groupStyles).toEqual({ browse: 'icons' })
+    expect(browseToggle!.attributes('aria-checked')).toBe('true')
+
+    await readingToggle!.trigger('click')
+    expect(layout.groupStyles).toEqual({ browse: 'icons', reading: 'icons' })
     expect(layout.primaryStyle).toBe('list')
-    expect(readingToggle.attributes('aria-checked')).toBe('true')
 
-    await readingToggle.trigger('click')
-    expect(layout.groupStyles).toEqual({ reading: 'list' })
+    await readingToggle!.trigger('click')
+    expect(layout.groupStyles).toEqual({ browse: 'icons', reading: 'list' })
   })
 
-  it('drops the Reading icon switch while Reading is hidden', async () => {
+  it('drops a group’s icon switch while the group is hidden', async () => {
     mountCustomizer()
 
     await eyeFor('Reading').trigger('click')
 
     expect(layout.hidden).toEqual(['reading'])
-    expect(wrapper!.findAll('button[role="switch"]')).toHaveLength(1)
+    expect(wrapper!.findAll('button[role="switch"]')).toHaveLength(2)
   })
 
   it('moves focus into the editor when it opens', () => {

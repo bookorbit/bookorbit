@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min, ValidateNested } from 'class-validator';
-import { BOOK_REQUEST_MEDIA_KINDS } from '@bookorbit/types';
+import { BOOK_REQUEST_MEDIA_KINDS, MAX_BOOK_REQUEST_NARRATOR_LENGTH } from '@bookorbit/types';
 import type { BookRequestMediaKind } from '@bookorbit/types';
 
 /**
@@ -151,6 +151,12 @@ export class CreateBookRequestDto extends BookRequestWorkDto {
   @IsString({ each: true })
   @MaxLength(20, { each: true })
   preferredFormats?: string[];
+
+  /** Dropped on an ebook, which nobody reads aloud. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_BOOK_REQUEST_NARRATOR_LENGTH)
+  narrator?: string;
 
   @IsOptional()
   @Type(() => Number)

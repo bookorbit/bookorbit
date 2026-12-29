@@ -1,4 +1,5 @@
 import { computed, shallowRef, watch, type Ref } from 'vue'
+import { titleOrderEpoch } from '@/composables/useTitleOrderPreference'
 import { api } from '@/lib/api'
 import {
   jumpBucketKindForSort,
@@ -32,7 +33,10 @@ export function useJumpBuckets(options: {
   let generation = 0
 
   const kind = computed(() => jumpBucketKindForSort(options.query.value.sort))
-  const cacheKey = computed(() => `${options.endpoint.value ?? ''}|${options.maxBuckets.value}|${JSON.stringify(options.query.value)}`)
+  // Buckets of a title sort name the letters of the reader's Title order, so a changed order must not reuse them.
+  const cacheKey = computed(
+    () => `${options.endpoint.value ?? ''}|${options.maxBuckets.value}|${titleOrderEpoch.value}|${JSON.stringify(options.query.value)}`,
+  )
 
   async function fetchBuckets() {
     const gen = ++generation

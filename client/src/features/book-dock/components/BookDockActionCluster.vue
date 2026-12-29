@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Upload, RotateCw, Loader2, Pause, Play } from '@lucide/vue'
 import { Permission, type BookDockUploadTarget } from '@bookorbit/types'
 import { api } from '@/lib/api'
+import { pickedBookFiles } from '@/lib/packaged-epub'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { SUPPORTED_FORMATS_ACCEPT, useBookDockUpload } from '../composables/useBookDockUpload'
 
@@ -49,7 +50,7 @@ function openFilePicker() {
 function onFilesSelected(event: Event) {
   const input = event.target as HTMLInputElement
   if (input.files?.length) {
-    addFiles(input.files, props.uploadTarget)
+    addFiles(pickedBookFiles(input.files), props.uploadTarget)
     input.value = ''
   }
 }

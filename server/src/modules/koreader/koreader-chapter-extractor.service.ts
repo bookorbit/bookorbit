@@ -1,19 +1,17 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
-import { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { Injectable, Logger } from '@nestjs/common';
 import * as unzipper from 'unzipper';
 import { XMLParser } from 'fast-xml-parser';
 
-import { DB } from '../../db';
-import * as schema from '../../db/schema';
-import { bookFileChapters, bookFiles } from '../../db/schema';
-
-type Db = NodePgDatabase<typeof schema>;
+import type { EpubTocItem } from '@bookorbit/types';
+import { parseEpubNavigation } from '../../common/utils/epub-xhtml.utils';
+import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
+import { KoreaderRepository } from './koreader.repository';
 
 const EXTRACT_EVENT = 'koreader.chapter_extract';
+const CHAPTER_EXTRACTOR_VERSION = 2;
 
 interface SpineChapter {
-  index: number;
+  chapterIndex: number;
   href: string | null;
   title: string | null;
 }
@@ -78,50 +76,38 @@ export class KoreaderChapterExtractorService {
   private readonly logger = new Logger(KoreaderChapterExtractorService.name);
   private readonly extractionInProgress = new Set<number>();
 
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(private readonly repo: KoreaderRepository) {}
 
   async extractAndStoreChapters(bookFileId: number): Promise<SpineChapter[]> {
     const start = Date.now();
 
-    const [file] = await this.db
-      .select({ absolutePath: bookFiles.absolutePath, format: bookFiles.format })
-      .from(bookFiles)
-      .where(eq(bookFiles.id, bookFileId))
-      .limit(1);
+    const file = await this.repo.findChapterExtractionFile(bookFileId);
 
     if (!file || file.format !== 'epub') {
       return [];
     }
 
     if (this.extractionInProgress.has(bookFileId)) {
-      return this.getStoredChapters(bookFileId);
+      return this.repo.getChapters(bookFileId);
     }
 
     this.extractionInProgress.add(bookFileId);
 
     try {
-      const existing = await this.db
-        .select({ chapterIndex: bookFileChapters.chapterIndex })
-        .from(bookFileChapters)
-        .where(eq(bookFileChapters.bookFileId, bookFileId))
-        .limit(1);
+      const existing = await this.repo.getChapters(bookFileId, CHAPTER_EXTRACTOR_VERSION);
 
       if (existing.length > 0) {
-        return this.getStoredChapters(bookFileId);
+        return existing;
       }
 
-      this.logger.log(`[${EXTRACT_EVENT}] [start] bookFileId=${bookFileId} path="${file.absolutePath}" - extracting chapters`);
+      this.logger.log(`[${EXTRACT_EVENT}] [start] bookFileId=${bookFileId} - extracting chapters`);
       const chapters = await this.extractChaptersFromEpub(file.absolutePath);
 
       if (chapters.length > 0) {
-        await this.db.insert(bookFileChapters).values(
-          chapters.map((ch) => ({
-            bookFileId,
-            chapterIndex: ch.index,
-            href: ch.href,
-            title: ch.title,
-          })),
-        );
+        const replaced = await this.repo.replaceExtractedChapters(bookFileId, file.absolutePath, CHAPTER_EXTRACTOR_VERSION, chapters);
+        if (!replaced) {
+          return this.repo.getChapters(bookFileId, CHAPTER_EXTRACTOR_VERSION);
+        }
       }
 
       const durationMs = Date.now() - start;
@@ -133,7 +119,7 @@ export class KoreaderChapterExtractorService {
     } catch (error: unknown) {
       const durationMs = Date.now() - start;
       const errorClass = error instanceof Error ? error.constructor.name : 'Unknown';
-      const errorMsg = error instanceof Error ? error.message.slice(0, 100) : 'unknown error';
+      const errorMsg = sanitizeLogValue(error instanceof Error ? error.message.slice(0, 100) : 'unknown error');
       this.logger.warn(
         `[${EXTRACT_EVENT}] [fail] bookFileId=${bookFileId} durationMs=${durationMs} errorClass=${errorClass} error="${errorMsg}" - chapter extraction failed`,
       );
@@ -141,24 +127,6 @@ export class KoreaderChapterExtractorService {
     } finally {
       this.extractionInProgress.delete(bookFileId);
     }
-  }
-
-  async getStoredChapters(bookFileId: number): Promise<SpineChapter[]> {
-    const rows = await this.db
-      .select({
-        index: bookFileChapters.chapterIndex,
-        href: bookFileChapters.href,
-        title: bookFileChapters.title,
-      })
-      .from(bookFileChapters)
-      .where(eq(bookFileChapters.bookFileId, bookFileId))
-      .orderBy(bookFileChapters.chapterIndex);
-
-    return rows;
-  }
-
-  async invalidateChapters(bookFileId: number): Promise<void> {
-    await this.db.delete(bookFileChapters).where(eq(bookFileChapters.bookFileId, bookFileId));
   }
 
   private async extractChaptersFromEpub(epubPath: string): Promise<SpineChapter[]> {
@@ -202,8 +170,8 @@ export class KoreaderChapterExtractorService {
 
     const tocMap = await this.buildTocMap(zip, manifestById, rootPath);
 
-    return spineItems.map((item, index) => ({
-      index,
+    return spineItems.map((item, chapterIndex) => ({
+      chapterIndex,
       href: item.href,
       title: tocMap.get(item.href) ?? tocMap.get(item.href.split('#')[0]) ?? null,
     }));
@@ -221,19 +189,11 @@ export class KoreaderChapterExtractorService {
       try {
         const navEntry = findInZip(zip.files, navItem.href);
         if (navEntry) {
-          const navDoc = xmlParser.parse(await navEntry.buffer()) as Record<string, unknown>;
           const navDir = navItem.href.includes('/') ? navItem.href.slice(0, navItem.href.lastIndexOf('/') + 1) : rootPath;
-          const html = (navDoc['html'] ?? navDoc) as Record<string, unknown>;
-          const body = html['body'] as Record<string, unknown> | undefined;
-          const navs = toArray(body?.nav as any);
-          const tocNav = (navs.find((n: any) => {
-            const type = n['@_epub:type'] ?? n['@_type'];
-            return typeof type === 'string' && type.split(/\s+/).includes('toc');
-          }) ?? navs[0]) as Record<string, unknown> | undefined;
-          if (tocNav) {
-            const ol = tocNav['ol'] as Record<string, unknown> | undefined;
-            if (ol) this.flattenNavOl(ol, navDir, tocMap);
-          }
+          const items = parseEpubNavigation(await navEntry.buffer(), (href) => {
+            if (!/^[a-z][a-z\d+.-]*:/i.test(href)) return resolveHref(href, navDir);
+          });
+          if (items) this.addNavTitles(items, tocMap);
         }
       } catch {
         // fall through to NCX
@@ -261,32 +221,10 @@ export class KoreaderChapterExtractorService {
     return tocMap;
   }
 
-  private flattenNavOl(ol: Record<string, unknown>, basePath: string, map: Map<string, string>): void {
-    for (const li of toArray(ol?.li as any)) {
-      const a = li?.a as Record<string, unknown> | string | undefined;
-      let label = '';
-      let href: string | undefined;
-
-      if (typeof a === 'string') {
-        label = a.trim();
-      } else if (a != null) {
-        label = getText(a) ?? getText(a.span) ?? '';
-        const rawHref = a['@_href'] as string | undefined;
-        if (rawHref && !rawHref.startsWith('http')) href = resolveHref(rawHref, basePath);
-      }
-
-      if (label && href) {
-        const hrefNoFragment = href.split('#')[0];
-        if (!map.has(hrefNoFragment)) {
-          map.set(hrefNoFragment, label);
-        }
-        if (!map.has(href)) {
-          map.set(href, label);
-        }
-      }
-
-      const nestedOl = li?.ol as Record<string, unknown> | undefined;
-      if (nestedOl) this.flattenNavOl(nestedOl, basePath, map);
+  private addNavTitles(items: EpubTocItem[], map: Map<string, string>): void {
+    for (const { label, href, children } of items) {
+      if (href && !map.has(href)) map.set(href, Array.from(label).slice(0, 500).join(''));
+      if (children) this.addNavTitles(children, map);
     }
   }
 

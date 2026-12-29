@@ -36,7 +36,13 @@ afterEach(() => {
 
 function mountCard(
   job: ReadAloudJob,
-  extra: { action?: ReadAloudAction | null; errorKey?: string | null; canStartOver?: boolean; viewerId?: number | null } = {},
+  extra: {
+    action?: ReadAloudAction | null
+    errorKey?: string | null
+    canStartOver?: boolean
+    viewerId?: number | null
+    libraryReadOnly?: boolean
+  } = {},
 ) {
   wrapper = mount(ReadAloudJobCard, {
     attachTo: document.body,
@@ -45,6 +51,7 @@ function mountCard(
       action: extra.action ?? null,
       errorKey: extra.errorKey ?? null,
       canStartOver: extra.canStartOver ?? true,
+      libraryReadOnly: extra.libraryReadOnly,
       viewerId: extra.viewerId === undefined ? 1 : extra.viewerId,
     },
   })
@@ -209,6 +216,56 @@ describe('ReadAloudJobCard', () => {
     expect(card.emitted('openOutput')).toEqual([[105]])
     expect(card.emitted('showOutput')).toEqual([[105]])
     expect(card.emitted('dismiss')).toHaveLength(1)
+  })
+
+  describe('a read-aloud without a new file', () => {
+    const syncOnly = { ...makeJob().input, output: 'sync_only' as const }
+
+    it('says so while it runs and when it is done, and offers no file to open', () => {
+      const card = mountCard(makeJob({ input: syncOnly, stage: 'publishing' }))
+      expect(card.get('h3').text()).toBe('Read-aloud without a new file')
+      expect(card.text()).toContain('Saving the timings')
+      expect(card.text()).not.toContain('Publish')
+      card.unmount()
+
+      const done = mountCard(makeJob({ status: 'completed', input: syncOnly, outputFileId: null }))
+      expect(done.text()).toContain('Read-aloud ready')
+      expect(done.text()).toContain('The ebook is now highlighted while the audiobook plays, and the two share one position.')
+      expect(done.text()).not.toMatch(/added/i)
+      expect(buttonTexts(done)).not.toContain(t('book.detail.files.readAloud.job.openReadAlong'))
+    })
+
+    it('can be reviewed, retried and resumed in a read-only library, which a read-aloud cannot', async () => {
+      const enabled = async (job: ReadAloudJob, text: string) => {
+        const card = mountCard(job, { libraryReadOnly: true })
+        await flushPromises()
+        const button = findButton(card, text)!
+        const usable = button.attributes('disabled') === undefined
+        card.unmount()
+        return usable
+      }
+      const review = { status: 'awaiting_review' as const }
+      const failed = {
+        status: 'failed' as const,
+        errorCode: 'invalid_output' as const,
+        retryableUntil: new Date(Date.now() + 86_400_000).toISOString(),
+      }
+      const paused = { status: 'queued' as const, pausedAt: '2026-01-01T00:00:00.000Z' }
+      const RESUME = t('book.detail.files.readAloud.job.resume')
+
+      expect(await enabled(makeJob({ ...review, input: syncOnly }), t('book.detail.files.readAloud.review.useAnyway'))).toBe(true)
+      expect(await enabled(makeJob({ ...failed, input: syncOnly }), RETRY())).toBe(true)
+      expect(await enabled(makeJob({ ...paused, input: syncOnly }), RESUME)).toBe(true)
+      expect(await enabled(makeJob(review), PUBLISH())).toBe(false)
+      expect(await enabled(makeJob(failed), RETRY())).toBe(false)
+      expect(await enabled(makeJob(paused), RESUME)).toBe(false)
+    })
+
+    it('words its failures without mentioning an EPUB it never adds', () => {
+      const card = mountCard(makeJob({ status: 'failed', errorCode: 'invalid_output', input: syncOnly }))
+      expect(card.text()).toContain('Read-aloud failed')
+      expect(card.text()).toContain("The timings couldn't be matched to this ebook.")
+    })
   })
 
   describe('a finished job says how much matched and what the narration never covers', () => {

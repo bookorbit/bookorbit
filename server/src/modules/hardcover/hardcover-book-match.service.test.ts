@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { EDITION_DISPLAY_LIMIT, HardcoverBookMatchService } from './hardcover-book-match.service';
-import { buildHardcoverMatchBasis } from './hardcover-id.utils';
+import { buildHardcoverMatchBasis } from '../../common/utils/hardcover-id.utils';
 
 const mockRepo = {
   findBookState: vi.fn(),

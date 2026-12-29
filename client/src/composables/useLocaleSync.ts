@@ -3,6 +3,7 @@ import { watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { i18n } from '@/i18n'
 import { useAuth } from '@/features/auth/composables/useAuth'
+import { isPublicDemo } from '@/composables/usePublicDemo'
 import { api, getAccessToken } from '@/lib/api'
 import { useLocaleStore } from '@/stores/locale'
 
@@ -14,6 +15,11 @@ let pagehideRegistered = false
 function isAuthenticated(): boolean {
   const { user } = useAuth()
   return user.value !== null
+}
+
+/** A demo visitor's language stays in their browser; the shared demo account is never written. */
+function savesToServer(): boolean {
+  return isAuthenticated() && !isPublicDemo()
 }
 
 function getCurrentPrefs(): LocalePreferences {
@@ -28,7 +34,7 @@ function sanitizeServerPrefs(raw: unknown): Locale | null {
 }
 
 function flushPendingSave(): void {
-  if (pendingSave === null || !isAuthenticated()) return
+  if (pendingSave === null || !savesToServer()) return
 
   clearTimeout(pendingSave)
   pendingSave = null
@@ -85,7 +91,7 @@ export async function seedLocaleToServer(prefs: LocalePreferences): Promise<void
 }
 
 export async function saveLocaleToServer(prefs: LocalePreferences): Promise<void> {
-  if (!isAuthenticated()) return
+  if (!savesToServer()) return
 
   try {
     const res = await api('/api/v1/user-preferences/locale', {
@@ -118,7 +124,7 @@ export function initLocaleSync(): void {
   watch(
     () => store.locale,
     () => {
-      if (isApplyingServerPrefs || !isAuthenticated()) return
+      if (isApplyingServerPrefs || !savesToServer()) return
 
       if (pendingSave !== null) clearTimeout(pendingSave)
       pendingSave = setTimeout(() => {

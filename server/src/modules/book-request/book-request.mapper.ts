@@ -23,6 +23,7 @@ export function mapBookRequestRow(
   subscribers: BookRequestSubscriber[],
   download: BookRequestDownloadJoinedRow | null,
   dismissed: boolean,
+  canSeeDestination: boolean,
 ): BookRequestItem {
   const r = row.request;
   return {
@@ -46,9 +47,10 @@ export function mapBookRequestRow(
     providerId: r.providerId,
     metadataSources: r.metadataSources ?? [],
     preferredFormats: r.preferredFormats ?? [],
+    narrator: r.narrator,
     note: r.note,
     targetLibraryId: r.targetLibraryId,
-    targetLibraryName: row.targetLibraryName,
+    targetLibraryName: canSeeDestination ? row.targetLibraryName : null,
     targetFolderId: r.targetFolderId,
     decidedByUserId: r.decidedByUserId,
     decidedByUsername: row.decidedByUsername,

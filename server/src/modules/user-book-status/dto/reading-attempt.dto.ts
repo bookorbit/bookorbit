@@ -51,6 +51,13 @@ export class UpdateReadingAttemptDto {
   outcome?: ReadingAttemptOutcome | null;
 }
 
+export class MergeReadingAttemptDto {
+  /** The attempt the caller saw directly before the one being merged. */
+  @IsInt()
+  @Min(1)
+  previousAttemptId!: number;
+}
+
 export class StartRereadDto {
   @IsOptional()
   @IsBoolean()

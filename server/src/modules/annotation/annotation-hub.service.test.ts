@@ -78,7 +78,7 @@ function makeService(rebuilderRegistered = false) {
   const rebuilderRegistry = new DevicePositionRebuilderRegistry();
   if (rebuilderRegistered) rebuilderRegistry.register(rebuilder);
   const libraryService = { findAccessibleLibraryIds: vi.fn().mockResolvedValue([3]) };
-  const bookService = { verifyBookAccess: vi.fn().mockResolvedValue(undefined) };
+  const bookService = { verifyBookAccess: vi.fn().mockResolvedValue(undefined), resolveTitleOrder: vi.fn().mockResolvedValue('library') };
   const koreaderDevices = {
     describeDevices: vi.fn().mockResolvedValue(new Map()),
     describeExchangeDevices: vi.fn().mockResolvedValue(new Map()),
@@ -277,7 +277,13 @@ describe('AnnotationHubService', () => {
 
       const facets = await service.listBooks(USER, { status: 'active' });
 
-      expect(annotationRepo.findHubBookFacets).toHaveBeenCalledWith(10, { status: 'active', q: undefined, limit: 20, access: ACCESS });
+      expect(annotationRepo.findHubBookFacets).toHaveBeenCalledWith(10, {
+        status: 'active',
+        q: undefined,
+        limit: 20,
+        access: ACCESS,
+        titleOrder: 'library',
+      });
       expect(facets).toEqual([{ bookId: 5, bookTitle: 'A Book', author: 'An Author', count: 3 }]);
     });
 
@@ -286,7 +292,13 @@ describe('AnnotationHubService', () => {
 
       await service.listBooks(USER, { status: 'trashed', q: 'dune', limit: 5 });
 
-      expect(annotationRepo.findHubBookFacets).toHaveBeenCalledWith(10, { status: 'trashed', q: 'dune', limit: 5, access: ACCESS });
+      expect(annotationRepo.findHubBookFacets).toHaveBeenCalledWith(10, {
+        status: 'trashed',
+        q: 'dune',
+        limit: 5,
+        access: ACCESS,
+        titleOrder: 'library',
+      });
     });
 
     it('pins the selected book at the top when it is outside the returned facets', async () => {

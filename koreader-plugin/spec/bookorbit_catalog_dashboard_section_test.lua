@@ -29,11 +29,12 @@ package.loaded["bookorbit_toast"] = {
     error = function(text) table.insert(shown, { text = text }) end,
 }
 
-package.path = "koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
+package.path = "koreader-plugin/spec/?.lua;koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
 
 local CatalogDashboard = require("bookorbit_catalog_dashboard")
 local Capabilities = require("bookorbit_capabilities")
 local DashboardSections = require("bookorbit_dashboard_sections")
+local installOffline = require("helpers/offline_catalog")
 
 local function assertEqual(actual, expected, label)
     if actual ~= expected then
@@ -81,6 +82,7 @@ local function newCatalog(opts)
             end,
             catalogSection = function(_, section, params)
                 table.insert(requests, "names:" .. section .. ":" .. tostring(params.size))
+                if opts.names_error then return nil, opts.names_error end
                 return { items = { { title = "Autumn Reads" }, { title = 7 } } }
             end,
         },
@@ -88,6 +90,7 @@ local function newCatalog(opts)
     for name, fn in pairs(CatalogDashboard) do
         if name ~= "install" then catalog[name] = fn end
     end
+    installOffline(catalog)
     function catalog:boardSources()
         return opts.sources or {}, opts.names or {}
     end
@@ -164,17 +167,25 @@ _, context = catalog:dashboardRoot()
 assertEqual(requests[2], "discover", "a missing discover list falls back to catalogDiscover")
 assertEqual(context.dashboard.boardShelves.random[1].id, 14, "the fallback fills the Discover shelf")
 
--- A failed shelf is drawn empty; the rest of the board still loads.
+-- A failed shelf keeps the books it had, or is drawn empty without any; the
+-- rest of the board still loads.
+local failing_shelf = {
+    ["recently-added"] = { source = "recently-added" },
+    ["authors:author=Le Guin"] = { source = "authors", params = { author = "Le Guin" } },
+}
+catalog = newCatalog{ books_error = { recently_added = 500 }, sources = failing_shelf }
+_, context = catalog:dashboardRoot()
+assertEqual(#context.dashboard.boardShelves["recently-added"], 0, "a failed shelf without books to keep is an empty list")
+assertEqual(context.dashboard.boardShelves["authors:author=Le Guin"][1].id, 9, "later shelves continue loading")
 catalog = newCatalog{
-    books_error = { recently_added = 500 },
-    sources = {
-        ["recently-added"] = { source = "recently-added" },
-        ["authors:author=Le Guin"] = { source = "authors", params = { author = "Le Guin" } },
-    },
+    books_error = { recently_added = 500 }, sources = failing_shelf,
+    cache = { boardShelves = { ["recently-added"] = { { id = 31 } }, ["authors:author=Le Guin"] = { { id = 32 } } } },
 }
 _, context = catalog:dashboardRoot()
-assertEqual(#context.dashboard.boardShelves["recently-added"], 0, "the failed shelf degrades to an empty list")
-assertEqual(context.dashboard.boardShelves["authors:author=Le Guin"][1].id, 9, "later shelves continue loading")
+assertEqual(context.dashboard.boardShelves["recently-added"][1].id, 31, "a failed shelf keeps the books it had")
+assertEqual(context.dashboard.boardShelves["authors:author=Le Guin"][1].id, 9, "one that loaded takes its new ones")
+assertEqual(context.stale, false, "and the board as a whole is fresh")
+assertEqual(catalog.settings.catalog_dashboard_cache.boardShelves["recently-added"][1].id, 31, "the kept books are saved again")
 
 -- Name lists are fetched only when a link widget draws them, four at most, and
 -- keep only string titles.
@@ -183,6 +194,9 @@ _, context = catalog:dashboardRoot()
 assertEqual(requests[2], "names:collections:4", "the collections link fetches four names")
 assertEqual(count("names:"), 1, "SmartScope names are not fetched when no link shows them")
 assertEqual(#context.dashboard.boardNames.collections, 1, "non-string titles are dropped")
+catalog = newCatalog{ names = { collections = true }, names_error = 500, cache = { boardNames = { collections = { "Winter Reads" } } } }
+_, context = catalog:dashboardRoot()
+assertEqual(context.dashboard.boardNames.collections[1], "Winter Reads", "names that failed to load stay as they were")
 
 -- Server-composed shelves go through the section endpoint. A confirmed 404
 -- empties the shelf and records the missing capability, so later refreshes
@@ -229,10 +243,25 @@ catalog = newCatalog{ dashboard_error = 500, cache = { continueReading = {} } }
 _, context = catalog:dashboardRoot()
 assertEqual(context.dashboard, catalog.settings.catalog_dashboard_cache, "a failed refresh keeps the cache")
 assertEqual(context.stale, true, "the cached body is marked stale")
+assertEqual(catalog.server_error, nil, "with a saved Home to show, nobody who did not ask is told")
+_, context = catalog:dashboardRoot({ connect = true })
+assertEqual(context.dashboard, catalog.settings.catalog_dashboard_cache, "asking for the server does not lose the cache")
+assertEqual(catalog.server_error, 500, "but says why it failed")
 catalog = newCatalog{ dashboard_error = 500 }
 _, context = catalog:dashboardRoot()
 assertEqual(context.unavailable, true, "without a cache the board shows it could not load")
 assertEqual(catalog.server_error, 500, "the server error is reported")
+assertEqual(catalog:isOffline(), false, "a server that answered with an error is there")
+
+-- One that did not answer leaves the catalog browsing this device.
+catalog = newCatalog{ dashboard_error = "timeout", cache = { continueReading = {} } }
+_, context = catalog:dashboardRoot()
+assertEqual(context.stale, true, "Home stays the saved one")
+assertEqual(catalog:isOffline(), true, "a server that did not answer is out of reach")
+catalog = newCatalog{ dashboard_error = "cancelled", cache = { continueReading = {} } }
+catalog:dashboardRoot({ connect = true })
+assertEqual(catalog:isOffline(), false, "a refresh the reader cancelled says nothing about the server")
+assertEqual(catalog.server_error, nil, "and needs no message")
 
 -- Every book the board can draw is prefetched once, whichever list it is in.
 local books = CatalogDashboard.dashboardBooks({

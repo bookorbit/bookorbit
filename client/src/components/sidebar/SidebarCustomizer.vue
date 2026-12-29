@@ -35,6 +35,7 @@ const { layout, isHidden, toggleHidden, moveGroups, setPrimaryStyle, groupStyle,
 
 /** Each group names itself: two switches both reading "the pages above" would be ambiguous to a screen reader. */
 const GROUP_ICON_LABEL_KEYS: Record<SidebarIconGroupId, string> = {
+  browse: 'components.sidebar.customize.browseIcons',
   reading: 'components.sidebar.customize.readingIcons',
 }
 const { stopCustomizing } = useSidebarCustomizeMode()

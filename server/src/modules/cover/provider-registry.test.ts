@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 
-import { CoverProvider, DUCKDUCKGO_PROVIDER_KEY, ITUNES_PROVIDER_KEY } from './providers/cover-provider';
+import { CoverProvider, DUCKDUCKGO_PROVIDER_KEY, GOOGLE_BOOKS_PROVIDER_KEY, ITUNES_PROVIDER_KEY } from './providers/cover-provider';
 import { CoverProviderRegistry } from './provider-registry';
 
 function makeProvider(key: CoverProvider['key']): CoverProvider {
@@ -17,6 +17,14 @@ describe('CoverProviderRegistry', () => {
 
   it('defaults to duckduckgo when provider is omitted', () => {
     expect(registry.select()).toEqual([duckduckgo]);
+  });
+
+  it('lists an optional provider only when it is available', async () => {
+    const google = { ...makeProvider(GOOGLE_BOOKS_PROVIDER_KEY), isAvailable: vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true) };
+    const registryWithGoogle = new CoverProviderRegistry([duckduckgo, google]);
+
+    await expect(registryWithGoogle.listAvailable()).resolves.toEqual([DUCKDUCKGO_PROVIDER_KEY]);
+    await expect(registryWithGoogle.listAvailable()).resolves.toEqual([DUCKDUCKGO_PROVIDER_KEY, GOOGLE_BOOKS_PROVIDER_KEY]);
   });
 
   it('returns all providers when provider is all', () => {

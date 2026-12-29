@@ -50,7 +50,7 @@ function handleEncryptionState(configured: boolean) {
   <SettingsPageHeader
     v-if="!embedded"
     class="hidden md:flex"
-    :title="t('settings.system.requests.title')"
+    :title="t('settings.system.requests.heading')"
     :subtitle="t('settings.system.requests.subtitle')"
   />
 

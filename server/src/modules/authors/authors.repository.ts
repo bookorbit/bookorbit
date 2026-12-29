@@ -2,9 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { SQL, and, asc, desc, eq, exists, inArray, isNull, max, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import type { AuthorGender, ContentFilterRules } from '@bookorbit/types';
+import type { AuthorGender, ContentFilterRules, TitleOrderMode } from '@bookorbit/types';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { accentInsensitiveIlike, buildSearchPattern } from '../../common/utils/accent-insensitive-search.utils';
+import { keyOrderBy, bookTitleKey } from '../../common/utils/title-order-sql.utils';
 import { DB } from '../../db';
 import { refreshPrimaryAuthorSortNamesForAuthors, refreshPrimaryAuthorSortNamesForBooks } from '../../db/book-author-sort-key';
 import { workKeySql } from '../../db/book-work-key';
@@ -304,6 +305,8 @@ export class AuthorsRepository {
     order: SortDirection;
     libraryIds: number[];
     contentFilters?: ContentFilterRules;
+    /** The reader's title order for `sort=title`; absent means Library Order. */
+    titleOrder?: TitleOrderMode;
   }): Promise<{ bookIds: number[]; total: number; page: number; size: number }> {
     if (params.libraryIds.length === 0) {
       return { bookIds: [], total: 0, page: params.page, size: params.size };
@@ -312,7 +315,7 @@ export class AuthorsRepository {
     const filterClauses = params.contentFilters ? buildContentFilterClauses(params.contentFilters, this.db) : [];
     const where = and(eq(bookAuthors.authorId, params.authorId), inArray(books.libraryId, params.libraryIds), ...filterClauses);
 
-    const orderBy = this.buildBookOrderBy(params.sort, params.order);
+    const orderBy = this.buildBookOrderBy(params.sort, params.order, params.titleOrder);
 
     const [rows, [{ total }]] = await Promise.all([
       this.db
@@ -335,8 +338,9 @@ export class AuthorsRepository {
   }
 
   /** The order of an author's books, ending on the id so pages never overlap. */
-  buildBookOrderBy(sort: AuthorBookSort, order: SortDirection): SQL[] {
-    const sortExpr = sort === 'title' ? bookMetadata.title : sort === 'publishedYear' ? bookMetadata.publishedYear : books.addedAt;
+  buildBookOrderBy(sort: AuthorBookSort, order: SortDirection, titleOrder?: TitleOrderMode): SQL[] {
+    if (sort === 'title') return [keyOrderBy(bookTitleKey(titleOrder), order === 'asc' ? 'ASC' : 'DESC'), asc(books.id)];
+    const sortExpr = sort === 'publishedYear' ? bookMetadata.publishedYear : books.addedAt;
     return [this.orderByDirection(sortExpr, order), asc(books.id)];
   }
 
@@ -646,8 +650,7 @@ export class AuthorsRepository {
   }
 
   private orderByDirection(
-    expression:
-      SQL | typeof authors.name | typeof authors.sortName | typeof bookMetadata.title | typeof bookMetadata.publishedYear | typeof books.addedAt,
+    expression: SQL | typeof authors.name | typeof authors.sortName | typeof bookMetadata.publishedYear | typeof books.addedAt,
     order: SortDirection,
   ) {
     return order === 'asc' ? asc(expression) : desc(expression);

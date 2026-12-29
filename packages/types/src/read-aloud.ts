@@ -36,6 +36,14 @@ export type ReadAloudJobStage = (typeof READ_ALOUD_JOB_STAGES)[number];
 
 export type ReadAloudGranularity = "sentence" | "word";
 
+/**
+ * What a job makes. `read_along` adds a narrated EPUB to the book; `sync_only` keeps just the timings,
+ * so the book's own EPUB and audiobook share one position and nothing is added to the library.
+ */
+export const READ_ALOUD_OUTPUTS = ["read_along", "sync_only"] as const;
+
+export type ReadAloudOutput = (typeof READ_ALOUD_OUTPUTS)[number];
+
 export const READ_ALOUD_QUARTZNET_LANGUAGES = [
   "ar",
   "ca",
@@ -56,7 +64,141 @@ export const READ_ALOUD_QUARTZNET_LANGUAGES = [
   "zh",
 ] as const;
 
-export type ReadAloudQuartzNetLanguage = (typeof READ_ALOUD_QUARTZNET_LANGUAGES)[number];
+/**
+ * Narration languages a read-along can be made in. QuartzNet15x5 aligns the languages it has a model
+ * for; MMS, one multilingual model, aligns the rest. Storyteller's list for MMS, written as the
+ * canonical subtags `Intl.Locale` produces (fil, jv) and with nb beside no, since metadata uses both.
+ */
+export const READ_ALOUD_LANGUAGES = [
+  "af",
+  "am",
+  "ar",
+  "as",
+  "az",
+  "ba",
+  "be",
+  "bg",
+  "bn",
+  "bo",
+  "br",
+  "bs",
+  "ca",
+  "cs",
+  "cy",
+  "da",
+  "de",
+  "el",
+  "en",
+  "es",
+  "et",
+  "eu",
+  "fa",
+  "fi",
+  "fil",
+  "fo",
+  "fr",
+  "gl",
+  "gu",
+  "ha",
+  "haw",
+  "he",
+  "hi",
+  "hr",
+  "ht",
+  "hu",
+  "hy",
+  "id",
+  "is",
+  "it",
+  "ja",
+  "jv",
+  "ka",
+  "kk",
+  "km",
+  "kn",
+  "ko",
+  "la",
+  "lb",
+  "ln",
+  "lo",
+  "lt",
+  "lv",
+  "mg",
+  "mi",
+  "mk",
+  "ml",
+  "mn",
+  "mr",
+  "ms",
+  "mt",
+  "my",
+  "nb",
+  "ne",
+  "nl",
+  "nn",
+  "no",
+  "oc",
+  "pa",
+  "pl",
+  "ps",
+  "pt",
+  "ro",
+  "ru",
+  "sa",
+  "sd",
+  "si",
+  "sk",
+  "sl",
+  "sn",
+  "so",
+  "sq",
+  "sr",
+  "su",
+  "sv",
+  "sw",
+  "ta",
+  "te",
+  "tg",
+  "th",
+  "tk",
+  "tr",
+  "tt",
+  "uk",
+  "ur",
+  "uz",
+  "vi",
+  "yi",
+  "yo",
+  "zh",
+] as const;
+
+export type ReadAloudLanguage = (typeof READ_ALOUD_LANGUAGES)[number];
+
+export const READ_ALOUD_MODELS = ["quartznet15x5", "mms"] as const;
+
+export type ReadAloudModel = (typeof READ_ALOUD_MODELS)[number];
+
+export function isReadAloudModel(value: unknown): value is ReadAloudModel {
+  return (READ_ALOUD_MODELS as readonly unknown[]).includes(value);
+}
+
+const QUARTZNET_LANGUAGE_SET = new Set<string>(READ_ALOUD_QUARTZNET_LANGUAGES);
+
+/** QuartzNet15x5 when it has a model for the language, since it is many times faster; MMS otherwise. */
+export function readAloudModelFor(language: string): ReadAloudModel {
+  let subtag: string;
+  try {
+    subtag = new Intl.Locale(language).language;
+  } catch {
+    return "mms";
+  }
+  return QUARTZNET_LANGUAGE_SET.has(subtag) ? "quartznet15x5" : "mms";
+}
+
+/** Models a worker reports in `/health`; one released before MMS support runs only QuartzNet15x5. */
+export function readAloudWorkerModels(health: Pick<ReadAloudWorkerHealth, "models">): ReadAloudModel[] {
+  return Array.isArray(health.models) ? health.models.filter(isReadAloudModel) : ["quartznet15x5"];
+}
 
 /** The most audio files one job takes; server and worker both enforce it. */
 export const READ_ALOUD_MAX_AUDIO_FILES = 2000;
@@ -130,7 +272,13 @@ export type ReadAloudJobInput = {
   sourceBytes: number;
   /** The existing read-along this job overwrites when it publishes, or null to add a new file. */
   replaceFileId: number | null;
+  /** Missing on jobs made before the choice existed, which all made a read-along; see `readAloudOutputOf`. */
+  output?: ReadAloudOutput;
 };
+
+export function readAloudOutputOf(input: Pick<ReadAloudJobInput, "output">): ReadAloudOutput {
+  return input.output ?? "read_along";
+}
 
 export type ReadAloudStageUnit = "file" | "track" | "chapter";
 
@@ -256,8 +404,8 @@ export interface ReadAloudAppInfo {
 }
 
 export type ReadAloudCapability = {
-  model: "quartznet15x5";
-  supportedLanguages: ReadAloudQuartzNetLanguage[];
+  /** Narration languages the worker can align; each runs on `readAloudModelFor(language)`. */
+  supportedLanguages: ReadAloudLanguage[];
   workerConfigured: boolean;
   workerAvailable: boolean;
   /** The worker's resolved accelerator, when it is reachable. */
@@ -271,6 +419,15 @@ export type ReadAloudCapability = {
   existingReadAlongs: ReadAloudExistingFile[];
   estimatedOutputBytes: number | null;
   latestJob: ReadAloudJob | null;
+  /**
+   * The same check for a `sync_only` job. It adds no file, so a library that is read-only or takes no
+   * EPUB uploads allows it where a read-along is refused.
+   */
+  syncOnly: { eligible: boolean; reason: ReadAloudEligibilityReason | null };
+  /** Whether the worker can leave the narration out of a `sync_only` run's temporary files, which decides the space it needs. */
+  workerOmitsAudio: boolean;
+  /** When the saved alignment behind this book's progress sync was made, or null without one. */
+  alignedAt: string | null;
 };
 
 /** What a user's read-alouds start with, under `/user-preferences/read-aloud`. */
@@ -280,6 +437,7 @@ export interface ReadAloudPreferences {
    * language subtag. The book's own language still wins when it is supported.
    */
   defaultLanguage: string | null;
+  defaultGranularity?: ReadAloudGranularity;
 }
 
 export const DEFAULT_READ_ALOUD_PREFERENCES: ReadAloudPreferences = { defaultLanguage: null };
@@ -290,6 +448,8 @@ export type CreateReadAloudJobRequest = {
   language?: string;
   granularity?: ReadAloudGranularity;
   replaceFileId?: number;
+  /** Defaults to `read_along`. */
+  output?: ReadAloudOutput;
 };
 
 export type ResyncReadAloudJobRequest = {
@@ -345,6 +505,7 @@ export type ReadAloudJobEventsResponse = {
  * Bytes of emissions per second of audio. Measured 2026-10-01 for quartznet15x5_en at 2,911 B/s
  * (dense fp16 frames, 29 classes at 50 frames per second, plus headers). Vocabularies above 128
  * classes (zh, ja) are stored as sparse top-16 frames of 64 bytes, 3,200 B/s, which this covers.
+ * MMS, one vocabulary for every language, measured 3,098 B/s on 2026-12-06.
  */
 export const READ_ALOUD_EMISSION_BYTES_PER_SECOND = 3_200;
 
@@ -362,11 +523,17 @@ export function estimateReadAloudEmissionsBytes(audioDurationSeconds: number | n
  * Free space a fresh run needs on the worker's volume: `4 x audio + 7 x EPUB + emissions + 512 MB`.
  * Processed audio is one copy of the audio, the upgraded and marked EPUBs two copies of the EPUB,
  * and alignment peaks at three copies of EPUB plus audio: the unpacked working copy (its text
- * counted twice, uncompressed), the repacked scratch EPUB and the output.
+ * counted twice, uncompressed), the repacked scratch EPUB and the output. A run that leaves the audio
+ * out of those copies needs two: the processed audio, and the copy it is split from while preparing.
  */
-export function estimateReadAloudWorkBytes(input: { audioBytes: number; epubBytes: number; audioDurationSeconds: number | null }): number {
+export function estimateReadAloudWorkBytes(input: {
+  audioBytes: number;
+  epubBytes: number;
+  audioDurationSeconds: number | null;
+  omitAudio?: boolean;
+}): number {
   return (
-    4 * input.audioBytes +
+    (input.omitAudio ? 2 : 4) * input.audioBytes +
     7 * input.epubBytes +
     estimateReadAloudEmissionsBytes(input.audioDurationSeconds, input.audioBytes) +
     READ_ALOUD_DISK_MARGIN_BYTES
@@ -402,7 +569,7 @@ export type ReadAloudWorkerRequest = {
   workDir: string;
   language: string;
   granularity: ReadAloudGranularity;
-  model: "quartznet15x5";
+  model: ReadAloudModel;
   sourceBytes: number;
   /** Total duration of the selected audio, used for the disk estimate; null when unknown. */
   audioDurationSeconds: number | null;
@@ -410,6 +577,11 @@ export type ReadAloudWorkerRequest = {
   decisions: ReadAloudDecisions;
   /** Rerun from this stage even if later stages are cached, e.g. "aligning" for a re-sync. */
   resumeFrom: ReadAloudWorkerStage | null;
+  /**
+   * Leave the narration out of the output EPUB, for a job that only needs its timings. A worker released
+   * before this ignores it and embeds the audio, so the output is larger but its timings are the same.
+   */
+  omitAudio?: boolean;
 };
 
 export type ReadAloudWorkerEvent = {
@@ -459,4 +631,8 @@ export type ReadAloudWorkerHealth = {
   freeBytes: number | null;
   platform: string;
   architecture: string;
+  /** Speech models the worker runs. Workers released before MMS support omit it and run only QuartzNet15x5. */
+  models?: ReadAloudModel[];
+  /** Whether `omitAudio` is honoured. Missing on workers released before it existed. */
+  omitsAudio?: boolean;
 };

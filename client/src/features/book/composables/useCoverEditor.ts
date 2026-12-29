@@ -4,6 +4,7 @@ import type { CoverMedium } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { useCoverVersions } from './useCoverVersions'
 import { toDisplayCoverUrl } from '../lib/metadata-fetch'
+import { regenerateCover } from '../api/regenerate-cover'
 
 /**
  * One cover slot's pending image and writes. A book with both media gets one instance per slot;
@@ -95,15 +96,18 @@ export function useCoverEditor(bookId: Ref<number>, medium: CoverMedium | null =
   }
 
   async function regenerate(): Promise<boolean> {
+    if (regenerating.value) return false
+    const id = bookId.value
     regenerating.value = true
     error.value = null
     try {
-      const res = await api(route('re-extract-cover'), { method: 'POST' })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      bumpVersion(bookId.value)
-      return true
+      const updated = await regenerateCover(id, medium)
+      if (updated) bumpVersion(id)
+      if (id !== bookId.value) return false
+      if (!updated) error.value = t('book.coverRegeneration.noUsableCover')
+      return updated
     } catch {
-      error.value = t('book.coverRegeneration.failed')
+      if (id === bookId.value) error.value = t('book.coverRegeneration.failed')
       return false
     } finally {
       regenerating.value = false

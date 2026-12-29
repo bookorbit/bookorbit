@@ -561,6 +561,98 @@ describe('IndexerSearchService', () => {
     expect(result.releases).toHaveLength(1);
   });
 
+  describe('a title a release name spells differently', () => {
+    const sent = (search: ReturnType<typeof vi.fn>) =>
+      search.mock.calls.map(([query, config]) => [
+        (query as { title: string }).title,
+        (query as { author: string | null }).author,
+        (config as ResolvedIndexerConfig).categories.audiobook.length > 0,
+      ]);
+    const german = { title: 'Die Heiligtümer', authors: ['Jörg Müller'], mediaKind: 'audiobook', language: 'de' } as const;
+
+    it('retries spelled out, and only after the request as written found nothing', async () => {
+      const newznab = {
+        search: vi.fn((query: { title: string }) =>
+          Promise.resolve(
+            query.title === 'Die Heiligtuemer' ? [release({ title: 'Joerg.Mueller.Die.Heiligtuemer.German.MP3-GRP', format: 'mp3' })] : [],
+          ),
+        ),
+      };
+      const { service } = makeService([indexer({ adapterType: 'newznab' })], { newznab });
+
+      const result = await service.search(request(german));
+
+      expect(sent(newznab.search)).toEqual([
+        ['Die Heiligtümer', 'Jörg Müller', true],
+        ['Die Heiligtümer', null, true],
+        ['Die Heiligtuemer', 'Joerg Mueller', true],
+      ]);
+      expect(result.releases).toHaveLength(1);
+      expect(result.indexers[0]).toMatchObject({ ok: true, count: 1 });
+    });
+
+    it('never respells once the request as written has found something', async () => {
+      const newznab = { search: vi.fn().mockResolvedValue([release({ format: 'mp3' })]) };
+      const { service } = makeService([indexer({ adapterType: 'newznab' })], { newznab });
+
+      await service.search(request(german));
+
+      expect(newznab.search).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops after both spellings, with and without the author', async () => {
+      const newznab = { search: vi.fn().mockResolvedValue([]) };
+      const { service } = makeService([indexer({ adapterType: 'newznab' })], { newznab });
+
+      const result = await service.search(request(german));
+
+      expect(sent(newznab.search)).toEqual([
+        ['Die Heiligtümer', 'Jörg Müller', true],
+        ['Die Heiligtümer', null, true],
+        ['Die Heiligtuemer', 'Joerg Mueller', true],
+        ['Die Heiligtuemer', null, true],
+      ]);
+      expect(result.indexers[0]).toMatchObject({ ok: true, count: 0 });
+    });
+
+    it('asks once per spelling when the request names no author', async () => {
+      const newznab = { search: vi.fn().mockResolvedValue([]) };
+      const { service } = makeService([indexer({ adapterType: 'newznab' })], { newznab });
+
+      await service.search(request({ ...german, authors: [] }));
+
+      expect(sent(newznab.search)).toEqual([
+        ['Die Heiligtümer', null, true],
+        ['Die Heiligtuemer', null, true],
+      ]);
+    });
+
+    it('drops the category filter for both spellings', async () => {
+      const newznab = { search: vi.fn().mockResolvedValue([]) };
+      const { service } = makeService([indexer({ adapterType: 'newznab', autoExpandCategories: true })], { newznab });
+
+      await service.search(request({ ...german, authors: [] }));
+
+      expect(sent(newznab.search).slice(2)).toEqual([
+        ['Die Heiligtümer', null, false],
+        ['Die Heiligtuemer', null, false],
+      ]);
+    });
+
+    it('reports a respelled retry that fails instead of calling the search empty', async () => {
+      const newznab = {
+        search: vi.fn((query: { title: string }) =>
+          query.title === 'Die Heiligtümer' ? Promise.resolve([]) : Promise.reject(new IndexerSearchException('throttled', 'slow down')),
+        ),
+      };
+      const { service } = makeService([indexer({ adapterType: 'newznab' })], { newznab });
+
+      const result = await service.search(request(german));
+
+      expect(result.indexers[0]).toMatchObject({ ok: false, failure: 'throttled' });
+    });
+  });
+
   /** Reopening the picker must not re-hit a private tracker; `refresh` is the way past that. */
   it('serves a repeat search from the cache until asked to refresh', async () => {
     const torznab = { search: vi.fn().mockResolvedValue([release()]) };

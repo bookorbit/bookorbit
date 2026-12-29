@@ -525,9 +525,7 @@
           "hint": "Grupuj książki z tej samej serii w jedną kartę w widokach biblioteki i kolekcji"
         },
         "bookRequests": {
-          "label": "Pokaż prośby o książki",
-          "hint": "Pokaż strony próśb o książki, komunikaty i ustawienia tego konta. Złożone prośby będą nadal realizowane, nawet gdy ta opcja jest wyłączona.",
-          "saveFailed": "Nie udało się zmienić widoczności próśb o książki"
+          "hint": "Pokaż strony próśb o książki, komunikaty i ustawienia tego konta. Złożone prośby będą nadal realizowane, nawet gdy ta opcja jest wyłączona."
         }
       },
       "icons": {
@@ -4469,12 +4467,10 @@
       "tabs": {
         "file-naming": "Nazewnictwo plików",
         "book-dock": "Folder biblioteki",
-        "requests": "Żądania",
         "maintenance": "Konserwacja",
         "audit-log": "Dziennik audytu"
       },
       "requests": {
-        "title": "Żądania",
         "subtitle": "Gdzie znajdowane są wydania, jak są pobierane i co dzieje się po ich pobraniu.",
         "tabs": {
           "sources": "Klienci pobierania",
@@ -5547,7 +5543,6 @@
         "notifications": "Powiadomienia",
         "restrictions": "Ograniczenia",
         "libraryBooks": "Biblioteka i książki",
-        "bookRequests": "Prośby o książki",
         "bookDock": "Folder docelowy biblioteki",
         "devices": "Urządzenia",
         "readingIntegrations": "Integracje czytelnicze",
@@ -10931,8 +10926,6 @@
     }
   },
   "bookRequests": {
-    "title": "Prośby (beta)",
-    "subtitle": "Zgłaszaj książki, których biblioteka jeszcze nie ma. Ta funkcja jest eksperymentalna; mogą występować drobne błędy.",
     "tabs": {
       "search": "Zaproponuj książkę",
       "mine": "Moje prośby",
@@ -11894,8 +11887,6 @@
       "submittedAudiobook": "Zamówiono. Po otrzymaniu audiobook zostanie dodany do tej książki",
       "submittedEbook": "Zamówiono. Po otrzymaniu e-book zostanie dodany do tej książki"
     },
-    "pageTitle": "Prośby",
-    "betaTag": "Beta",
     "tagline": "Zaproponuj książki, których biblioteka jeszcze nie ma.",
     "tabsShort": {
       "search": "Prośba",
@@ -12595,9 +12586,7 @@
     "common": {
       "failedToLoad": "Nie udało się załadować",
       "retry": "Spróbuj ponownie",
-      "untitled": "Bez tytułu",
-      "cover": "Okładka",
-      "bookCover": "Okładka książki"
+      "untitled": "Bez tytułu"
     },
     "libraryLoad": {
       "errorTitle": "Nie można wczytać bibliotek",
@@ -12616,25 +12605,12 @@
       }
     },
     "settings": {
-      "title": "Dostosuj pulpit nawigacyjny",
-      "preferencesTitle": "Ustawienia pulpitu",
-      "tabs": {
-        "widgets": "Widżety",
-        "shelves": "Półki"
-      },
       "widgetNames": {
         "readingStreak": "Seria czytelnicza",
         "currentlyReading": "Czytam teraz",
         "readingGoal": "Cel czytelniczy",
-        "readingDna": "DNA czytelnicze",
         "monthlyChallenge": "Wyzwanie miesiąca",
-        "highlightOfTheDay": "Wyróżnienie dnia",
-        "neglectedGems": "Zapomniane perełki",
-        "readingRhythm": "Rytm czytania",
-        "diversityScore": "Różnorodność",
-        "libraryOverview": "Przegląd biblioteki",
-        "yearProjection": "Prognoza na koniec roku",
-        "longWait": "Długie oczekiwanie"
+        "highlightOfTheDay": "Wyróżnienie dnia"
       },
       "shelfNames": {
         "recentlyAdded": "Ostatnio dodane",
@@ -12662,21 +12638,12 @@
         "title": "Biblioteki na pulpicie",
         "description": "Wybierz biblioteki, których książki i dane o czytaniu mają być uwzględniane na pulpicie.",
         "allLibraries": "Wszystkie dostępne biblioteki",
-        "summaryNone": "Nie wybrano bibliotek",
-        "summaryCount": "{count, plural, one {# biblioteka} other {# bibliotek} few {# bibliotek} many {# bibliotek}}",
         "required": "Wybierz co najmniej jedną bibliotekę."
       },
       "shelfRows": {
         "label": "Wiersze książek",
-        "option": "{count, plural, one {Jeden wiersz książek} other {# wierszy książek} few {# wierszy książek} many {# wierszy książek}}",
-        "hint": "Ustaw liczbę wierszy książek na każdej półce. Na wąskich ekranach wyświetlane są maksymalnie dwa wiersze."
-      },
-      "reorderHintWidget": "Przeciągnij, aby zmienić kolejność. Przełącz, aby pokazać lub ukryć widżet.",
-      "reorderHintShelf": "Przeciągnij, aby zmienić kolejność. Przełącz, aby pokazać lub ukryć półkę.",
-      "smartScope": "Inteligentny zakres",
-      "noSmartScopes": "Nie ma jeszcze inteligentnych zakresów. Utwórz go z paska bocznego.",
-      "addShelf": "Dodaj półkę",
-      "resetToDefaults": "Przywróć ustawienia domyślne"
+        "option": "{count, plural, one {Jeden wiersz książek} other {# wierszy książek} few {# wierszy książek} many {# wierszy książek}}"
+      }
     },
     "welcome": {
       "emptyTitle": "Twoja biblioteka jest pusta",
@@ -12688,100 +12655,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Aktualnie czytam",
-        "empty": "Brak książek w toku. Zacznij czytać jeden, aby zobaczyć go tutaj.",
-        "continueReading": "Kontynuuj czytanie"
-      },
-      "diversityScore": {
-        "title": "Wynik różnorodności",
-        "notEnoughData": "Przeczytaj co najmniej 3 książki, aby zobaczyć swój wynik różnorodności",
-        "booksAnalyzed": "{count, plural, =0 {nie analizowano żadnych książek} one {# książka analizowana} other {# analizowane książki} few {Przeanalizowano # książki} many {Przeanalizowano # książek}}",
-        "subScores": {
-          "genre": "Gatunek",
-          "author": "Autor",
-          "era": "Era",
-          "language": "Lang"
-        }
+        "empty": "Brak książek w toku. Zacznij czytać jeden, aby zobaczyć go tutaj."
       },
       "highlightOfTheDay": {
         "title": "Najważniejsza atrakcja dnia",
         "empty": "Zaznacz fragmenty podczas czytania, aby zobaczyć je tutaj"
       },
-      "libraryOverview": {
-        "title": "Przegląd biblioteki",
-        "empty": "Twoja biblioteka jest pusta. Na początek dodaj kilka książek.",
-        "addedThisYear": "+{count} dodano w tym roku",
-        "stats": {
-          "books": "Książki",
-          "authors": "Autorzy",
-          "series": "Seria",
-          "storage": "Przechowywanie"
-        }
-      },
-      "longWait": {
-        "title": "Długie oczekiwanie",
-        "empty": "Żadne książki nie czekają. Zacząłeś wszystko!",
-        "daysWaiting": "dni czekania",
-        "pages": "{count, plural, =0 {żadnych stron} one {# strona} other {# strony} few {# strony} many {# stron}}",
-        "startReading": "Zacznij czytać"
-      },
-      "monthlyChallenge": {
-        "title": "Comiesięczne wyzwanie",
-        "complete": "Kompletne!"
-      },
-      "neglectedGems": {
-        "title": "Zaniedbane klejnoty",
-        "empty": "Wszystkie Twoje najwyżej oceniane książki zostały przeczytane!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}d czekam",
-        "queued": "W kolejce",
-        "addToQueue": "Dodaj do kolejki",
-        "shuffle": "Przetasuj"
-      },
-      "readingDna": {
-        "title": "Czytanie DNA",
-        "notEnoughData": "Przeczytaj co najmniej 5 książek, aby odblokować swoje czytelnicze DNA",
-        "basedOn": "{count, plural, =0 {Na podstawie żadnych książek} one {Na podstawie # książki} other {Na podstawie # książki} few {Na podstawie # książek} many {Na podstawie # książek}}",
-        "traits": {
-          "length": "Długość",
-          "variety": "Różnorodność",
-          "rhythm": "Rytm",
-          "time": "Czas",
-          "speed": "Prędkość"
-        }
-      },
       "readingGoal": {
-        "title": "Cel czytania {year}",
-        "setGoalPrompt": "Ustaw cel czytania, aby śledzić swoje postępy",
         "setGoal": "Wyznacz cel",
         "booksPerYear": "Książki rocznie",
-        "ofGoal": "z {goal}",
-        "percentComplete": "Ukończono {percentage}%.",
         "editGoal": "Edytuj cel"
-      },
-      "readingRhythm": {
-        "title": "Rytm czytania",
-        "empty": "Zacznij czytać, aby zobaczyć, jak Twój rytm nabiera kształtu",
-        "activeDays": "{count, plural, =0 {brak aktywnych dni} one {# aktywny dzień} other {# dni aktywne} few {# dni aktywne} many {# aktywnych dni}}",
-        "consistency": "{activeDays} · {percent}% regularności",
-        "avgPerDay": "średnio {time}/dzień"
-      },
-      "readingStreak": {
-        "title": "Czytelnicza passa",
-        "empty": "Przeczytaj dzisiaj, aby rozpocząć swoją passę",
-        "streakLabel": "{count, plural, =0 {dni z rzędu} one {dzień z rzędu} other {dnia z rzędu} few {dni z rzędu} many {dni z rzędu}}",
-        "best": "{count, plural, =0 {Najlepiej: # dni} one {Najlepiej: # dzień} other {Najlepiej: # dnia} few {Najlepiej: # dni} many {Najlepiej: # dni}}",
-        "lastSevenDays": "Ostatnie 7 dni"
-      },
-      "yearProjection": {
-        "title": "Projekcja roku",
-        "books": "książki",
-        "trendUp": "Trendy",
-        "trendDown": "Trend w dół",
-        "trendSteady": "Stałe tempo",
-        "pages": "strony",
-        "hours": "godziny",
-        "readCount": "{count} przeczytaj",
-        "daysLeft": "Pozostało {count}d"
       }
     }
   },
@@ -16053,13 +15936,11 @@
       "findTag": "Znajdź tag",
       "similarNames": "Podobne nazwy",
       "moreSimilar": "+{count} więcej",
-      "tidyUp": "Porządkuj w Menedżerze elementów",
       "manageGenre": "Zarządzaj gatunkiem",
       "manageTag": "Zarządzaj tagiem",
       "rename": "Zmień nazwę…",
       "mergeGenreEllipsis": "Scal z innym gatunkiem…",
       "mergeTagEllipsis": "Scal z innym tagiem…",
-      "openInEntityManager": "Otwórz w Menedżerze elementów",
       "deleteGenre": "Usuń gatunek…",
       "deleteTag": "Usuń tag…",
       "mergeGenre": "Scal z innym gatunkiem",
@@ -16081,7 +15962,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Menedżer podmiotu",
       "bulkRename": "Zbiorcza zmiana nazwy",
       "duplicateBooks": "Duplikaty książek",
       "missingResources": "Brakujące zasoby",
@@ -16505,124 +16385,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Nieznany",
       "bookCount": "{count, plural, =0 {żadnych książek} one {# książka} other {# książki} few {# książki} many {# książek}}",
-      "sortPrefix": "· sortuj: {sortName}",
       "selectTargetToKeep": "Wybierz cel, który chcesz zachować",
-      "writeToFiles": "Zapis do plików",
       "writeChangesToFiles": "Zapisz zmiany w plikach",
-      "mergeIntoTarget": "Połącz {count} z celem",
-      "modes": {
-        "browse": "Przeglądaj i zarządzaj",
-        "duplicates": "Znajdź duplikaty"
-      },
       "actions": {
-        "rename": "Zmień nazwę",
-        "split": "Podziel",
-        "merge": "Scal"
-      },
-      "duplicates": {
-        "similarity": "Podobieństwo:",
-        "scan": "Skanuj",
-        "scanning": "Skanowanie...",
-        "computing": "Kandydaci komputerowi...",
-        "computedAt": "Kandydaci obliczeni {date}",
-        "recompute": "Oblicz ponownie",
-        "noneComputed": "Nie obliczono jeszcze żadnych kandydatów.",
-        "computeNow": "Oblicz teraz",
-        "emptyTitle": "Znajdź zduplikowane elementy",
-        "emptyDescription": "Dostosuj próg podobieństwa i kliknij Skanuj, aby wykryć potencjalne duplikaty.",
-        "noneFoundTitle": "Nie znaleziono duplikatów",
-        "noneFoundDescription": "Przy bieżących ustawieniach nie wykryto żadnych potencjalnych duplikatów.",
-        "clustersFound": "{count, plural, =0 {nie znaleziono klastrów} one {# Znaleziono klaster} other {# znalezione klastry} few {Znaleziono # klastry} many {Znaleziono # klastrów}}",
-        "plusOthers": "{count, plural, =0 {+ # inne} one {+ # inne} other {+ # inni} few {+ # inne} many {+ # innych}}",
-        "percentSimilar": "{percent}% podobieństwa",
-        "pairDetails": "Szczegóły pary",
-        "dismissEntityTitle": "Odrzuć wszystkie pary dla tego elementu",
-        "dismissPairTitle": "Odrzuć tę parę",
-        "groupsLabel": "Możliwe grupy duplikatów",
-        "keepThisOne": "Zachowaj tę książkę",
-        "mergeAway": "Scal z tą książką",
-        "notAMatch": "To nie pasuje",
-        "notAMatchTitle": "Odrzuć wszystkie pary w tej grupie",
-        "selectPromptTitle": "Wybierz grupę do sprawdzenia",
-        "selectPromptDescription": "Wybierz grupę z listy, aby porównać jej elementy obok siebie.",
-        "backToList": "Wróć do grup",
-        "noBookTitles": "Brak książek powiązanych z tym rekordem",
-        "thresholdLabel": "Minimalne podobieństwo",
-        "thresholdValue": "{percent}% lub więcej",
-        "willBeMerged": "{count, plural, one {# element zostanie scalony i usunięty} other {# elementy zostaną scalone i usunięte} few {# elementy zostaną scalone i usunięte} many {# elementy zostaną scalone i usunięte}}",
-        "chooseTargetHint": "Wybierz element, który ma zostać zachowany. Pozostałe elementy z grupy zostaną z nim scalone."
-      },
-      "dismissed": {
-        "loading": "Ładowanie odrzuconych par...",
-        "empty": "Żadnych zwolnionych par",
-        "restore": "Przywróć",
-        "restoreTitle": "Przywróć tę parę",
-        "hidePairs": "Ukryj odrzucone pary",
-        "showPairs": "Pokaż odrzucone pary"
-      },
-      "browse": {
-        "searchPlaceholder": "Szukaj...",
-        "emptyOnly": "Tylko pusty",
-        "clear": "Wyczyść",
-        "noEntities": "Nie znaleziono żadnych podmiotów",
-        "mergeCount": "Połącz ({count})",
-        "deleteCount": "Usuń ({count})",
-        "totalCount": "{count} łącznie",
-        "sortLabel": "sortuj: {sortName}",
-        "sort": {
-          "nameAsc": "Nazwa A–Z",
-          "nameDesc": "Nazwa Z–A",
-          "fewestBooks": "Najmniej książek",
-          "mostBooks": "Większość książek"
-        },
-        "sortByLabel": "Sortuj według",
-        "entityTypeLabel": "Typ elementu",
-        "resultCount": "{count, plural, =0 {brak elementów} one {# element} other {# elementów} few {# elementów} many {# elementów}}",
-        "selectedCount": "{count, plural, one {wybrano #} other {wybrano #} few {wybrano #} many {wybrano #}}",
-        "columns": {
-          "name": "Nazwa",
-          "sortName": "Nazwa sortowania",
-          "books": "Książki",
-          "status": "Status",
-          "actions": "Działania"
-        },
-        "selectAllOnPage": "Zaznacz wszystkie elementy na tej stronie",
-        "selectEntity": "Wybierz {name}",
-        "actionsFor": "Działania dla {name}",
-        "status": {
-          "noBooks": "Brak książek"
-        },
-        "filters": {
-          "all": "Wszystkie",
-          "noBooks": "Brak książek"
-        },
-        "density": {
-          "label": "Wysokość wiersza",
-          "comfortable": "Wygodny",
-          "compact": "Kompaktowy"
-        },
-        "rowsPerPage": "Wierszy na stronę",
-        "range": "Wyświetlanie {from}–{to} z {total}",
-        "pagination": "Paginacja",
-        "previousPage": "Poprzednia strona",
-        "nextPage": "Następna strona",
-        "goToPage": "Przejdź do strony {page}",
-        "morePages": "Więcej stron",
-        "noEntitiesDescription": "Nie dodano jeszcze nic do tego typu elementu.",
-        "noMatchesTitle": "Brak wyników",
-        "noMatchesDescription": "Żadne elementy nie pasują do obecnego wyszukiwania i filtrów.",
-        "clearFilters": "Wyczyść filtry"
+        "rename": "Zmień nazwę"
       },
       "deleteMode": {
         "label": "Tryb usuwania",
         "softTitle": "Miękkie usuwanie",
         "softDescription": "Odłącz od wszystkich książek, ale zachowaj rekord jednostki",
-        "softDescriptionPlural": "Odłącz od wszystkich ksiąg, ale zachowaj rekordy encji",
         "hardTitle": "Twarde usunięcie",
-        "hardDescription": "Trwale usuń podmiot i wszystkie powiązania",
-        "hardDescriptionPlural": "Trwale usuń podmioty i wszystkie powiązania"
+        "hardDescription": "Trwale usuń podmiot i wszystkie powiązania"
       },
       "renameModal": {
         "title": "Zmień nazwę elementu",
@@ -16632,22 +16406,6 @@
       "deleteModal": {
         "title": "Usuń element",
         "confirm": "Czy na pewno chcesz usunąć {name}?"
-      },
-      "splitModal": {
-        "title": "Podziel jednostkę",
-        "splitting": "Dzielenie",
-        "newNames": "Nowe nazwy (min 2)",
-        "namePlaceholder": "Wpisz nazwę...",
-        "addAnother": "Dodaj kolejny"
-      },
-      "bulkDeleteModal": {
-        "title": "Usuń zbiorczo",
-        "confirm": "{count, plural, =0 {Czy na pewno chcesz usunąć # wybrany podmiot?} one {Czy na pewno chcesz usunąć # wybrany podmiot?} other {Czy na pewno chcesz usunąć # wybrane podmioty?} few {Czy na pewno chcesz usunąć # wybrane podmioty?} many {Czy na pewno chcesz usunąć # wybranych podmiotów?}}",
-        "deleteButton": "Usuń {count}"
-      },
-      "mergeModal": {
-        "title": "Połącz podmioty",
-        "description": "Wybierz, który element chcesz zachować. Pozostałe zostaną z nim połączone i usunięte."
       }
     },
     "missingResources": {
@@ -16831,7 +16589,6 @@
     },
     "dashboard": {
       "customize": "Dostosuj pulpit nawigacyjny",
-      "allShelvesHidden": "Wszystkie półki są ukryte.",
       "greeting": {
         "night": "Dobranoc,",
         "morning": "Dzień dobry,",
@@ -17469,7 +17226,6 @@
     "statistics": "Statystyki",
     "authors": "Autorzy",
     "series": "Seria",
-    "entityManager": "Menedżer podmiotu",
     "bulkRename": "Zbiorcza zmiana nazwy",
     "duplicateBooks": "Duplikaty książek",
     "notFound": "Nie znaleziono",
@@ -17541,7 +17297,6 @@
     "system": {
       "file-naming": "Nazewnictwo plików",
       "book-dock": "Folder biblioteki",
-      "requests": "zapytania",
       "maintenance": "Konserwacja",
       "audit-log": "Dziennik audytu"
     },
@@ -17555,7 +17310,6 @@
     "smartScopes": "Inteligentne zakresy",
     "collections": "Kolekcje",
     "missingResources": "Brakujące zasoby",
-    "bookRequests": "zapytania",
     "bookRequestDetail": "zapytanie",
     "bookRequestReleases": "Wybierz wydanie",
     "tts": "Synteza mowy",
@@ -18355,8 +18109,7 @@
       },
       "links": {
         "indexers": "Źródła",
-        "clients": "Klienci pobierania",
-        "requests": "Żądania"
+        "clients": "Klienci pobierania"
       },
       "map": {
         "asked": "Zapytano o",

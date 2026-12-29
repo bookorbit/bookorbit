@@ -19,6 +19,7 @@ import {
   type RawNameEntry,
 } from './names-step';
 import { fakeStepContext, syntheticText } from './step-context.testing';
+import { storyLexicon } from './story-lexicon';
 
 const entry = (name: string, aliases: string[] = [], kind = 'character'): RawNameEntry => ({ name, aliases, kind, what: '' });
 const book = { title: 'The Long Road', authors: ['Ann Writer'] };
@@ -105,6 +106,53 @@ describe('validateEntries', () => {
   });
 });
 
+describe('validateEntries aliases that are not the entry', () => {
+  const text =
+    'Mr. Bennet spoke. He said Jane Bennet and Lydia Bennet were out. The Bennets agreed. Mrs. Bennet sighed. George Wickham met George Darcy. Wickham bowed.';
+
+  it("drops a pronoun and the plural of the entry's own name", () => {
+    const [checked] = validateEntries([entry('Mr. Bennet', ['He', 'Bennets', 'Bennet'])], text);
+    expect(checked.aliases).toEqual(['Bennet']);
+  });
+
+  it('keeps a plural that is a surname of its own, and the plural alias of a group', () => {
+    expect(validateEntries([entry('Mr. Jones', ['Jones'])], 'Mr. Jones spoke. Jones left.')[0].aliases).toEqual(['Jones']);
+    expect(validateEntries([entry('Bennet family', ['Bennets'], 'group')], 'The Bennet family agreed. Bennets sat.')[0].aliases).toEqual(['Bennets']);
+  });
+
+  it("drops another character's bare first or family name, but not a name the entry owns", () => {
+    const entries = [entry('Mr. Bennet', ['Jane', 'Bennet']), entry('Jane Bennet'), entry('Lydia Bennet', ['Lydia'])];
+    const checked = validateEntries(entries, text);
+    expect(checked.map((item) => [item.name, item.aliases])).toEqual([
+      ['Mr. Bennet', ['Bennet']],
+      ['Jane Bennet', []],
+      ['Lydia Bennet', ['Lydia']],
+    ]);
+    const surname = validateEntries([entry('Jane', ['Bennet']), entry('Mrs. Bennet'), entry('Lydia Bennet')], text);
+    expect(surname[0].aliases).toEqual([]);
+  });
+
+  it("drops another character's full name when the first names differ, so the two stay apart", () => {
+    const checked = validateEntries([entry('Jane Bennet', ['Lydia Bennet']), entry('Lydia Bennet')], text);
+    expect(checked.map((item) => item.name)).toEqual(['Jane Bennet', 'Lydia Bennet']);
+    expect(checked[0].aliases).toEqual([]);
+  });
+
+  it('still lets a nickname or a variant of the same first name join', () => {
+    const joined = validateEntries(
+      [entry('Elizabeth Bennet', ['Eliza Bennet', 'Lizzy']), entry('Eliza Bennet')],
+      'Elizabeth Bennet, Eliza Bennet and Lizzy sat.',
+    );
+    expect(joined.map((item) => [item.name, item.aliases])).toEqual([['Elizabeth Bennet', ['Eliza Bennet', 'Lizzy']]]);
+  });
+
+  it('applies to Spanish pronouns', () => {
+    const lexicon = storyLexicon('es');
+    const [checked] = validateEntries([entry('Don Quijote', ['Él', 'Ella'])], 'Don Quijote habló. Él salió. Ella lloró.', lexicon);
+    expect(checked.aliases).toEqual([]);
+  });
+});
+
 describe('bookFilter', () => {
   it('drops the author, the whole title, days and months, and kind none', () => {
     const kept = bookFilter(
@@ -165,7 +213,7 @@ describe('namesAiStep', () => {
 
   it('runs each passage on the fast slot after text', () => {
     const step = namesAiStep();
-    expect(step).toMatchObject({ id: 'names', version: 2, slot: 'fast', dependsOn: ['text'] });
+    expect(step).toMatchObject({ id: 'names', version: 3, slot: 'fast', dependsOn: ['text'] });
     expect(step.sequential).toBeFalsy();
     expect(step.units(fakeStepContext({ text: { book: text } }))).toEqual([{ id: 'c1p1' }, { id: 'c1p2' }]);
   });
@@ -250,5 +298,94 @@ describe('the saved public-domain replies', () => {
       narrators: 35,
     });
     expect(matched / inServerText).toBeGreaterThanOrEqual(0.98);
+  });
+});
+
+describe('French source spans', () => {
+  it('anchors a composed model spelling to the full decomposed source name after a supplementary character', () => {
+    const spelling = 'E\u0301milie';
+    const raw = '🕯 ' + spelling + ' tient la clef.';
+    const passage = syntheticText([[raw]]).passages[0];
+    const names = checkNames(
+      { narrator: null, entries: [{ name: 'Émilie', aliases: [], what: '', kind: 'character' }] },
+      passage,
+      { title: '', authors: [] },
+      storyLexicon('fr'),
+    );
+    expect(names.entries[0]?.at['Émilie']).toMatchObject({ offset: 3, text: spelling });
+  });
+});
+
+describe('French canonical comparison in Names', () => {
+  const french = storyLexicon('fr');
+
+  it.each(['NFC', 'NFD'] as const)('compares title and author across spellings while keeping accents under %s', (form) => {
+    const other = form === 'NFC' ? 'NFD' : 'NFC';
+    const metadata = { title: 'La Clef d’Orléans'.normalize(form), authors: ['Zoé Bérard'.normalize(form)] };
+    const people = [entry("La Clef d'Orléans".normalize(other), [], 'object'), entry('Zoé Bérard'.normalize(other)), entry('Zoe Berard')];
+    expect(bookFilter(people, metadata, french)).toEqual([people[2]]);
+    for (const language of ['en', 'es', 'hu']) {
+      expect(bookFilter(people, metadata, storyLexicon(language))).toEqual(people);
+    }
+  });
+
+  it('resolves a narrator through a canonical alias and returns raw source spans', () => {
+    const alias = 'Zoe\u0301';
+    const name = 'E\u0301lodie Martin';
+    const source = `🌳 Je me présente : ${name}, alias ${alias}. Je salue Elodie.`;
+    const [passage] = syntheticText([[source]]).passages;
+    const result = checkNames({ narrator: 'Zoé', entries: [entry('Élodie Martin', [alias]), entry('Elodie')] }, passage, book, french);
+
+    expect(result.narrator).toBe('Élodie Martin');
+    expect(result.entries.map(({ name }) => name)).toEqual(['Élodie Martin', 'Elodie']);
+    expect(result.entries[0].at).toEqual({
+      'Élodie Martin': { passage: passage.id, offset: source.indexOf(name), text: name },
+      [alias]: { passage: passage.id, offset: source.indexOf(alias), text: alias },
+    });
+    expect(passage.text).toBe(source);
+    expect(checkNames({ narrator: 'Elodie', entries: [entry('Élodie Martin', [alias])] }, passage, book, french).narrator).toBeNull();
+  });
+
+  it('deduplicates equivalent primary spellings and aliases and keeps a distinct unaccented name', () => {
+    const source = 'Élodie Borel, alias Zoé, salue Elodie.';
+    const entries = [entry('Élodie Borel', ['Zoe\u0301', 'Zoé']), entry('E\u0301lodie Borel'), entry('Zoé'), entry('Elodie')];
+    expect(validateEntries(entries, source, french)).toEqual([entry('Élodie Borel', ['Zoe\u0301']), entry('Elodie')]);
+  });
+
+  it('removes both spellings of a shared alias while leaving an unaccented alias available', () => {
+    const source = 'Zoé, Zoe, Jeanne Borel et Lucie Gérard ouvrent la porte.';
+    const entries = [entry('Jeanne Borel', ['Zoé', 'Zoe']), entry('Lucie Gérard', ['Zoe\u0301'])];
+    expect(validateEntries(entries, source, french)).toEqual([entry('Jeanne Borel', ['Zoe']), entry('Lucie Gérard')]);
+  });
+
+  it('does not use a duplicate alias spelling as corroboration for another person or surname', () => {
+    const source = 'Jeanne Borel croise Zoé Caron et Maître Évrard.';
+    const entries = [entry('Jeanne Borel', ['Zoé', 'Zoe\u0301', 'Maître Évrard', 'Maître E\u0301vrard']), entry('Zoé Caron')];
+    expect(validateEntries(entries, source, french)).toEqual([entry('Jeanne Borel'), entry('Zoé Caron')]);
+  });
+
+  it('keeps canonically spelled namesakes with different descriptions apart locally', () => {
+    const entries = [
+      { ...entry('Élodie'), what: 'La factrice' },
+      { ...entry('E\u0301lodie'), what: 'La voisine' },
+    ];
+    expect(validateEntries(entries, 'Élodie la factrice salue Élodie la voisine.', french)).toEqual(entries);
+  });
+
+  it('keeps canonical titled surnames and drops a decomposed standalone title', () => {
+    const source = 'Maître Évrard croise Léon E\u0301vrard et Mai\u0302tre. Maître Evrard passe.';
+    const [passage] = syntheticText([[source]]).passages;
+    const titled = entry('Léon E\u0301vrard', ['Maître Évrard', 'Maître Evrard']);
+    const result = checkNames({ narrator: null, entries: [titled, entry('Mai\u0302tre')] }, passage, book, french);
+    expect(result.entries.map(({ name, aliases }) => [name, aliases])).toEqual([['Léon E\u0301vrard', ['Maître Évrard']]]);
+  });
+
+  it('locates a mixed composed and decomposed name without changing its UTF-16 span', () => {
+    const printed = 'Éle\u0301onore';
+    const source = `🕯️ Voici ${printed}.`;
+    const [passage] = syntheticText([[source]]).passages;
+    const result = checkNames({ narrator: null, entries: [entry('Éléonore'), entry('Eleonore')] }, passage, book, french);
+    expect(result.entries.map(({ name }) => name)).toEqual(['Éléonore']);
+    expect(result.entries[0].at['Éléonore']).toEqual({ passage: passage.id, offset: source.indexOf(printed), text: printed });
   });
 });

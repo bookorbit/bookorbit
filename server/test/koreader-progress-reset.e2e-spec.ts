@@ -195,11 +195,11 @@ describe('KOReader progress reset propagation (e2e)', { timeout: 180_000 }, () =
     expect((await pullFromDevice()).percentage).toBe(0);
   });
 
-  it('accepts a device once it reports the start position, and lets it read on', async () => {
+  it.each(['/body/DocFragment[1]/body', '/body[1]/DocFragment[1]/body/p[1]/text().0'])('lets a device read on after reporting %s', async (start) => {
     await pushFromDevice(0.42);
     await clearProgressFromWeb();
 
-    await pushFromDevice(0.004, '/body/DocFragment[1]/body');
+    await pushFromDevice(0.004, start);
     expect(await convergedDevices()).toHaveLength(1);
     expect(await storedPercentage()).toBeCloseTo(0.4, 5);
 

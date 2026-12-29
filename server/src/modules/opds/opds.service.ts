@@ -1,10 +1,11 @@
 import { Injectable, Optional } from '@nestjs/common';
 
-import { esc, fileMimeType, OPDS_MIME_ACQ, OPDS_MIME_ATOM, OPDS_MIME_NAV, OPDS_MIME_SEARCH, xmlEl, xmlLink } from './opds-xml.helpers';
+import { esc, fileMimeType, OPDS_MIME_ACQ, OPDS_MIME_ATOM, OPDS_MIME_NAV, OPDS_MIME_SEARCH, xmlEl, xmlFacetLink, xmlLink } from './opds-xml.helpers';
 import { htmlToPlainText } from '../../common/utils/html-to-text.utils';
 import { DeliverySelectionService } from '../book/delivery-selection.service';
 import type { OpdsRequestUser } from './opds-auth.guard';
-import type { OpdsBookEntry } from './opds-book.service';
+import type { OpdsBookEntry, OpdsSortOrder } from './opds-book.service';
+import { OPDS_FACET_SORTS } from './opds-sort.helpers';
 
 const BASE = '/api/v1/opds';
 const SEARCH_TEMPLATE = `${BASE}/catalog?q={searchTerms}`;
@@ -20,14 +21,14 @@ export class OpdsService {
       now,
       [xmlLink('self', BASE, OPDS_MIME_NAV), xmlLink('start', BASE, OPDS_MIME_NAV), ...this.searchLinks()],
       [
-        this.navEntry('urn:bookorbit:all', 'All Books', 'Browse the full catalog', `${BASE}/catalog`, now),
-        this.navEntry('urn:bookorbit:recent', 'Recent Books', 'Recently added books', `${BASE}/recent`, now),
-        this.navEntry('urn:bookorbit:surprise', 'Random Books', '25 random picks', `${BASE}/surprise`, now),
-        this.navEntry('urn:bookorbit:libraries', 'Libraries', 'Browse by library', `${BASE}/libraries`, now),
-        this.navEntry('urn:bookorbit:collections', 'Collections', 'Browse your collections', `${BASE}/collections`, now),
-        this.navEntry('urn:bookorbit:smartScopes', 'SmartScopes', 'Browse your smartScopes', `${BASE}/smart-scopes`, now),
-        this.navEntry('urn:bookorbit:authors', 'Authors', 'Browse by author', `${BASE}/authors`, now),
-        this.navEntry('urn:bookorbit:series', 'Series', 'Browse by series', `${BASE}/series`, now),
+        this.navEntry('urn:bookorbit:all', 'All Books', 'Browse the full catalog', `${BASE}/catalog`, now, OPDS_MIME_ACQ),
+        this.navEntry('urn:bookorbit:recent', 'Recent Books', 'Recently added books', `${BASE}/recent`, now, OPDS_MIME_ACQ),
+        this.navEntry('urn:bookorbit:surprise', 'Random Books', '25 random picks', `${BASE}/surprise`, now, OPDS_MIME_ACQ),
+        this.navEntry('urn:bookorbit:libraries', 'Libraries', 'Browse by library', `${BASE}/libraries`, now, OPDS_MIME_NAV),
+        this.navEntry('urn:bookorbit:collections', 'Collections', 'Browse your collections', `${BASE}/collections`, now, OPDS_MIME_NAV),
+        this.navEntry('urn:bookorbit:smartScopes', 'SmartScopes', 'Browse your smartScopes', `${BASE}/smart-scopes`, now, OPDS_MIME_NAV),
+        this.navEntry('urn:bookorbit:authors', 'Authors', 'Browse by author', `${BASE}/authors`, now, OPDS_MIME_NAV),
+        this.navEntry('urn:bookorbit:series', 'Series', 'Browse by series', `${BASE}/series`, now, OPDS_MIME_NAV),
       ],
     );
   }
@@ -35,13 +36,13 @@ export class OpdsService {
   generateLibrariesNavigation(libs: { id: number; name: string; bookCount: number }[]): string {
     const now = new Date().toISOString();
     const entries = libs.map((lib) =>
-      this.navEntry(`urn:bookorbit:library:${lib.id}`, lib.name, `${lib.bookCount} books`, `${BASE}/catalog?libraryId=${lib.id}`, now),
+      this.navEntry(`urn:bookorbit:library:${lib.id}`, lib.name, `${lib.bookCount} books`, `${BASE}/catalog?libraryId=${lib.id}`, now, OPDS_MIME_ACQ),
     );
     return this.wrapFeed(
       'Libraries',
       'urn:bookorbit:libraries',
       now,
-      [xmlLink('self', `${BASE}/libraries`, OPDS_MIME_NAV), ...this.searchLinks()],
+      [xmlLink('self', `${BASE}/libraries`, OPDS_MIME_NAV), xmlLink('start', BASE, OPDS_MIME_NAV), ...this.searchLinks()],
       entries,
     );
   }
@@ -49,13 +50,20 @@ export class OpdsService {
   generateCollectionsNavigation(cols: { id: number; name: string; bookCount: number }[]): string {
     const now = new Date().toISOString();
     const entries = cols.map((col) =>
-      this.navEntry(`urn:bookorbit:collection:${col.id}`, col.name, `${col.bookCount} books`, `${BASE}/catalog?collectionId=${col.id}`, now),
+      this.navEntry(
+        `urn:bookorbit:collection:${col.id}`,
+        col.name,
+        `${col.bookCount} books`,
+        `${BASE}/catalog?collectionId=${col.id}`,
+        now,
+        OPDS_MIME_ACQ,
+      ),
     );
     return this.wrapFeed(
       'Collections',
       'urn:bookorbit:collections',
       now,
-      [xmlLink('self', `${BASE}/collections`, OPDS_MIME_NAV), ...this.searchLinks()],
+      [xmlLink('self', `${BASE}/collections`, OPDS_MIME_NAV), xmlLink('start', BASE, OPDS_MIME_NAV), ...this.searchLinks()],
       entries,
     );
   }
@@ -69,35 +77,41 @@ export class OpdsService {
         'Dynamic smartScope',
         `${BASE}/catalog?smartScopeId=${smartScope.id}`,
         now,
+        OPDS_MIME_ACQ,
       ),
     );
     return this.wrapFeed(
       'SmartScopes',
       'urn:bookorbit:smartScopes',
       now,
-      [xmlLink('self', `${BASE}/smart-scopes`, OPDS_MIME_NAV), ...this.searchLinks()],
+      [xmlLink('self', `${BASE}/smart-scopes`, OPDS_MIME_NAV), xmlLink('start', BASE, OPDS_MIME_NAV), ...this.searchLinks()],
       entries,
     );
   }
 
-  generateAuthorsNavigation(items: { name: string; bookCount: number }[]): string {
+  // Author entries link by id. ?author=<name> still filters, so links clients
+  // saved before the switch keep working, but new links never depend on a name.
+  generateAuthorsNavigation(items: { id: number; name: string; bookCount: number }[], page = 1, size = 50, hasNext = false, total?: number): string {
     const now = new Date().toISOString();
     const entries = items.map((a) =>
-      this.navEntry(
-        `urn:bookorbit:author:${encodeURIComponent(a.name)}`,
-        a.name,
-        `${a.bookCount} books`,
-        `${BASE}/catalog?author=${encodeURIComponent(a.name)}`,
-        now,
-      ),
+      this.navEntry(`urn:bookorbit:author:${a.id}`, a.name, `${a.bookCount} books`, `${BASE}/catalog?authorId=${a.id}`, now, OPDS_MIME_ACQ),
     );
-    return this.wrapFeed(
-      'Authors',
-      'urn:bookorbit:authors',
-      now,
-      [xmlLink('self', `${BASE}/authors`, OPDS_MIME_NAV), ...this.searchLinks()],
-      entries,
-    );
+
+    const pageUrl = (p: number) => `${BASE}/authors?page=${p}&size=${size}`;
+    const links = [xmlLink('self', pageUrl(page), OPDS_MIME_NAV), xmlLink('start', BASE, OPDS_MIME_NAV), ...this.searchLinks()];
+    if (page > 1) {
+      links.push(xmlLink('first', pageUrl(1), OPDS_MIME_NAV));
+      links.push(xmlLink('previous', pageUrl(page - 1), OPDS_MIME_NAV));
+    }
+    if (hasNext) {
+      links.push(xmlLink('next', pageUrl(page + 1), OPDS_MIME_NAV));
+    }
+    if (total !== undefined) {
+      const lastPage = Math.max(1, Math.ceil(total / size));
+      links.push(xmlLink('last', pageUrl(lastPage), OPDS_MIME_NAV));
+    }
+
+    return this.wrapFeed('Authors', 'urn:bookorbit:authors', now, links, entries);
   }
 
   generateSeriesNavigation(items: { id?: number; name: string; bookCount: number }[]): string {
@@ -109,9 +123,16 @@ export class OpdsService {
         `${s.bookCount} books`,
         s.id != null ? `${BASE}/catalog?seriesId=${s.id}` : `${BASE}/catalog?series=${encodeURIComponent(s.name)}`,
         now,
+        OPDS_MIME_ACQ,
       ),
     );
-    return this.wrapFeed('Series', 'urn:bookorbit:series', now, [xmlLink('self', `${BASE}/series`, OPDS_MIME_NAV), ...this.searchLinks()], entries);
+    return this.wrapFeed(
+      'Series',
+      'urn:bookorbit:series',
+      now,
+      [xmlLink('self', `${BASE}/series`, OPDS_MIME_NAV), xmlLink('start', BASE, OPDS_MIME_NAV), ...this.searchLinks()],
+      entries,
+    );
   }
 
   generateAcquisitionFeed(
@@ -124,10 +145,16 @@ export class OpdsService {
     selfPath: string,
     coverToken: string,
     profile?: OpdsRequestUser,
+    activeSort?: OpdsSortOrder,
+    upPath?: string,
   ): string {
     const now = new Date().toISOString();
     const totalPages = Math.max(1, Math.ceil(total / size));
     const links = [xmlLink('self', selfPath, OPDS_MIME_ACQ), xmlLink('start', BASE, OPDS_MIME_NAV), ...this.searchLinks()];
+
+    if (upPath) {
+      links.push(xmlLink('up', upPath, OPDS_MIME_NAV));
+    }
 
     const url = new URL(selfPath, 'http://localhost');
     const pageUrl = (p: number) => {
@@ -142,6 +169,16 @@ export class OpdsService {
     if (page < totalPages) {
       links.push(xmlLink('next', pageUrl(page + 1), OPDS_MIME_ACQ));
       links.push(xmlLink('last', pageUrl(totalPages), OPDS_MIME_ACQ));
+    }
+
+    // Pagination links are already serialized. Changing a facet starts at page 1.
+    if (activeSort !== undefined) {
+      url.searchParams.set('page', '1');
+      for (const facet of OPDS_FACET_SORTS) {
+        url.searchParams.set('sort', facet.value);
+        const href = `${url.pathname}?${url.searchParams.toString()}`;
+        links.push(xmlFacetLink(href, facet.label, 'Sort', facet.sort === activeSort));
+      }
     }
 
     const entries = books.map((book) => this.bookEntry(book, coverToken, profile));
@@ -260,14 +297,14 @@ export class OpdsService {
     return [xmlLink('search', `${BASE}/search.opds`, OPDS_MIME_SEARCH), xmlLink('search', SEARCH_TEMPLATE, OPDS_MIME_ATOM, 'Search')];
   }
 
-  private navEntry(id: string, title: string, content: string, href: string, updated: string): string {
+  private navEntry(id: string, title: string, content: string, href: string, updated: string, type: string): string {
     return [
       '<entry>',
       `  ${xmlEl('title', title)}`,
       `  ${xmlEl('id', id)}`,
       `  ${xmlEl('updated', updated)}`,
       `  <content type="text">${esc(content)}</content>`,
-      `  ${xmlLink('subsection', href, OPDS_MIME_NAV)}`,
+      `  ${xmlLink('subsection', href, type)}`,
       '</entry>',
     ].join('\n');
   }
@@ -282,6 +319,10 @@ export class OpdsService {
       `  ${xmlEl('title', title)}`,
       `  ${xmlEl('id', id)}`,
       `  ${xmlEl('updated', updated)}`,
+      '  <author>',
+      `    ${xmlEl('name', 'bookorbit')}`,
+      `    ${xmlEl('uri', 'https://github.com/bookorbit/bookorbit')}`,
+      '  </author>',
     ];
 
     if (totalResults !== undefined) {

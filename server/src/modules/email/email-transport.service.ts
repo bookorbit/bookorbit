@@ -14,6 +14,8 @@ export interface SmtpConfig {
   ssl: boolean;
   startTls: boolean;
   tlsRejectUnauthorized: boolean;
+  /** Without them a mail server that does not answer is waited for as long as nodemailer likes, which is minutes. */
+  timeouts?: { connectMs: number; greetingMs: number; idleMs: number };
 }
 
 @Injectable()
@@ -31,6 +33,14 @@ export class EmailTransportService {
       requireTLS: requireTls,
       ...(auth ? { auth } : {}),
       ...(!config.tlsRejectUnauthorized ? { tls: { rejectUnauthorized: false } } : {}),
+      ...(config.timeouts
+        ? {
+            dnsTimeout: config.timeouts.connectMs,
+            connectionTimeout: config.timeouts.connectMs,
+            greetingTimeout: config.timeouts.greetingMs,
+            socketTimeout: config.timeouts.idleMs,
+          }
+        : {}),
     };
 
     return nodemailer.createTransport(options);

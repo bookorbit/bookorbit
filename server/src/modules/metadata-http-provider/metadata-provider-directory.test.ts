@@ -49,6 +49,36 @@ describe('parseProviderDirectory', () => {
     expect(entry).toMatchObject({ key: 'mangabaka', homepage: null, color: null });
   });
 
+  it('keeps the API key variables an entry names for itself, and no other variable', () => {
+    const [entry] =
+      parseProviderDirectory({
+        providers: [
+          {
+            ...VALID,
+            key: 'kakao-books',
+            env: [
+              'KAKAO_BOOKS_REST_API_KEY',
+              'KAKAO_BOOKS_API_KEY',
+              'KAKAO_BOOKS_API_KEY',
+              'POSTGRES_PASSWORD',
+              'OTHER_API_KEY',
+              'KAKAO_BOOKS_SECRET',
+              'KAKAO_BOOKS_API_KEY}\n    privileged: true',
+              42,
+            ],
+          },
+        ],
+      }) ?? [];
+
+    expect(entry?.env).toEqual(['KAKAO_BOOKS_REST_API_KEY', 'KAKAO_BOOKS_API_KEY']);
+  });
+
+  it('leaves out env when an entry names no usable variable', () => {
+    const entries = parseProviderDirectory({ providers: [{ ...VALID, env: 'MANGABAKA_API_KEY' }] }) ?? [];
+
+    expect(entries[0]).not.toHaveProperty('env');
+  });
+
   it('treats a document without usable providers as unusable', () => {
     expect(parseProviderDirectory(null)).toBeNull();
     expect(parseProviderDirectory({ providers: 'none' })).toBeNull();

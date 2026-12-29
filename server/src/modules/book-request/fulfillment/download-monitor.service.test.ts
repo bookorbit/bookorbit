@@ -25,6 +25,7 @@ function row(overrides: Partial<BookRequestDownloadRow> = {}): BookRequestDownlo
     completedAt: null,
     grabbedAt: new Date(Date.now() - 10 * 60 * 1000),
     createdAt: new Date(Date.now() - 10 * 60 * 1000),
+    updatedAt: new Date(),
     ...overrides,
   } as BookRequestDownloadRow;
 }
@@ -251,6 +252,87 @@ describe('DownloadMonitorService.tick', () => {
     const moving = makeService();
     await polled(moving.service);
     expect(moving.downloads.updateIf.mock.calls[0][2]).toHaveProperty('lastProgressAt');
+  });
+
+  /**
+   * Every save is a transaction and a disk sync of its own, so a queue of stalled torrents saved on
+   * each poll kept a hard disk array busy with rows that never changed.
+   */
+  describe('a tick that changes nothing', () => {
+    const saved = { progressPercent: 50, downloadedBytes: 500, totalBytes: 1000, contentPath: '/downloads/dune.epub' };
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000);
+
+    it.each(['downloading', 'queued'] as const)('is neither saved nor announced while %s', async (state) => {
+      const { service, downloads, requests, gateway } = makeService({
+        active: [row({ ...saved, status: state })],
+        statuses: [status({ state })],
+      });
+
+      await polled(service);
+
+      expect(downloads.updateIf).not.toHaveBeenCalled();
+      expect(requests.updateIf).not.toHaveBeenCalled();
+      expect(gateway.emitProgress).not.toHaveBeenCalled();
+    });
+
+    it('keeps the stored path when the client stops reporting one', async () => {
+      const { service, downloads } = makeService({ active: [row(saved)], statuses: [status({ contentPath: null })] });
+      await polled(service);
+      expect(downloads.updateIf).not.toHaveBeenCalled();
+    });
+
+    it('is saved and announced again once the last save is five minutes old, without counting as progress', async () => {
+      const recent = makeService({ active: [row({ ...saved, updatedAt: minutesAgo(4) })] });
+      await polled(recent.service);
+      expect(recent.downloads.updateIf).not.toHaveBeenCalled();
+
+      const old = makeService({ active: [row({ ...saved, updatedAt: minutesAgo(5) })] });
+      await polled(old.service);
+      expect(old.downloads.updateIf).toHaveBeenCalledTimes(1);
+      expect(old.downloads.updateIf.mock.calls[0][2]).not.toHaveProperty('lastProgressAt');
+      expect(old.gateway.emitProgress).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['the percentage', { progressPercent: 51 }],
+      ['the bytes', { downloadedBytes: 501 }],
+      ['bytes lost to a recheck', { downloadedBytes: 400 }],
+      ['the total size', { totalBytes: 2000 }],
+      ['the path', { contentPath: '/downloads/moved.epub' }],
+      ['the state', { state: 'queued' }],
+    ] satisfies [string, Partial<DownloadStatus>][])('is saved at once when %s changed', async (_what, change) => {
+      const { service, downloads, gateway } = makeService({ active: [row(saved)], statuses: [status(change)] });
+      await polled(service);
+      expect(downloads.updateIf).toHaveBeenCalledTimes(1);
+      expect(gateway.emitProgress).toHaveBeenCalledTimes(1);
+    });
+
+    it('still imports a download that finishes with the numbers it already had', async () => {
+      const { service, imports } = makeService({ active: [row(saved)], statuses: [status({ state: 'completed' })] });
+      await polled(service);
+      await importQueue(service).waitForIdle();
+      expect(imports.importDownload).toHaveBeenCalledTimes(1);
+    });
+
+    it('still stages a finished cloud download that reports the same numbers', async () => {
+      const { service, adapter } = makeService({
+        stageCapable: true,
+        active: [row({ ...saved, contentPath: null })],
+        statuses: [status({ state: 'completed', contentPath: null })],
+      });
+      await polled(service);
+      await service.whenStagingSettles();
+      expect((adapter as unknown as { stage: unknown }).stage).toHaveBeenCalledTimes(1);
+    });
+
+    it('still fails a stalled torrent its tracker rejected', async () => {
+      const { service, fulfillment } = makeService({
+        active: [row({ ...saved, downloadedBytes: 0, progressPercent: 0 })],
+        statuses: [status({ downloadedBytes: 0, progressPercent: 0, trackerError: 'unregistered torrent' })],
+      });
+      await polled(service);
+      expect(fulfillment.failDownload).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('moves the request to downloading once the client stops queueing it', async () => {

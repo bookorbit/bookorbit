@@ -920,9 +920,9 @@ describe('BookMergePlanner.plan across libraries', () => {
     expect(preview.blockers).toEqual([{ code: 'FORMAT_NOT_ALLOWED', bookId: 2, libraryId: 1, format: 'm4b' }]);
   });
 
-  it('refuses a path the destination library excludes from scans', async () => {
+  it.each(['*.m4b', '**/Dune/**', 'Frank Herbert/*/*.m4b'])('refuses a destination excluded by %s', async (pattern) => {
     const scenario = twoLibraries();
-    scenario.libraries = [libraryRow(1, { excludePatterns: ['*.m4b'] }), libraryRow(2)];
+    scenario.libraries = [libraryRow(1, { excludePatterns: [pattern] }), libraryRow(2)];
     const { planner } = createPlanner(scenario);
 
     const { preview } = await planner.plan(MERGE_2_INTO_1, makeUser());

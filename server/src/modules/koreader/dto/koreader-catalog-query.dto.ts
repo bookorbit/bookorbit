@@ -1,5 +1,19 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 import { READ_ALOUD_DELIVERY_VARIANTS, type ReadAloudDeliveryVariant, KOREADER_DASHBOARD_SECTION_TYPES } from '@bookorbit/types';
 import { MAX_OFFSET_ROWS } from '../../../common/constants/pagination.constants';
@@ -170,6 +184,20 @@ export class KoreaderCatalogBooksSearchDto extends KoreaderCatalogBooksQueryDto 
   @IsInt({ each: true })
   @Min(1, { each: true })
   excludeIds?: number[];
+}
+
+export const KOREADER_CATALOG_MAX_DEVICE_BOOK_IDS = 200;
+const MAX_ID = 2_147_483_647;
+
+// The books on a KOReader device, a batch at a time, for the plugin's offline lists.
+export class KoreaderCatalogDeviceBooksDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(KOREADER_CATALOG_MAX_DEVICE_BOOK_IDS)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(MAX_ID, { each: true })
+  ids!: number[];
 }
 
 // Bulk download enumeration. Deliberately not a subclass of the list query:

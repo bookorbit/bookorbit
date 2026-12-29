@@ -9,6 +9,37 @@ const BASE_ENV = {
 };
 
 describe('validateEnv', () => {
+  it('requires a complete, distinct Turnstile key pair', () => {
+    const keys = {
+      MAGIC_LINK_TURNSTILE_SITE_KEY: 'site',
+      MAGIC_LINK_TURNSTILE_SECRET_KEY: 'secret',
+      MAGIC_LINK_TURNSTILE_HOSTNAME: 'demo.example.org',
+    };
+    expect(validateEnv({ ...BASE_ENV, ...keys })).toMatchObject(keys);
+    expect(validateEnv({ ...BASE_ENV, ...keys, PUBLIC_DEMO: 'true' }).PUBLIC_DEMO).toBe('true');
+    expect(() => validateEnv({ ...BASE_ENV, PUBLIC_DEMO: 'true' })).toThrow('PUBLIC_DEMO');
+    expect(validateEnv({ ...BASE_ENV, PUBLIC_DEMO: 'false' }).PUBLIC_DEMO).toBe('false');
+    expect(() => validateEnv({ ...BASE_ENV, ...keys, PUBLIC_DEMO: 'all-api' })).toThrow('PUBLIC_DEMO');
+    for (const value of ['', ' ', 'secret']) {
+      expect(() => validateEnv({ ...BASE_ENV, ...keys, MAGIC_LINK_TURNSTILE_SITE_KEY: value })).toThrow('MAGIC_LINK_TURNSTILE_SITE_KEY');
+    }
+    expect(() => validateEnv({ ...BASE_ENV, MAGIC_LINK_TURNSTILE_SITE_KEY: 'site' })).toThrow('MAGIC_LINK_TURNSTILE_SECRET_KEY');
+    for (const hostname of ['', 'https://demo.example.org', '*.example.org']) {
+      expect(() => validateEnv({ ...BASE_ENV, ...keys, MAGIC_LINK_TURNSTILE_HOSTNAME: hostname })).toThrow('MAGIC_LINK_TURNSTILE_HOSTNAME');
+    }
+  });
+
+  it('boots with the Turnstile and demo defaults docker-compose.yml gives the app', () => {
+    const compose = readFileSync(resolve(__dirname, '../../../docker-compose.yml'), 'utf8');
+    const defaults = [...compose.matchAll(/^\s+(MAGIC_LINK_TURNSTILE_\w+|PUBLIC_DEMO): \$\{\1:-([^}]*)\}$/gm)].map(
+      ([, name, value]) => [name!, value!] as const,
+    );
+    expect(defaults.map(([name]) => name)).toEqual(
+      expect.arrayContaining(['MAGIC_LINK_TURNSTILE_HOSTNAME', 'MAGIC_LINK_TURNSTILE_SITE_KEY', 'MAGIC_LINK_TURNSTILE_SECRET_KEY', 'PUBLIC_DEMO']),
+    );
+    expect(() => validateEnv({ ...BASE_ENV, ...Object.fromEntries(defaults) })).not.toThrow();
+  });
+
   it('allows HOST to remain unset', () => {
     expect(validateEnv(BASE_ENV).HOST).toBeUndefined();
   });
@@ -189,6 +220,47 @@ describe('validateEnv', () => {
     NODE_ENV: 'production',
     SETUP_BOOTSTRAP_TOKEN: '1234567890abcdef',
   };
+
+  describe('the default JWT secret', () => {
+    const DEFAULT_SECRET = 'change-me-in-production';
+    const originalNodeEnv = process.env.NODE_ENV;
+
+    afterEach(() => {
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalNodeEnv;
+    });
+
+    it('is refused in production', () => {
+      expect(() => validateEnv({ ...PRODUCTION_ENV, JWT_SECRET: DEFAULT_SECRET })).toThrow(
+        'JWT_SECRET: JWT_SECRET must be changed from the default value in production',
+      );
+      expect(() => validateEnv({ ...PRODUCTION_ENV, JWT_SECRET: `  ${DEFAULT_SECRET}  ` })).toThrow('must be changed from the default');
+    });
+
+    /**
+     * The config module validates what `.env` holds before it copies any of it into process.env,
+     * so NODE_ENV=production in `.env` alone is what the validator has to go by.
+     */
+    it('is refused when only the validated config says production, and process.env does not', () => {
+      delete process.env.NODE_ENV;
+
+      expect(() => validateEnv({ ...PRODUCTION_ENV, JWT_SECRET: DEFAULT_SECRET })).toThrow('must be changed from the default');
+    });
+
+    it('is not refused by a production process environment when the config being validated is not production', () => {
+      process.env.NODE_ENV = 'production';
+
+      expect(() => validateEnv({ ...BASE_ENV, JWT_SECRET: DEFAULT_SECRET })).not.toThrow();
+    });
+
+    it('stays usable outside production, as the example file ships it', () => {
+      expect(validateEnv({ ...BASE_ENV, JWT_SECRET: DEFAULT_SECRET }).JWT_SECRET).toBe(DEFAULT_SECRET);
+    });
+
+    it('accepts any other secret in production', () => {
+      expect(() => validateEnv({ ...PRODUCTION_ENV, JWT_SECRET: 'a-long-secret-nobody-published' })).not.toThrow();
+    });
+  });
 
   it('ignores variables it does not know, so a deployment still setting a retired one boots', () => {
     expect(() => validateEnv({ ...PRODUCTION_ENV, RETIRED_SETTING: 'value' })).not.toThrow();

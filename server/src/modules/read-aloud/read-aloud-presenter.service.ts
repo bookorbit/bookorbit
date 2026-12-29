@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ReadAloudErrorCode, ReadAloudJob, ReadAloudStageUnit } from '@bookorbit/types';
-import { isReadAloudErrorCode, Permission, READ_ALOUD_ACTIVE_JOB_STATUSES } from '@bookorbit/types';
+import { isReadAloudErrorCode, Permission, READ_ALOUD_ACTIVE_JOB_STATUSES, readAloudOutputOf } from '@bookorbit/types';
 
 import type { ReadAloudJobRow } from '../../db/schema';
 import { ReadAloudJobRepository, type ReadAloudJobPayload } from './read-aloud-job.repository';
@@ -50,6 +50,7 @@ export class ReadAloudPresenter {
         granularity: input.granularity,
         sourceBytes: input.sourceBytes,
         replaceFileId: row.replaceFileId,
+        output: readAloudOutputOf(input),
       },
       decisions: row.decisions,
       outputFileId: row.outputFileId,

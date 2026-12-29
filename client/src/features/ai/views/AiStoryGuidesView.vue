@@ -78,6 +78,12 @@ const rebuildBody = computed(() => {
   return t('aiArea.storyGuides.rebuild.body', { name: guideName(item) })
 })
 
+const deleteBody = computed(() => {
+  const name = guideName(deleting.value)
+  const copies = deleting.value?.copies ?? 0
+  return copies > 0 ? t('aiArea.storyGuides.delete.bodyCopies', { name, count: copies }) : t('aiArea.storyGuides.delete.body', { name })
+})
+
 function columnLabel(column: Column): string {
   return t(`aiArea.storyGuides.columns.${column.id}`)
 }
@@ -216,16 +222,18 @@ function handleAllDeleted() {
     <section class="overflow-hidden rounded-xl border border-border bg-card shadow-xs" aria-labelledby="ai-story-guides-list-title">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
         <h3 id="ai-story-guides-list-title" class="text-sm font-semibold text-foreground">{{ t('aiArea.storyGuides.list.title') }}</h3>
-        <div class="relative w-full sm:w-64">
-          <Search class="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input
-            v-model="query"
-            type="search"
-            class="h-8 ps-8 text-sm"
-            :placeholder="t('aiArea.storyGuides.list.search')"
-            :aria-label="t('aiArea.storyGuides.list.search')"
-            data-testid="ai-story-guides-search"
-          />
+        <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div class="relative w-full sm:w-64">
+            <Search class="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              v-model="query"
+              type="search"
+              class="h-8 ps-8 text-sm"
+              :placeholder="t('aiArea.storyGuides.list.search')"
+              :aria-label="t('aiArea.storyGuides.list.search')"
+              data-testid="ai-story-guides-search"
+            />
+          </div>
         </div>
       </div>
 
@@ -378,7 +386,7 @@ function handleAllDeleted() {
     <ConfirmDialog
       :open="deleteOpen"
       :title="t('aiArea.storyGuides.delete.title')"
-      :description="t('aiArea.storyGuides.delete.body', { name: guideName(deleting) })"
+      :description="deleteBody"
       :confirm-label="t('aiArea.storyGuides.delete.confirm')"
       :busy="busy"
       @confirm="confirmDelete"

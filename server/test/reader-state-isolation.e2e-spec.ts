@@ -232,6 +232,48 @@ describe('Reader state isolation (e2e)', { timeout: 120_000 }, () => {
       expect(userBAnnotationsResponse.statusCode).toBe(200);
       expect(userBAnnotationsResponse.json()).toMatchObject([{ id: annotationB.id, note: 'B Note' }]);
     });
+
+    it('isolates PDF page bookmarks per user and conceals them from readers without access', async () => {
+      const [pdf] = await ctx.db
+        .insert(schema.bookFiles)
+        .values({
+          bookId: sharedEpub.bookId,
+          libraryFolderId: sharedLibrary.libraryFolderId,
+          absolutePath: join(sharedLibrary.folderPath, `shared-reader-${randomUUID()}.pdf`),
+          relPath: `shared-reader-${randomUUID()}.pdf`,
+          ino: 0n,
+          format: 'pdf',
+          role: 'content',
+          sizeBytes: 10,
+        })
+        .returning({ id: schema.bookFiles.id });
+      try {
+        const url = `/api/v1/books/${sharedEpub.bookId}/bookmarks`;
+        const send = (user: TestUserSession, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, payload?: Record<string, unknown>) =>
+          ctx.app.inject({ method, url: `${url}${path}`, headers: authHeader(user.accessToken), ...(payload ? { payload } : {}) });
+
+        const pageA = await send(userA, 'POST', '', { page: 2, bookFileId: pdf!.id, title: 'A page' });
+        const pageB = await send(userB, 'POST', '', { page: 2, bookFileId: pdf!.id, title: 'B page' });
+        expect(pageA.statusCode).toBe(201);
+        expect(pageB.statusCode).toBe(201);
+        const [idA, idB] = [(pageA.json() as { id: number }).id, (pageB.json() as { id: number }).id];
+        expect(idA).not.toBe(idB);
+
+        expect((await send(userA, 'GET', '?kind=page')).json()).toMatchObject([{ id: idA, title: 'A page', pageIndex: 2 }]);
+        expect((await send(userB, 'GET', '?kind=page')).json()).toMatchObject([{ id: idB, title: 'B page', pageIndex: 2 }]);
+        expect((await send(userA, 'GET', '')).json()).toEqual([]);
+
+        expect((await send(userA, 'PATCH', `/${idB}`, { title: 'Hijack' })).statusCode).toBe(404);
+        expect((await send(userA, 'DELETE', `/${idB}`)).statusCode).toBe(404);
+        expect((await send(userB, 'GET', '?kind=page')).json()).toMatchObject([{ id: idB, title: 'B page' }]);
+
+        expect((await send(outsider, 'GET', '?kind=page')).statusCode).toBe(404);
+        expect((await send(outsider, 'POST', '', { page: 2, bookFileId: pdf!.id, title: 'Outsider' })).statusCode).toBe(404);
+        expect((await send(outsider, 'DELETE', `/${idA}`)).statusCode).toBe(404);
+      } finally {
+        await ctx.db.delete(schema.bookFiles).where(eq(schema.bookFiles.id, pdf!.id));
+      }
+    });
   });
 
   describe('reader preferences ownership', () => {

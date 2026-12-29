@@ -28,7 +28,7 @@ const catalogs = new Map<Locale, Catalog>();
  * from `src` or `dist`; the image copies them next to `dist`. Found on first use rather than at
  * import, so a module that mocks `fs` can still import anything that imports this.
  */
-function localesDirectory(): string | undefined {
+export function localesDirectory(): string | undefined {
   const candidates = [join(__dirname, '..', '..', '..', '..', 'client', 'src', 'locales'), join(__dirname, '..', '..', '..', 'locales')];
   return candidates.find((directory) => existsSync(join(directory, `${DEFAULT_LOCALE}.json`)));
 }

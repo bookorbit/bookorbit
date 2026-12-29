@@ -2,10 +2,11 @@ import { onUnmounted, ref } from 'vue'
 import { api, getAccessToken } from '@/lib/api'
 import { i18n } from '@/i18n'
 import { useFoliateAnnotations } from './useFoliateAnnotations'
-import { useFoliateSelection } from './useFoliateSelection'
+import { getSelectionAnchor, useFoliateSelection, type SelectionDetail } from './useFoliateSelection'
 import { useFoliateInput } from './useFoliateInput'
 import { ensureMediaOverlayActiveClass } from '../../media-overlay/lib/media-overlay-highlight'
 import { scalePublisherFontSizes } from '../lib/publisher-font-sizes'
+import { fixPublisherUnitlessLengths } from '../lib/publisher-unitless-lengths'
 import { markBookAlignment } from '../lib/book-alignment'
 import type { EpubBookInfo, EpubReaderSettings } from '@bookorbit/types'
 
@@ -15,6 +16,8 @@ export interface RelocateDetail {
   /** The view is still opening the book at its starting position. */
   restoring?: boolean
   cfi?: string | null
+  /** What the page shows; null in a fixed layout, whose pages are shown whole. */
+  range?: Range | null
   fraction?: number
   index?: number
   source?: string | null
@@ -35,7 +38,7 @@ export interface FoliateRenderer {
   setStyles?: (css: string) => void
   setAttribute: (name: string, value: string) => void
   removeAttribute: (name: string) => void
-  getContents?: () => { index: number }[]
+  getContents?: () => { index: number; doc?: Document }[]
 }
 
 export interface FoliateLocationContext {
@@ -114,9 +117,9 @@ export function useFoliate(
   const isFixedLayout = ref(false)
   const hasMediaOverlay = ref(false)
 
-  let onAnnotationClick: ((cfi: string, popupPosition: { x: number; y: number; showBelow: boolean }) => void) | null = null
+  let onAnnotationClick: ((cfi: string, getAnchor: SelectionDetail['getAnchor']) => void) | null = null
 
-  function setAnnotationClickHandler(fn: (cfi: string, popupPosition: { x: number; y: number; showBelow: boolean }) => void) {
+  function setAnnotationClickHandler(fn: (cfi: string, getAnchor: SelectionDetail['getAnchor']) => void) {
     onAnnotationClick = fn
   }
 
@@ -229,32 +232,7 @@ export function useFoliate(
         input.suppressNextTapNavigation()
 
         const range = detail.range as Range | undefined
-        let x = window.innerWidth / 2
-        let selectionTop = 0
-        let selectionBottom = 100
-
-        if (range) {
-          const rangeRect = range.getBoundingClientRect()
-          const doc = range.startContainer.ownerDocument
-          const iframe = doc?.defaultView?.frameElement as HTMLIFrameElement | null
-          if (iframe) {
-            const iframeRect = iframe.getBoundingClientRect()
-            x = iframeRect.left + rangeRect.left + rangeRect.width / 2
-            selectionTop = iframeRect.top + rangeRect.top
-            selectionBottom = iframeRect.top + rangeRect.bottom
-          } else {
-            x = rangeRect.left + rangeRect.width / 2
-            selectionTop = rangeRect.top
-            selectionBottom = rangeRect.bottom
-          }
-        }
-
-        const minSpaceAbove = 120
-        const showBelow = selectionTop < minSpaceAbove
-        const y = showBelow ? selectionBottom + 10 : selectionTop - 50
-        const clampedX = Math.max(100, Math.min(x, window.innerWidth - 150))
-
-        onAnnotationClick(detail.value as string, { x: clampedX, y, showBelow })
+        onAnnotationClick(detail.value as string, () => getSelectionAnchor(range))
       })
 
       view.addEventListener('relocate', (e: Event) => {
@@ -303,6 +281,7 @@ export function useFoliate(
         applyEpubOpenOptions(book, options)
         shouldRestoreByFraction = isFixedLayoutBook(book)
         isFixedLayout.value = shouldRestoreByFraction
+        fixPublisherUnitlessLengths(book)
         if (!shouldRestoreByFraction) scalePublisherFontSizes(book)
         await view.open(book as never)
       } else {
@@ -377,8 +356,25 @@ export function useFoliate(
           destroy?: () => void
           mediaOverlay?: FoliateMediaOverlay | null
           startMediaOverlay?: () => unknown
+          lastLocation?: { range?: Range | null }
+          resolveCFI?: (cfi: string) => { index: number; anchor: (doc: Document) => Range | null } | undefined
         })
       | null
+  }
+
+  /** Whether the place a CFI points at is on the page now. */
+  function isShowing(cfi: string): boolean {
+    const view = getViewEl()
+    const page = view?.lastLocation?.range
+    if (!page) return false
+    try {
+      const target = view?.resolveCFI?.(cfi)
+      const content = view?.renderer?.getContents?.().find(({ index }) => index === target?.index)
+      const place = content?.doc && target?.anchor(content.doc)
+      return !!place && page.comparePoint(place.startContainer, place.startOffset) === 0
+    } catch {
+      return false
+    }
   }
 
   async function getLocationContext(target: string): Promise<FoliateLocationContext> {
@@ -439,6 +435,7 @@ export function useFoliate(
     getSectionFractions: (): number[] => getViewEl()?.getSectionFractions?.() ?? [],
     getChapters: (): unknown[] => getViewEl()?.book?.toc ?? [],
     getRenderer: (): FoliateRenderer | null => getViewEl()?.renderer ?? null,
+    isShowing,
     getLocationContext: (target: string): Promise<FoliateLocationContext> => getLocationContext(target),
     addAnnotation: (cfi: string, color = '#FACC15', style = 'highlight') => annotations.addAnnotation(viewRef.value, cfi, color, style),
     addAnnotations: (anns: { cfi: string; color: string; style: string }[]) => annotations.addAnnotations(viewRef.value, anns),
@@ -447,5 +444,6 @@ export function useFoliate(
     setTextSelectedHandler: selection.setHandler,
     setSelectionInteractionStartHandler: selection.setInteractionStartHandler,
     setAnnotationClickHandler,
+    setKeyInterceptor: input.setKeyInterceptor,
   }
 }

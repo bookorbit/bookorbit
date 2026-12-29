@@ -59,6 +59,15 @@ vi.mock('@/lib/api', () => ({
   api: mocks.api,
 }))
 
+// The card menus' Up Next item loads the whole audiobook player, which these views never open.
+vi.mock('@/features/audio-player/components/UpNextMenuItem.vue', () => ({
+  default: { name: 'UpNextMenuItem', render: () => null },
+}))
+
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: { value: false } }),
+}))
+
 vi.mock('@/features/book/composables/useScrollRestoreOnActivate', () => ({
   useScrollRestoreOnActivate: () => undefined,
 }))

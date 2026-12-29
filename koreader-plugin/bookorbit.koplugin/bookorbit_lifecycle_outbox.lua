@@ -34,6 +34,13 @@ Outbox.__index = Outbox
 
 local next_id = 0
 
+-- What is known of each folder: its last listing, and the entries being sent.
+-- The reader and the file browser each have their own plugin instance, and so
+-- their own outbox, on the same folder, and the reader's goes on sending after
+-- its book has closed. What one sends has to leave the other's count, and the
+-- other must not send it or add to it meanwhile.
+local folders = {}
+
 local function copyArray(values)
     local result = {}
     for _, value in ipairs(values or {}) do
@@ -86,8 +93,10 @@ function Outbox.open(opts)
     opts = opts or {}
     local settings_dir = opts.settings_dir or DataStorage:getSettingsDir()
     local dir = settings_dir .. "/" .. OUTBOX_DIR
+    folders[dir] = folders[dir] or { sending = {} }
     local self = setmetatable({
         dir = dir,
+        folder = folders[dir],
         now = opts.now or os.time,
         rename = opts.rename or os.rename,
         remove = opts.remove or os.remove,
@@ -112,12 +121,13 @@ function Outbox.open(opts)
         retry_base_delay = opts.retry_base_delay or RETRY_BASE_DELAY,
         retry_max_delay = opts.retry_max_delay or RETRY_MAX_DELAY,
     }, Outbox)
+    self:invalidateScan()
     return self
 end
 
 function Outbox:ensureDirectory()
     if self.attributes(self.dir, "mode") == "directory" then return true end
-    self.scan_cache = nil
+    self:invalidateScan()
     return self.make_path(self.dir) == true
 end
 
@@ -136,15 +146,15 @@ end
 -- One directory listing feeds every lookup below. The close handler calls into
 -- this repeatedly, so the result is cached until something is written.
 function Outbox:scan()
-    if self.scan_cache then return self.scan_cache end
+    if self.folder.listing then return self.folder.listing end
     local grouped = { entries = {}, bytes = 0 }
     if self.attributes(self.dir, "mode") ~= "directory" then
-        self.scan_cache = grouped
+        self.folder.listing = grouped
         return grouped
     end
     local ok, iterator, dir_obj = pcall(self.list_dir, self.dir)
     if not ok or not iterator then
-        self.scan_cache = grouped
+        self.folder.listing = grouped
         return grouped
     end
     local function entryFor(id)
@@ -171,12 +181,12 @@ function Outbox:scan()
                 + (tonumber(self.attributes(self.dir .. "/" .. filename, "size")) or 0)
         end
     end
-    self.scan_cache = grouped
+    self.folder.listing = grouped
     return grouped
 end
 
 function Outbox:invalidateScan()
-    self.scan_cache = nil
+    self.folder.listing = nil
 end
 
 function Outbox:generationsFor(id)
@@ -244,6 +254,11 @@ function Outbox:list()
     return entries
 end
 
+-- Whether any plugin instance is sending the entry right now.
+function Outbox:isSending(id)
+    return self.folder.sending[id] == true
+end
+
 function Outbox:isBlocked(entry)
     return entry ~= nil and (entry.attempts or 0) >= self.max_attempts
 end
@@ -252,7 +267,7 @@ end
 -- so a permanently undeliverable entry cannot stall the ones behind it.
 function Outbox:isDrainable(entry, now)
     if not entry then return false end
-    if self.active_id and entry.id == self.active_id then return false end
+    if self:isSending(entry.id) then return false end
     if self:isBlocked(entry) then return false end
     if entry.next_attempt_at and entry.next_attempt_at > (now or self.now()) then return false end
     return true
@@ -262,7 +277,7 @@ function Outbox:nextEntry(opts)
     opts = opts or {}
     local now = self.now()
     for _, metadata in ipairs(self:listMetadata()) do
-        if opts.include_blocked or self:isDrainable(metadata, now) then
+        if self:isDrainable(metadata, now) or (opts.include_blocked and not self:isSending(metadata.id)) then
             local entry = self:attachPayload(metadata)
             if entry then return entry end
         end
@@ -413,6 +428,18 @@ function Outbox:allocateId(digest, now)
     end
 end
 
+-- What is queued for a book and not being sent right now, with its snapshot.
+function Outbox:queuedEntry(digest, file)
+    local found
+    for _, entry in ipairs(self:listMetadata()) do
+        if entry.digest == digest and not self:isSending(entry.id) then
+            local candidate = self:attachPayload(entry)
+            if candidate and candidate.snapshot.file == file then found = candidate end
+        end
+    end
+    return found
+end
+
 function Outbox:enqueue(snapshot, opts)
     opts = opts or {}
     if type(snapshot) ~= "table" or not validDigest(snapshot.digest) then
@@ -420,16 +447,7 @@ function Outbox:enqueue(snapshot, opts)
     end
     local status = self:status()
 
-    local existing, existing_with_payload
-    for _, entry in ipairs(self:listMetadata()) do
-        if entry.digest == snapshot.digest and entry.id ~= self.active_id then
-            local candidate = self:attachPayload(entry)
-            if candidate and candidate.snapshot.file == snapshot.file then
-                existing = entry
-                existing_with_payload = candidate
-            end
-        end
-    end
+    local existing = self:queuedEntry(snapshot.digest, snapshot.file)
     if status.hard_limit and not existing then return nil, "hard_limit" end
 
     local now = self.now()
@@ -439,10 +457,10 @@ function Outbox:enqueue(snapshot, opts)
     local stored_snapshot = {}
     for key, value in pairs(snapshot) do stored_snapshot[key] = value end
     stored_snapshot.stats_ids = copyArray(snapshot.stats_ids)
-    if existing_with_payload and existing_with_payload.acknowledged.stats ~= true then
+    if existing and existing.acknowledged.stats ~= true then
         stored_snapshot.stats_ids = mergeUniqueArrays(
-            existing_with_payload.snapshot.stats_ids, stored_snapshot.stats_ids)
-        stored_snapshot.stats_identity_repaired = existing_with_payload.snapshot.stats_identity_repaired == true
+            existing.snapshot.stats_ids, stored_snapshot.stats_ids)
+        stored_snapshot.stats_identity_repaired = existing.snapshot.stats_identity_repaired == true
             or stored_snapshot.stats_identity_repaired == true
     end
 
@@ -519,12 +537,12 @@ function Outbox:markStarted(id, generation)
         entry.next_attempt_at = now + self:retryDelay(entry.attempts)
     end)
     if not updated then return nil, err end
-    self.active_id = id
+    self.folder.sending[id] = true
     return self:readLatest(id)
 end
 
 function Outbox:markFinished(id)
-    if self.active_id == id then self.active_id = nil end
+    self.folder.sending[id] = nil
 end
 
 function Outbox:acknowledge(id, generation, phase)

@@ -10,12 +10,8 @@ import {
 import type { BookRequestMediaKind, ReleaseCandidateItem, ReleaseScoreReason, ReleaseTier } from '@bookorbit/types';
 
 import { normalizeIsbn, normalizeMetadataIsbn } from '../../../common/text-match/isbn-normalize';
-import {
-  inferSeriesPositionFromTitle,
-  parseSeriesPosition,
-  sameSeriesName,
-  sameSeriesPosition,
-} from '../../../common/text-match/series-position-match';
+import { spellOutUmlauts, toPlainLatin } from '../../../common/text-match/latin-spelling';
+import { inferSeriesPositionFromTitle, parseSeriesPosition, sameSeriesName } from '../../../common/text-match/series-position-match';
 import { normalizeTitleText, significantTokens, symmetricTitleSimilarity, tokenizeTitleText } from '../../../common/text-match/title-match';
 import type { ReleaseCandidate } from './indexer-adapter';
 
@@ -256,19 +252,12 @@ export function toReleaseItem(scored: ScoredRelease, indexerName: string, reques
  * while a sequel or a picture book that merely contains the requested title loses points.
  */
 function matchReason(candidate: ReleaseCandidate, request: ScoringRequest): ReleaseScoreReason {
-  const titleScore = titleSimilarity(candidate, request);
   const authors = request.authors.filter(Boolean);
-  const authorScore = authors.length > 0 ? authorSimilarity(candidate, authors) : null;
-  const candidateSeriesIndex = [candidate.bookTitle, candidate.title]
-    .filter((title): title is string => Boolean(title?.trim()))
-    .map((title) => inferSeriesPositionFromTitle(title, request.seriesName))
-    .find((position) => position !== null);
-  // What the source states wins over what the title suggests: "Books 1-16" in a pack's name reads
-  // as book one, while the stated range says the requested book is in there.
-  const seriesMismatch =
-    statedSeriesMismatch(candidate, request) ??
-    (request.seriesIndex !== null && candidateSeriesIndex !== undefined && !sameSeriesPosition(request.seriesIndex, candidateSeriesIndex));
-
+  const plainCandidate = inPlainSpelling(candidate);
+  const plainRequest = { ...request, title: plainSpelling(request.title), authors: authors.map(plainSpelling) };
+  const titleScore = Math.max(titleSimilarity(candidate, request), titleSimilarity(plainCandidate, plainRequest));
+  const authorScore =
+    authors.length > 0 ? Math.max(authorSimilarity(candidate, authors), authorSimilarity(plainCandidate, plainRequest.authors)) : null;
   const requestedIsbns = [...request.isbns, normalizeMetadataIsbn(request.isbn13), normalizeMetadataIsbn(request.isbn10)].filter(Boolean);
   if (requestedIsbns.length > 0 && (titleScore > 0 || (authorScore ?? 0) > 0)) {
     // The stated field first, then the release name. Both go through `extractIsbns`, which is what
@@ -282,13 +271,41 @@ function matchReason(candidate: ReleaseCandidate, request: ScoringRequest): Rele
 
   // A known different volume must stay below the minimum auto-grab floor even when every other
   // signal is perfect. It remains visible in the picker for a person who deliberately wants it.
-  if (seriesMismatch) return { code: 'titleMatch', points: 0 };
+  if (statedSeriesMismatch(candidate, request) ?? inferredSeriesMismatch(candidate, request)) return { code: 'titleMatch', points: 0 };
 
   const combined = authorScore === null ? titleScore : titleScore * TITLE_WEIGHT + authorScore * AUTHOR_WEIGHT;
   return {
     code: authorScore !== null && authorScore > 0 && titleScore > 0 ? 'authorMatch' : 'titleMatch',
     points: round(combined * WEIGHTS.match),
   };
+}
+
+/**
+ * A name as a release spells it. Title comparison drops the mark from an umlaut, which reads
+ * "Schätzing" as "schatzing" and leaves it unequal to the "Schaetzing" of a release name, so both
+ * sides are compared this way as well. "Schatzing" still agrees through the ordinary comparison.
+ */
+function plainSpelling(value: string): string {
+  return toPlainLatin(spellOutUmlauts(value));
+}
+
+function inPlainSpelling(candidate: ReleaseCandidate): ReleaseCandidate {
+  return {
+    ...candidate,
+    title: plainSpelling(candidate.title),
+    bookTitle: candidate.bookTitle && plainSpelling(candidate.bookTitle),
+    author: candidate.author && plainSpelling(candidate.author),
+  };
+}
+
+function inferredSeriesMismatch(candidate: ReleaseCandidate, request: ScoringRequest): boolean {
+  if (request.seriesIndex === null) return false;
+  for (const title of [candidate.bookTitle, candidate.title]) {
+    if (!title?.trim()) continue;
+    const position = inferSeriesPositionFromTitle(title, request.seriesName);
+    if (position) return !holdsRequested(position.from, position.to, request.seriesIndex);
+  }
+  return false;
 }
 
 /**

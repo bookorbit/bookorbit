@@ -12,5 +12,6 @@ domain; each file keeps Project Gutenberg's licence section unchanged, as its li
   for the step tests. Offsets in it are into that pipeline's own text, not the reader's.
 - `public-domain/a-study-in-scarlet.hand.json`: every tie the opening chapters state, each with
   its quote, checked by hand against the book.
+- `print-vectors.json`: expected folding, hashing and packing for sample text.
 
 This is the server's whole public-domain set: one first-person novel.

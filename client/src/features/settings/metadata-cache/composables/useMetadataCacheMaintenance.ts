@@ -4,13 +4,14 @@ import { toast } from 'vue-sonner'
 import type { MetadataCacheClearRequest, MetadataCacheClearResponse, MetadataCacheStats } from '@bookorbit/types'
 import { api } from '@/lib/api'
 
-export const CACHE_CLEAR_SCOPES = ['all', 'book', 'author', 'empty'] as const
+export const CACHE_CLEAR_SCOPES = ['all', 'book', 'author', 'discover', 'empty'] as const
 export type CacheClearScope = (typeof CACHE_CLEAR_SCOPES)[number]
 
 const SCOPE_REQUESTS: Record<CacheClearScope, MetadataCacheClearRequest> = {
   all: {},
   book: { namespace: 'book' },
   author: { namespace: 'author' },
+  discover: { namespace: 'discover' },
   empty: { emptyOnly: true },
 }
 

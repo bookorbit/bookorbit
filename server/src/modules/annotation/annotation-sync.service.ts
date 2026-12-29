@@ -12,7 +12,7 @@ import {
   hexFromKoreaderColor,
   styleFromDrawer,
 } from './annotation-style-map';
-import { AnnotationSyncRepository, type DbTx } from './annotation-sync.repository';
+import { AnnotationSyncRepository, type DbTx, type XpointerConversionTarget } from './annotation-sync.repository';
 import { normalizeAnnotationNote } from './annotation-note.utils';
 import { canonicalDeviceView, type DeviceContentField, incomingDeviceView, deviceHoldsView } from './annotation-device-view';
 import {
@@ -230,7 +230,8 @@ export class AnnotationSyncService {
         return;
       }
       await this.backfillSourceCreatedAt(crossDevice.annotation, incoming, source, tx);
-      const state = await this.syncRepo.insertState(
+      const outcome = await this.applyIncomingContent(crossDevice.annotation, incoming, bookFileId, source, null, tx);
+      await this.syncRepo.insertState(
         {
           annotationId: crossDevice.annotation.id,
           userId,
@@ -238,18 +239,12 @@ export class AnnotationSyncService {
           deviceId,
           externalKey: key,
           externalCreatedAt: incoming.datetime,
-          lastAppliedVersion: crossDevice.annotation.version,
-          deviceContent: incomingView,
+          lastAppliedVersion: await this.matchedDeviceVersion(crossDevice.annotation.id, crossDevice.annotation.version, outcome, tx),
+          deviceContent: outcome.deviceView,
         },
         tx,
       );
-      const outcome = await this.applyIncomingContent(crossDevice.annotation, incoming, bookFileId, source, null, tx);
-      if (outcome.newVersion !== null) {
-        await this.syncRepo.updateState(state.id, { lastAppliedVersion: outcome.newVersion }, tx);
-        result.updated += 1;
-      } else {
-        result.unchanged += 1;
-      }
+      result[outcome.newVersion !== null ? 'updated' : 'unchanged'] += 1;
       return;
     }
 
@@ -298,7 +293,8 @@ export class AnnotationSyncService {
         }
         version = await this.syncRepo.applyContentPatch(annotation.id, { deviceUpdatedAt: incoming.datetimeUpdated ?? null }, tx);
       }
-      const state = await this.syncRepo.insertState(
+      const outcome = await this.applyIncomingContent({ ...annotation, version }, incoming, bookFileId, source, null, tx);
+      await this.syncRepo.insertState(
         {
           annotationId: annotation.id,
           userId,
@@ -306,15 +302,11 @@ export class AnnotationSyncService {
           deviceId,
           externalKey: key,
           externalCreatedAt: incoming.datetime,
-          lastAppliedVersion: version,
-          deviceContent: incomingView,
+          lastAppliedVersion: await this.matchedDeviceVersion(annotation.id, version, outcome, tx),
+          deviceContent: outcome.deviceView,
         },
         tx,
       );
-      const outcome = await this.applyIncomingContent({ ...annotation, version }, incoming, bookFileId, source, null, tx);
-      if (outcome.newVersion !== null) {
-        await this.syncRepo.updateState(state.id, { lastAppliedVersion: outcome.newVersion }, tx);
-      }
       result[isMove ? 'moved' : outcome.newVersion !== null ? 'updated' : 'unchanged'] += 1;
       return;
     }
@@ -364,6 +356,15 @@ export class AnnotationSyncService {
   ): Promise<void> {
     if (annotation.origin !== source || annotation.sourceCreatedAt != null || incoming.sourceCreatedAt == null) return;
     await this.syncRepo.setSourceCreatedAtSilent(annotation.id, incoming.sourceCreatedAt, tx);
+  }
+
+  private async matchedDeviceVersion(annotationId: number, previousVersion: number, outcome: ContentOutcome, tx: DbTx): Promise<number> {
+    const version = outcome.newVersion ?? previousVersion;
+    if (outcome.inSync) return version;
+    if (version > 1) return version - 1;
+    // Version zero means the device needs an add, but this device already holds the range.
+    await this.syncRepo.bumpVersion(annotationId, tx);
+    return version;
   }
 
   /**
@@ -766,24 +767,32 @@ export class AnnotationSyncService {
   findPendingDeviceBooks(
     userId: number,
     source: AnnotationSyncSource,
-    pairs: { deviceId: string; bookId: number }[],
+    pairs: { deviceId: string; bookId: number; bookFileId: number }[],
     devicePositionFormat: AnnotationPositionFormat,
     converterVersion: number,
   ): Promise<Set<string>> {
     return this.syncRepo.findPendingDeviceBooks(userId, source, pairs, devicePositionFormat, converterVersion);
   }
 
-  async computePushDown(userId: number, source: AnnotationSyncSource, deviceId: string, bookId: number, limit: number): Promise<PushDownSets> {
+  async computePushDown(
+    userId: number,
+    source: AnnotationSyncSource,
+    deviceId: string,
+    bookId: number,
+    limit: number,
+    target?: XpointerConversionTarget,
+  ): Promise<PushDownSets> {
     const deletesRaw = await this.syncRepo.findDeleteCandidates(userId, source, deviceId, bookId, limit + 1);
     const deletes = deletesRaw.slice(0, limit);
     let remaining = limit - deletes.length;
 
-    const editsRaw = remaining > 0 ? await this.syncRepo.findEditCandidates(userId, source, deviceId, bookId, remaining + 1) : [];
+    const editsRaw = remaining > 0 ? await this.syncRepo.findEditCandidates(userId, source, deviceId, bookId, remaining + 1, target) : [];
     const edits = editsRaw.slice(0, Math.max(remaining, 0));
     remaining -= edits.length;
 
     const requiredAddFormats: AnnotationPositionFormat[] | undefined = source === 'koreader' ? ['xpointer', 'cfi'] : undefined;
-    const addsRaw = remaining > 0 ? await this.syncRepo.findAddCandidates(userId, source, deviceId, bookId, remaining + 1, requiredAddFormats) : [];
+    const addsRaw =
+      remaining > 0 ? await this.syncRepo.findAddCandidates(userId, source, deviceId, bookId, remaining + 1, requiredAddFormats, target) : [];
     const adds = addsRaw.slice(0, Math.max(remaining, 0));
 
     const more = deletesRaw.length > deletes.length || editsRaw.length > edits.length || addsRaw.length > adds.length;
@@ -946,6 +955,18 @@ export class AnnotationSyncService {
     extras?: Record<string, unknown> | null;
   }): Promise<void> {
     await this.syncRepo.upsertPosition({ ...position, extras: position.extras ?? null });
+  }
+
+  async recordXpointerFailures(
+    userId: number,
+    target: XpointerConversionTarget,
+    annotations: Pick<AnnotationRow, 'id' | 'version'>[],
+  ): Promise<void> {
+    // A temporary filesystem failure can look the same as an unresolvable range.
+    const retryAfter = new Date(Date.now() + 60 * 60_000);
+    await this.syncRepo.recordXpointerFailures(
+      annotations.map((annotation) => ({ annotationId: annotation.id, userId, ...target, annotationVersion: annotation.version, retryAfter })),
+    );
   }
 }
 

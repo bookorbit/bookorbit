@@ -67,13 +67,15 @@ local function splitDownloadPreview(download_dir, relative_path, filetype)
 end
 
 function CatalogDownload.install(Catalog)
-    function Catalog:fetchDeliveryPreference(variant, update)
+    -- Returns the variant, or nil, a message for the reader and the failed
+    -- request behind it. opts: see fetch.
+    function Catalog:fetchDeliveryPreference(variant, update, opts)
         local message = update and _("Saving EPUB delivery preference...") or _("Loading EPUB delivery preference...")
-        local body, err = self:fetch(message, function()
-            local resolved, resolve_err
+        local body, err, cause = self:fetch(message, function()
+            local resolved, resolve_err, resolve_cause
             if update then resolved, resolve_err = Delivery.update(self.settings, self.client, variant)
-            else resolved, resolve_err = Delivery.resolve(self.settings, self.client, variant) end
-            if resolve_err then return nil, resolve_err end
+            else resolved, resolve_err, resolve_cause = Delivery.resolve(self.settings, self.client, variant) end
+            if resolve_err then return nil, resolve_err, resolve_cause end
             -- Only returned values cross the fork; apply settings and caches in the parent.
             return {
                 variant = resolved,
@@ -81,20 +83,22 @@ function CatalogDownload.install(Catalog)
                 profiles = self.settings.catalog_delivery_profiles,
                 server_profiles = self.settings.catalog_delivery_server_profiles,
             }
-        end)
-        if not body then return nil, err end
+        end, opts)
+        if not body then return nil, err, cause end
         self.client.delivery_settings = body.delivery_settings
         if body.profiles then self:persistSetting("catalog_delivery_profiles", body.profiles) end
         if body.server_profiles then self:persistSetting("catalog_delivery_server_profiles", body.server_profiles) end
         return body.variant
     end
 
-    function Catalog:fetchDeliveryBook(book_id, override, message)
-        local variant, err = self:fetchDeliveryPreference(override)
-        if err then return nil, err end
+    function Catalog:fetchDeliveryBook(book_id, override, message, opts)
+        local variant, err, cause = self:fetchDeliveryPreference(override, nil, opts)
+        -- With the server out of reach the page falls back on this device, which
+        -- the message would not say.
+        if err then return nil, cause and self.outOfReach(cause) and cause or err end
         return self:fetch(message or _("Loading book..."), function()
             return self.client:catalogBook(book_id, variant)
-        end)
+        end, opts)
     end
 
     function Catalog:changeDownloadVariant(detail, file, use_default)

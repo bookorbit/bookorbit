@@ -10,7 +10,7 @@ function makeGateway() {
   const configService = { isPaused: vi.fn() };
   const session = { getSnapshot: vi.fn() };
   const gateway = new BookMetadataFetchGateway(
-    new AuthenticatorService(jwtService as never, authService as never) as never,
+    new AuthenticatorService(jwtService as never, authService as never, {} as never, { publicDemo: false }) as never,
     queueRepo as never,
     configService as never,
     session as never,

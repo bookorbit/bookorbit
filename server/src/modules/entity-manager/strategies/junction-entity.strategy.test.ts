@@ -1,5 +1,9 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
+import { GenreStrategy } from './genre.strategy';
+import { NarratorStrategy } from './narrator.strategy';
 import { TagStrategy } from './tag.strategy';
 
 function makeStrategy(db: Record<string, unknown> = {}) {
@@ -517,5 +521,88 @@ describe('TagStrategy (JunctionEntityStrategy)', () => {
 
       await expect(strategy.findEntityById(99)).resolves.toBeNull();
     });
+  });
+});
+
+describe('JunctionEntityStrategy deleteMany', () => {
+  it('removes nothing when a name is used outside the editable libraries', async () => {
+    const { transaction } = makeTransactionMock();
+    const strategy = makeStrategy({ execute: vi.fn().mockResolvedValue({ rows: [{ '?column?': 1 }] }), transaction });
+
+    await expect(strategy.deleteMany([1, 2], [3])).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('removes the names and their rows on books in one transaction', async () => {
+    const { transaction, deleteFrom, deleteWhere } = makeTransactionMock();
+    const strategy = makeStrategy({ transaction });
+    vi.spyOn(strategy, 'findAffectedBookIds').mockResolvedValue([10, 11]);
+
+    await expect(strategy.deleteMany([1, 2], [3])).resolves.toEqual([10, 11]);
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(deleteFrom).toHaveBeenCalledTimes(2);
+    expect(deleteWhere).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('JunctionEntityStrategy account content filters', () => {
+  const dialect = new PgDialect();
+
+  function filterStatements(execute: ReturnType<typeof vi.fn>) {
+    return execute.mock.calls
+      .map(([statement]) => dialect.sqlToQuery(statement as SQL))
+      .filter((query) => query.sql.includes('user_content_filter_'));
+  }
+
+  async function merge(Strategy: typeof TagStrategy | typeof GenreStrategy | typeof NarratorStrategy) {
+    const { transaction, execute } = makeTransactionMock();
+    const strategy = new Strategy({ execute: vi.fn().mockResolvedValue({ rows: [] }), transaction } as never);
+    vi.spyOn(strategy, 'findEntityById').mockResolvedValue({ id: 5, name: 'Kept' });
+    vi.spyOn(strategy, 'findAffectedBookIds').mockResolvedValue([]);
+    await strategy.merge({ targetId: 5, sourceIds: [1, 2], userId: 1 });
+    return filterStatements(execute);
+  }
+
+  it.each([
+    ['tag', TagStrategy, 'user_content_filter_tags'],
+    ['genre', GenreStrategy, 'user_content_filter_genres'],
+  ] as const)('keeps a %s filter on the name that is kept after a merge', async (_label, Strategy, table) => {
+    const statements = await merge(Strategy);
+
+    expect(statements).toHaveLength(1);
+    expect(statements[0]!.sql).toContain(`INSERT INTO ${table}`);
+    expect(statements[0]!.params).toEqual([[5], [1, 2]]);
+  });
+
+  it('has no filter to move for a narrator', async () => {
+    await expect(merge(NarratorStrategy)).resolves.toEqual([]);
+  });
+
+  it('moves a filter to every name a split makes, each name once', async () => {
+    const select = vi.fn().mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ name: 'A; B' }]) }) }),
+    });
+    const { transaction, tx, execute, insertValues } = makeTransactionMock();
+    let nextId = 10;
+    tx.select = vi.fn().mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: vi.fn().mockImplementation(() => Promise.resolve([{ id: nextId++ }])) }),
+      }),
+    });
+    const strategy = makeStrategy({ select, transaction });
+    vi.spyOn(strategy, 'findAffectedBookIds').mockResolvedValue([]);
+
+    const result = await strategy.split({ entityId: 1, newNames: ['A', ' A ', 'B'] });
+
+    expect(result.newEntities).toEqual([
+      { id: 10, name: 'A' },
+      { id: 11, name: 'B' },
+    ]);
+    expect(insertValues).not.toHaveBeenCalled();
+    const statements = filterStatements(execute);
+    expect(statements).toHaveLength(1);
+    expect(statements[0]!.params).toEqual([[10, 11], [1]]);
   });
 });

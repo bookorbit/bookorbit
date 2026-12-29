@@ -26,8 +26,10 @@ const { hasPermission, isDemoRestrictedAccount } = usePermissions()
 const showReadAloud = computed(() => hasPermission(Permission.LibraryGenerateReadAloud) && !isDemoRestrictedAccount.value)
 /** Only someone who can build a story guide ever receives one of its notifications. */
 const showStoryGuides = computed(() => hasPermission(Permission.LibraryGenerateStoryGuide) && !isDemoRestrictedAccount.value)
-/** Every bulk action needs metadata editing, and demo accounts may start none. */
-const showBulkActions = computed(() => hasPermission(Permission.LibraryEditMetadata) && !isDemoRestrictedAccount.value)
+/** Read-alouds and story guides for many books are bulk actions too. Demo accounts may start none. */
+const showBulkActions = computed(
+  () => (hasPermission(Permission.LibraryEditMetadata) && !isDemoRestrictedAccount.value) || showReadAloud.value || showStoryGuides.value,
+)
 const { popupEnabled, setPopupEnabled, loadPrefs } = useWhatsNew()
 
 const saving = ref(false)

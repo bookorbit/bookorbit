@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
+import { BOOK_GENERATION_KINDS } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { IdlePoll } from '../../common/utils/idle-poll';
@@ -297,7 +298,7 @@ export class BulkRunDispatcher implements OnApplicationBootstrap, OnModuleDestro
           outcome: outcome.outcome,
           stats: outcome.stats,
           failure:
-            outcome.outcome === 'failed'
+            outcome.outcome === 'failed' || (outcome.outcome === 'skipped' && BOOK_GENERATION_KINDS.some((kind) => kind === run.kind))
               ? { id, code: outcome.code ?? 'error', message: outcome.message ? sanitizeLogValue(outcome.message, FAILURE_MESSAGE_MAX) : null }
               : undefined,
         });

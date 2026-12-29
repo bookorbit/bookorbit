@@ -68,7 +68,7 @@ defineExpose({ focusAndSelect })
 </script>
 
 <template>
-  <div class="flex flex-col gap-[0.3125rem]">
+  <div class="flex flex-col gap-1.5">
     <div class="relative">
       <input
         :id="id"
@@ -87,13 +87,13 @@ defineExpose({ focusAndSelect })
         @keydown="handleKey"
         @keyup="handleKey"
         @blur="handleBlur"
-        class="auth-line h-[2.375rem] w-full border-0 border-b border-(--plate-rule) bg-transparent px-0.5 font-serif text-lg text-foreground italic outline-none transition-[border-color,box-shadow] duration-150 disabled:opacity-60"
-        :class="{ 'pe-10': isPassword, 'is-secret': isPassword && !revealed }"
+        class="h-[2.625rem] w-full rounded-lg border border-foreground/20 bg-background/60 px-3 text-base text-foreground outline-none transition-[border-color,box-shadow] duration-150 hover:border-foreground/35 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-60 aria-invalid:border-destructive aria-invalid:ring-destructive/30"
+        :class="{ 'pe-11': isPassword }"
       />
       <button
         v-if="isPassword"
         type="button"
-        class="absolute end-0 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/8 hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-pressed:text-primary"
+        class="absolute end-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/8 hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-pressed:text-primary"
         :aria-label="revealLabel"
         :aria-pressed="revealed"
         :aria-controls="id"
@@ -104,13 +104,12 @@ defineExpose({ focusAndSelect })
         <Eye v-else :size="16" aria-hidden="true" />
       </button>
     </div>
-    <div class="flex items-baseline justify-between gap-3">
-      <label :for="id" class="text-[0.65625rem] leading-[0.875rem] font-semibold tracking-[0.16em] text-muted-foreground uppercase">{{
-        label
-      }}</label>
+    <!-- Shown above the input but after it in the page, so Tab goes from field to field before any link beside a label. -->
+    <div class="order-first flex items-baseline justify-between gap-3">
+      <label :for="id" class="text-[0.8125rem] font-medium text-foreground">{{ label }}</label>
       <slot name="aside" />
     </div>
-    <p v-if="isPassword" :id="capsId" class="text-xs leading-4 text-muted-foreground empty:-mt-[0.3125rem]" aria-live="polite">
+    <p v-if="isPassword" :id="capsId" class="text-xs leading-4 text-muted-foreground empty:-mt-1.5" aria-live="polite">
       <span v-if="capsLock" class="inline-flex items-center gap-1.5">
         <ArrowBigUp :size="14" class="shrink-0 text-(--score-orange)" aria-hidden="true" />
         {{ t('auth.fields.capsLockOn') }}
@@ -119,28 +118,3 @@ defineExpose({ focusAndSelect })
     <p v-if="hint" :id="hintId" class="text-xs leading-4 text-muted-foreground">{{ hint }}</p>
   </div>
 </template>
-
-<style scoped>
-.auth-line {
-  letter-spacing: 0.01em;
-}
-
-.auth-line.is-secret {
-  font-style: normal;
-  letter-spacing: 0.14em;
-}
-
-.auth-line:hover:not(:disabled) {
-  border-bottom-color: color-mix(in oklch, var(--foreground) 55%, transparent);
-}
-
-.auth-line:focus {
-  border-bottom-color: var(--primary);
-  box-shadow: 0 1px 0 var(--primary);
-}
-
-.auth-line[aria-invalid='true'] {
-  border-bottom-color: var(--destructive);
-  box-shadow: 0 1px 0 var(--destructive);
-}
-</style>

@@ -7,12 +7,20 @@ vi.mock('zlib', async () => {
 
 import { createReadStream } from 'fs';
 import { open } from 'fs/promises';
+import { Readable } from 'stream';
 import { createInflateRaw, deflateRawSync } from 'zlib';
 import { createCbzZipEntryReadStream, extractCbzZipEntry, isSupportedCbzZipCompression, readCbzZipIndex } from './cbz-zip-reader';
 
 const mockOpen = open as MockedFunction<typeof open>;
 const mockCreateReadStream = createReadStream as unknown as MockedFunction<typeof createReadStream>;
 const mockCreateInflateRaw = createInflateRaw as unknown as MockedFunction<typeof createInflateRaw>;
+const realCreateInflateRaw = (await vi.importActual<typeof import('zlib')>('zlib')).createInflateRaw;
+
+async function collect(stream: NodeJS.ReadableStream): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
 const UINT32_MAX = 0xffffffff;
 
 interface ZipEntrySpec {
@@ -292,6 +300,47 @@ describe('extractCbzZipEntry', () => {
     expect(result).toBeNull();
     expect(mockOpen).not.toHaveBeenCalled();
   });
+
+  async function indexedEntry(data: Buffer, compression: 0 | 8) {
+    mockBufferFile(buildZip([{ name: 'p.png', data, compression }]));
+    const index = await readCbzZipIndex('/books/a.cbz');
+    return index!.entries[0];
+  }
+
+  it('refuses an entry whose header already claims more than the cap, without opening the file', async () => {
+    const entry = { ...(await indexedEntry(Buffer.from('x'), 8)), uncompressedSize: 1000 };
+    mockOpen.mockClear();
+
+    await expect(extractCbzZipEntry('/books/a.cbz', entry, 999)).resolves.toBeNull();
+
+    expect(mockOpen).not.toHaveBeenCalled();
+  });
+
+  it('stops inflating at the cap when the header understates the size', async () => {
+    const entry = { ...(await indexedEntry(Buffer.alloc(256 * 1024), 8)), uncompressedSize: 10 };
+
+    await expect(extractCbzZipEntry('/books/a.cbz', entry, 64 * 1024)).resolves.toBeNull();
+  });
+
+  it('refuses a stored entry larger than the cap', async () => {
+    const entry = await indexedEntry(Buffer.alloc(2048, 7), 0);
+
+    await expect(extractCbzZipEntry('/books/a.cbz', entry, 1024)).resolves.toBeNull();
+  });
+
+  it('returns an entry that fits the cap exactly', async () => {
+    const data = Buffer.alloc(4096, 3);
+    const entry = await indexedEntry(data, 8);
+
+    await expect(extractCbzZipEntry('/books/a.cbz', entry, data.length)).resolves.toEqual(data);
+  });
+
+  it('still reports damaged data as an error rather than as an oversized entry', async () => {
+    const entry = { ...(await indexedEntry(Buffer.alloc(64, 1), 8)), compression: 8 };
+    mockBufferFile(Buffer.alloc(4096, 0xff));
+
+    await expect(extractCbzZipEntry('/books/a.cbz', { ...entry, dataStart: 0, compressedSize: 64 })).rejects.toThrow();
+  });
 });
 
 describe('createCbzZipEntryReadStream', () => {
@@ -308,19 +357,44 @@ describe('createCbzZipEntryReadStream', () => {
     expect(mockCreateReadStream).toHaveBeenCalledWith('/books/a.cbz', { start: 30, end: 34 });
   });
 
-  it('pipes createReadStream through createInflateRaw for DEFLATE entries', () => {
-    const inflateStream = { kind: 'inflate-stream' };
-    const rawStream = { pipe: vi.fn().mockReturnValue(inflateStream) };
-    mockCreateReadStream.mockReturnValue(rawStream as any);
-    mockCreateInflateRaw.mockReturnValue(inflateStream as any);
-    const entry = { name: 'p.jpg', compression: 8, compressedSize: 5, uncompressedSize: 8, localHeaderOffset: 0, dataStart: 30 };
+  it('inflates DEFLATE entries read from the entry range', async () => {
+    const original = Buffer.from('page bytes '.repeat(50));
+    mockCreateReadStream.mockReturnValue(Readable.from([deflateRawSync(original)]) as any);
+    mockCreateInflateRaw.mockImplementation(realCreateInflateRaw);
+    const entry = { name: 'p.jpg', compression: 8, compressedSize: 5, uncompressedSize: original.length, localHeaderOffset: 0, dataStart: 30 };
 
     const result = createCbzZipEntryReadStream('/books/a.cbz', entry);
 
-    expect(result).toBe(inflateStream);
     expect(mockCreateReadStream).toHaveBeenCalledWith('/books/a.cbz', { start: 30, end: 34 });
-    expect(mockCreateInflateRaw).toHaveBeenCalled();
-    expect(rawStream.pipe).toHaveBeenCalledWith(inflateStream);
+    await expect(collect(result)).resolves.toEqual(original);
+  });
+
+  it('fails the stream once an entry expands past the cap, whatever its header claims', async () => {
+    const cap = 64 * 1024;
+    const bomb = deflateRawSync(Buffer.alloc(cap * 16));
+    expect(bomb.length).toBeLessThan(cap);
+    const raw = Readable.from([bomb]);
+    mockCreateReadStream.mockReturnValue(raw as any);
+    mockCreateInflateRaw.mockImplementation(realCreateInflateRaw);
+    const entry = { name: 'p.png', compression: 8, compressedSize: bomb.length, uncompressedSize: 10, localHeaderOffset: 0, dataStart: 30 };
+
+    const result = createCbzZipEntryReadStream('/books/a.cbz', entry, cap);
+
+    await expect(collect(result)).rejects.toThrow('expands past');
+    expect(raw.destroyed).toBe(true);
+  });
+
+  it('releases the file when the reader stops early', async () => {
+    const raw = new Readable({ read() {} });
+    mockCreateReadStream.mockReturnValue(raw as any);
+    mockCreateInflateRaw.mockImplementation(realCreateInflateRaw);
+    const entry = { name: 'p.png', compression: 8, compressedSize: 100, uncompressedSize: 100, localHeaderOffset: 0, dataStart: 30 };
+
+    const result = createCbzZipEntryReadStream('/books/a.cbz', entry) as Readable;
+    result.destroy();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(raw.destroyed).toBe(true);
   });
 
   it('returns an empty Readable for entries with compressedSize 0', () => {

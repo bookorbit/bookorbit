@@ -33,6 +33,7 @@ export default defineConfigWithVueTs(
   {
     files: [
       'src/components/FormSheet.vue',
+      'src/features/annotations/components/import/*.vue',
       'src/features/collection/components/CollectionMembershipList.vue',
       'src/features/book/components/metadata-match/*.vue',
       'src/features/book/components/merge/*.vue',
@@ -40,6 +41,7 @@ export default defineConfigWithVueTs(
       'src/features/book/components/DeleteBookDialog.vue',
       'src/components/browse-header/*.vue',
       'src/features/api-keys/**/*.vue',
+      'src/features/notification-channels/**/*.vue',
     ],
     rules: { 'vue/v-on-handler-style': ['error', ['method', 'inline']] },
   },

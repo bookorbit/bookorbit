@@ -321,6 +321,21 @@ describe('AiClient', () => {
       expect(rows.map((row) => row.outcome)).toEqual(['length', 'length']);
     });
 
+    it('fails too-long when the doubled retry times out, without retrying it or marking the connection failing', async () => {
+      const { client, respond, rows, sent, connections } = setup();
+      respond((request) => {
+        if (bodyOf(request).max_tokens > 800) throw new AiNetworkError('timeout', 'The provider did not answer in time');
+        return reply('{"names":[', 'length');
+      });
+      await expect(errorOf(client.complete(request()))).resolves.toMatchObject({
+        code: 'too-long',
+        spent: { input: 1000, output: 200, cost: 0.0018 },
+      });
+      expect(sent.map((entry) => bodyOf(entry).max_tokens)).toEqual([800, 1600]);
+      expect(rows.map((row) => row.outcome)).toEqual(['length', 'timeout']);
+      expect(connections.markFailing).not.toHaveBeenCalled();
+    });
+
     it('maps a context-length error to too-long, which features split on', async () => {
       const { client, respondInOrder } = setup();
       respondInOrder(loadFixture('openai-chat', 'context-length'));
@@ -750,6 +765,26 @@ describe('AiClient', () => {
       await Promise.all(Array.from({ length: 20 }, (_, index) => client.complete(request({ jobId: `job-${index}` }))));
       expect(maxInFlight()).toBe(3);
       expect(rows).toHaveLength(20);
+    });
+
+    it('asks beforeSend only once the request has its turn, and sends nothing when it throws', async () => {
+      const { client, respond, sent, rows, maxInFlight } = setup({ conn: connection({ maxParallel: 1 }) });
+      let closed = false;
+      respond(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        closed = true;
+        return reply(VALID_JSON);
+      });
+      const beforeSend = () => (closed ? Promise.reject(new Error('closed')) : Promise.resolve());
+      const answers = await Promise.allSettled([client.complete(request({ beforeSend })), client.complete(request({ beforeSend }))]);
+      expect(answers.map((answer) => answer.status)).toEqual(['fulfilled', 'rejected']);
+      expect(answers[1]).toMatchObject({ reason: { message: 'closed' } });
+      expect(sent).toHaveLength(1);
+      expect(rows).toHaveLength(1);
+
+      // The refused request gave its place on the connection back.
+      await client.complete(request());
+      expect(maxInFlight()).toBe(1);
     });
 
     it('a 429 holds the whole connection, not only the request that got it', async () => {

@@ -1,5 +1,5 @@
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CUSTOM_FIELD_TYPE_OPERATORS, type CustomMetadataFieldSummary, type GroupRule, type Rule } from '@bookorbit/types'
 import { providerShortLabel } from '@/lib/provider-colors'
@@ -19,6 +19,12 @@ const customFields = ref<CustomMetadataFieldSummary[]>([])
 vi.mock('@/features/book/composables/useActiveCustomFields', () => ({
   useActiveCustomFields: () => ({ fields: customFields }),
   activeCustomFieldLabel: (fieldId: number) => customFields.value.find((f) => f.id === fieldId)?.label ?? null,
+}))
+
+const cawpileEnabled = ref(false)
+
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: cawpileEnabled }),
 }))
 
 function makeCustomField(overrides: Partial<CustomMetadataFieldSummary> = {}): CustomMetadataFieldSummary {
@@ -412,5 +418,143 @@ describe('BookFilterBuilder custom metadata fields', () => {
     await rows(wrapper)[1]!.get('[data-testid="filter-rule-editor"] input').setValue('Shelf 3')
 
     expect(lastUpdate(wrapper)!.rules[1]).not.toHaveProperty('provider')
+  })
+})
+
+describe('BookFilterBuilder CAWPILE fields', () => {
+  beforeEach(() => {
+    customFields.value = []
+    cawpileEnabled.value = false
+  })
+
+  const score: Rule = { type: 'rule', field: 'cawpileScore', operator: 'gte', value: 7 }
+  const kind: Rule = { type: 'rule', field: 'cawpileKind', operator: 'eq', value: 'nonfiction' }
+  const writing: Rule = { type: 'rule', field: 'cawpileW', operator: 'lte', value: 5 }
+
+  function picks(wrapper: VueWrapper) {
+    return wrapper.findAll('.picker[data-title="Add filter"] .pick').map((pick) => pick.attributes('data-value'))
+  }
+
+  it('offers the CAWPILE fields only while the CAWPILE setting is on', async () => {
+    const wrapper = mountBuilder()
+    expect(picks(wrapper).filter((field) => field?.startsWith('cawpile'))).toEqual([])
+
+    cawpileEnabled.value = true
+    await wrapper.vm.$nextTick()
+
+    expect(picks(wrapper).filter((field) => field?.startsWith('cawpile'))).toEqual([
+      'cawpileScore',
+      'cawpileKind',
+      'cawpileC',
+      'cawpileA',
+      'cawpileW',
+      'cawpileP',
+      'cawpileI',
+      'cawpileL',
+      'cawpileE',
+    ])
+  })
+
+  it('reads saved CAWPILE rows in full with their own value controls while the setting is off', () => {
+    activateI18nLocale('en')
+    const wrapper = mountBuilder({ modelValue: group(score, kind, writing) })
+    const [scoreRow, kindRow, writingRow] = rows(wrapper)
+
+    expect(scoreRow!.find('button[aria-label="Change field: CAWPILE score"]').exists()).toBe(true)
+    expect(scoreRow!.get('[data-testid="filter-builder-value"]').text()).toBe('7.0')
+    expect((scoreRow!.get('input[aria-label="CAWPILE score value"]').element as HTMLInputElement).value).toBe('7.0')
+
+    expect(kindRow!.find('button[aria-label="Change field: CAWPILE kind"]').exists()).toBe(true)
+    expect(kindRow!.get('[data-testid="filter-builder-value"]').text()).toBe('Non-fiction')
+    expect(kindRow!.get('[role="radiogroup"][aria-label="CAWPILE kind"] [aria-checked="true"]').text()).toBe('Non-fiction')
+    expect(rowOperators(kindRow!)).toEqual(['eq', 'notEq'])
+
+    expect(writingRow!.find('button[aria-label="Change field: CAWPILE Writing"]').exists()).toBe(true)
+    expect(writingRow!.get('[data-testid="filter-builder-value"]').text()).toBe('5')
+    expect(rowOperators(writingRow!)).toEqual(['gte', 'lte', 'between', 'eq', 'notEq', 'gt', 'lt', 'isNotEmpty', 'isEmpty'])
+  })
+
+  it('adds a slot at at least 8, the score at at least 7.0 and the kind at Fiction', async () => {
+    cawpileEnabled.value = true
+    const wrapper = mountBuilder()
+
+    await addField(wrapper, 'cawpileC')
+    await addField(wrapper, 'cawpileScore')
+    await addField(wrapper, 'cawpileKind')
+
+    expect(lastUpdate(wrapper)).toEqual(
+      group(
+        { type: 'rule', field: 'cawpileC', operator: 'gte', value: 8 },
+        { type: 'rule', field: 'cawpileScore', operator: 'gte', value: 7 },
+        { type: 'rule', field: 'cawpileKind', operator: 'eq', value: 'fiction' },
+      ),
+    )
+  })
+
+  it('keeps a slot range out of what it sends until both ends are whole numbers from 1 to 10', async () => {
+    const wrapper = mountBuilder({ modelValue: group(dune, { ...writing, operator: 'between', value: 3, valueTo: 6 }) })
+    const top = wrapper.get('input[aria-label="CAWPILE Writing maximum"]')
+
+    await top.setValue('12')
+    expect(lastUpdate(wrapper)).toEqual(group(dune))
+    expect(top.attributes('aria-invalid')).toBe('true')
+
+    await top.setValue('9')
+    expect(lastUpdate(wrapper)).toEqual(group(dune, { ...writing, operator: 'between', value: 3, valueTo: 9 }))
+  })
+})
+
+describe('BookFilterBuilder focus after adding a rule', () => {
+  beforeEach(() => {
+    customFields.value = []
+    cawpileEnabled.value = true
+  })
+
+  const focusStubs = {
+    ...stubs,
+    Popover: { props: ['open'], template: `<div class="value-popover" :data-open="open ? 'yes' : 'no'"><slot /></div>` },
+  }
+
+  function mountAttached(props: Record<string, unknown> = {}) {
+    return mount(BookFilterBuilder, { props: { modelValue: undefined, ...props }, global: { stubs: focusStubs }, attachTo: document.body })
+  }
+
+  async function settle() {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+  }
+
+  it.each(['cawpileL', 'cawpileScore', 'cawpileKind', 'rating', 'pageCount'])(
+    'opens the value panel of a new %s rule, preset or not',
+    async (field) => {
+      const wrapper = mountAttached({ modelValue: group(dune) })
+
+      await addField(wrapper, field)
+      await settle()
+
+      expect(rows(wrapper).at(-1)!.get('.value-popover').attributes('data-open')).toBe('yes')
+      wrapper.unmount()
+    },
+  )
+
+  it('moves focus to the operator of a new rule with no value to set', async () => {
+    const wrapper = mountAttached()
+
+    await addField(wrapper, 'lockStatus')
+    await settle()
+
+    const operator = rows(wrapper)[0]!.get('[data-row-focus="operator"]')
+    expect(document.activeElement).toBe(operator.element)
+    wrapper.unmount()
+  })
+
+  it('moves focus to the operator when a row changes to a field with no value to set', async () => {
+    const wrapper = mountAttached({ modelValue: group(dune) })
+
+    await rows(wrapper)[0]!.get('.picker[data-title="Change field"] .pick[data-value="lockStatus"]').trigger('click')
+    await settle()
+
+    expect(document.activeElement).toBe(rows(wrapper)[0]!.get('[data-row-focus="operator"]').element)
+    wrapper.unmount()
   })
 })

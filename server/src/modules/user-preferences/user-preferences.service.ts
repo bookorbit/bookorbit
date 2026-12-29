@@ -5,8 +5,11 @@ import {
   ANNOTATION_COLOR_NAME_PREFERENCES_DEFAULTS,
   AUTHOR_COVER_SHAPES,
   BACKGROUND_IDS,
+  BOOK_CARD_PRIMARY_ACTIONS,
   BOOK_COVER_DISPLAY_MODES,
   BOOK_DETAIL_COVER_TINTS,
+  BOOK_REQUEST_FORMATS_BY_MEDIA_KIND,
+  BOOK_REQUEST_SETUP_MEDIA,
   BOOK_SHADOW_STRENGTHS,
   BOOK_SPINE_OVERLAYS,
   BOOK_THUMBNAIL_CLICK_ACTION,
@@ -19,12 +22,14 @@ import {
   DEFAULT_READ_ALOUD_PREFERENCES,
   RETIRED_BOOK_REQUEST_PREFERENCE_FIELDS,
   DEFAULT_COVER_SEARCH_PROVIDER,
+  DEFAULT_TITLE_ORDER_PREFERENCES,
   FONT_FAMILY_NAME_MAX_LENGTH,
   FORMAT_BADGE_STYLES,
   GLOW_REACH_MAX,
   GLOW_REACH_MIN,
   GLOW_TEXTURE_IDS,
   GRID_CARD_LABEL_FIELDS,
+  MAX_BOOK_REQUEST_LIBRARY_SETUPS,
   MAX_SERVER_FONTS,
   PLACEHOLDER_COVER_STYLES,
   RADIUS_IDS,
@@ -37,7 +42,10 @@ import {
   SURFACE_PALETTE_IDS,
   TABLE_DENSITIES,
   THEME_IDS,
+  TITLE_ORDER_MODES,
   type AnnotationColorNamePreferences,
+  type BookRequestLibrarySetup,
+  type BookRequestMediaKind,
   type BookRequestPreferences,
   type DisplayPreferences,
   type CoverSearchPreferences,
@@ -45,6 +53,8 @@ import {
   type ReadAloudPreferences,
   type ServerFontPreferences,
   type ThemePreferences,
+  type TitleOrderMode,
+  type TitleOrderPreferences,
   type WhatsNewPreferences,
 } from '@bookorbit/types';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
@@ -96,6 +106,7 @@ const DISPLAY_PREFERENCES_SCHEMA = z
     gridCardPrimaryLabel: z.enum(GRID_CARD_LABEL_FIELDS).default('hidden'),
     gridCardSecondaryLabel: z.enum(GRID_CARD_LABEL_FIELDS).default('hidden'),
     cardInfoMode: z.enum(CARD_INFO_MODES).default('hover-overlay'),
+    bookCardPrimaryAction: z.enum(BOOK_CARD_PRIMARY_ACTIONS).default('read'),
     thumbnailClickAction: z.enum(BOOK_THUMBNAIL_CLICK_ACTION).default('details'),
     openHighlightsInPeek: z.boolean().default(false),
     placeholderCoverStyle: z.enum(PLACEHOLDER_COVER_STYLES).default('bauhaus'),
@@ -123,9 +134,8 @@ const COVER_SEARCH_DEFAULTS: CoverSearchPreferences = {
 
 /**
  * Destinations used to live here: first one pair for every medium, then one pair per medium. Both
- * are now answered by the instance default, so anything stored under either shape is dropped on
- * the way in rather than rejected. The object is strict and a strict parse failure falls back to
- * the defaults, which would take the user's pinned language down with it.
+ * are now answered by the instance default, so a client that still sends either shape has it
+ * dropped on the way in rather than refused.
  */
 function dropRetiredFields(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) return value;
@@ -134,25 +144,64 @@ function dropRetiredFields(value: unknown): unknown {
   return record;
 }
 
-const BOOK_REQUEST_PREFERENCES_SCHEMA = z.preprocess(
+/**
+ * Restricted to codes the release matcher can actually compare: a language it does not know is a
+ * hard filter nothing satisfies, so storing one would reject every release rather than leaving the
+ * field open.
+ */
+const REQUEST_LANGUAGE_SCHEMA = z
+  .string()
+  .refine((value) => REQUEST_LANGUAGE_CODES.includes(value), { message: 'must be a language the release matcher can compare' })
+  .nullable();
+
+const LIBRARY_ID_SCHEMA = z.number().int().positive();
+
+function preferredFormatsSchema(mediaKind: BookRequestMediaKind) {
+  const known = BOOK_REQUEST_FORMATS_BY_MEDIA_KIND[mediaKind];
+  return z
+    .array(z.string().refine((value) => known.includes(value), { message: `must be a format an ${mediaKind} can have` }))
+    .max(known.length)
+    .optional();
+}
+
+const LIBRARY_SETUP_SCHEMA = z
+  .object({
+    libraryId: LIBRARY_ID_SCHEMA,
+    media: z.enum(BOOK_REQUEST_SETUP_MEDIA),
+    preferredFormats: z
+      .object({ ebook: preferredFormatsSchema('ebook'), audiobook: preferredFormatsSchema('audiobook') })
+      .strict()
+      .optional(),
+    audiobookLibraryId: LIBRARY_ID_SCHEMA.nullable().optional(),
+  })
+  .strict();
+
+const LIBRARY_SETUPS_SCHEMA = z
+  .array(LIBRARY_SETUP_SCHEMA)
+  .max(MAX_BOOK_REQUEST_LIBRARY_SETUPS)
+  .refine((setups) => new Set(setups.map((setup) => setup.libraryId)).size === setups.length, { message: 'must hold one setup per library' });
+
+/** What a save may carry. Only the fields it names are written, so one setting never clears another. */
+const BOOK_REQUEST_PREFERENCES_UPDATE_SCHEMA = z.preprocess(
   dropRetiredFields,
-  z
-    .object({
-      /**
-       * Defaulted rather than required, so a row stored before this field existed still parses.
-       *
-       * Restricted to codes the release matcher can actually compare: a language it does not know
-       * is a hard filter nothing satisfies, so storing one would reject every release rather than
-       * leaving the field open.
-       */
-      defaultLanguage: z
-        .string()
-        .refine((value) => REQUEST_LANGUAGE_CODES.includes(value), { message: 'must be a language the release matcher can compare' })
-        .nullable()
-        .default(null),
-    })
-    .strict(),
+  z.object({ defaultLanguage: REQUEST_LANGUAGE_SCHEMA.optional(), librarySetups: LIBRARY_SETUPS_SCHEMA.optional() }).strict(),
 );
+
+/**
+ * What a stored row reads back as. Each part falls back on its own: a language or a setup this build
+ * cannot read is left out, and takes nothing else down with it.
+ */
+const STORED_BOOK_REQUEST_PREFERENCES_SCHEMA = z.object({
+  defaultLanguage: REQUEST_LANGUAGE_SCHEMA.catch(DEFAULT_BOOK_REQUEST_PREFERENCES.defaultLanguage),
+  librarySetups: z
+    .array(LIBRARY_SETUP_SCHEMA.nullable().catch(null))
+    .catch([])
+    .transform((setups) => {
+      const byLibrary = new Map<number, BookRequestLibrarySetup>();
+      for (const setup of setups) if (setup && !byLibrary.has(setup.libraryId)) byLibrary.set(setup.libraryId, setup);
+      return [...byLibrary.values()];
+    }),
+});
 
 /**
  * Any well-formed language subtag, not only the current speech model's: the model's language list
@@ -165,6 +214,7 @@ const READ_ALOUD_PREFERENCES_SCHEMA = z
       .regex(/^[a-z]{2,3}$/, 'must be a lowercase language subtag')
       .nullable()
       .default(null),
+    defaultGranularity: z.enum(['sentence', 'word']).optional(),
   })
   .strict() satisfies z.ZodType<ReadAloudPreferences>;
 
@@ -173,6 +223,12 @@ const LOCALE_PREFERENCES_SCHEMA = z
     locale: z.enum(SUPPORTED_LOCALES),
   })
   .strict();
+
+const TITLE_ORDER_PREFERENCES_SCHEMA = z
+  .object({
+    mode: z.enum(TITLE_ORDER_MODES),
+  })
+  .strict() satisfies z.ZodType<TitleOrderPreferences>;
 
 const WHATS_NEW_PREFERENCES_SCHEMA = z
   .object({
@@ -262,6 +318,29 @@ export class UserPreferencesService {
       );
       throw err;
     }
+  }
+
+  /** An absent or unreadable preference is Library Order, the same on a fresh installation as after an upgrade. */
+  async getTitleOrderPreferences(userId: number): Promise<TitleOrderPreferences> {
+    const row = await this.repo.findByCategory(userId, 'title-order');
+    const result = TITLE_ORDER_PREFERENCES_SCHEMA.safeParse(row?.data);
+    return result.success ? result.data : { ...DEFAULT_TITLE_ORDER_PREFERENCES };
+  }
+
+  async getTitleOrderMode(userId: number): Promise<TitleOrderMode> {
+    return (await this.getTitleOrderPreferences(userId)).mode;
+  }
+
+  async upsertTitleOrderPreferences(userId: number, data: Record<string, unknown>): Promise<void> {
+    const result = TITLE_ORDER_PREFERENCES_SCHEMA.safeParse(data);
+    if (!result.success) {
+      const firstIssue = result.error.issues[0];
+      const issuePath = firstIssue?.path.length ? firstIssue.path.join('.') : 'settings';
+      const issueMessage = firstIssue?.message ?? 'Invalid settings payload';
+      throw new BadRequestException(`Invalid title order preferences at "${issuePath}": ${issueMessage}`);
+    }
+
+    await this.repo.upsert(userId, 'title-order', result.data);
   }
 
   async getServerFontPreferences(userId: number): Promise<ServerFontPreferences> {
@@ -398,12 +477,11 @@ export class UserPreferencesService {
 
   async getBookRequestPreferences(userId: number): Promise<BookRequestPreferences> {
     const row = await this.repo.findByCategory(userId, 'book-requests');
-    const result = BOOK_REQUEST_PREFERENCES_SCHEMA.safeParse(row?.data);
-    return result.success ? result.data : { ...DEFAULT_BOOK_REQUEST_PREFERENCES };
+    return STORED_BOOK_REQUEST_PREFERENCES_SCHEMA.parse(row?.data ?? {});
   }
 
   async upsertBookRequestPreferences(userId: number, data: Record<string, unknown>): Promise<void> {
-    const result = BOOK_REQUEST_PREFERENCES_SCHEMA.safeParse(data);
+    const result = BOOK_REQUEST_PREFERENCES_UPDATE_SCHEMA.safeParse(data);
     if (!result.success) {
       const firstIssue = result.error.issues[0];
       const issuePath = firstIssue?.path.length ? firstIssue.path.join('.') : 'settings';
@@ -411,7 +489,7 @@ export class UserPreferencesService {
       throw new BadRequestException(`Invalid book request preferences at "${issuePath}": ${issueMessage}`);
     }
 
-    await this.repo.upsert(userId, 'book-requests', result.data);
+    await this.repo.merge(userId, 'book-requests', result.data);
   }
 
   async getReadAloudPreferences(userId: number): Promise<ReadAloudPreferences> {
@@ -429,7 +507,11 @@ export class UserPreferencesService {
       throw new BadRequestException(`Invalid read-aloud preferences at "${issuePath}": ${issueMessage}`);
     }
 
-    await this.repo.upsert(userId, 'read-aloud', result.data);
+    const { defaultLanguage, defaultGranularity } = result.data;
+    await this.repo.merge(userId, 'read-aloud', {
+      ...(defaultGranularity === undefined || 'defaultLanguage' in data ? { defaultLanguage } : {}),
+      ...(defaultGranularity === undefined ? {} : { defaultGranularity }),
+    });
   }
 
   async upsertThemePreferences(userId: number, data: Record<string, unknown>): Promise<void> {

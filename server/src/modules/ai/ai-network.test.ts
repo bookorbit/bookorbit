@@ -8,10 +8,11 @@ vi.mock('dns/promises', async (importOriginal) => {
 });
 
 import { lookup } from 'dns/promises';
+import { Agent, ProxyAgent, errors } from 'undici';
 
-import { forgetDispatchers } from '../../common/utils/safe-fetch';
+import { forgetDispatchers, safeFetch } from '../../common/utils/safe-fetch';
 import { isLinkLocalOrMetadataAddress } from '../../common/utils/ssrf.utils';
-import { AI_MAX_RESPONSE_BYTES, AiNetworkError, aiHttp } from './ai-network';
+import { AI_MAX_RESPONSE_BYTES, AiNetworkError, aiHttp, aiHttpOpen, classifyAiNetworkError } from './ai-network';
 
 const lookupMock = vi.mocked(lookup) as unknown as ReturnType<typeof vi.fn>;
 const options = { networkProfile: null, timeoutMs: 5_000 };
@@ -70,6 +71,7 @@ describe('aiHttp', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     forgetDispatchers();
     lookupMock.mockClear();
   });
@@ -126,8 +128,35 @@ describe('aiHttp', () => {
     expect(await failure(`${base}/v1/models`)).toMatchObject({ failure: 'provider-error' });
   });
 
+  it.each(['direct', 'proxy'])('keeps header and body timeouts local to each request on a shared %s agent', async (route) => {
+    const networkProfile = route === 'proxy' ? { proxyUrl: base } : null;
+    const dispatch = vi.spyOn(route === 'proxy' ? ProxyAgent.prototype : Agent.prototype, 'dispatch');
+    handler = (_req, res) => res.end('ok');
+    const request = { method: 'POST' as const, url: `${base}/v1/chat/completions`, headers: {}, body: '{}' };
+    await aiHttp(request, { networkProfile, timeoutMs: 600_000 });
+    await aiHttpOpen(request, { networkProfile, timeoutMs: 420_000 });
+    const other = await safeFetch(base, {}, { allowPrivate: true, blockLinkLocal: true, pinResolvedAddress: true, profile: networkProfile });
+    await other.text();
+
+    expect(dispatch.mock.calls.map(([{ headersTimeout, bodyTimeout }]) => [headersTimeout, bodyTimeout])).toEqual([
+      [600_000, 600_000],
+      [420_000, 420_000],
+      [undefined, undefined],
+    ]);
+  });
+
+  it.each([new errors.HeadersTimeoutError(), new errors.BodyTimeoutError()])('classifies a wrapped $code as a timeout', (cause) => {
+    const error = new TypeError('fetch failed', { cause });
+    expect(classifyAiNetworkError(error)).toMatchObject({ failure: 'timeout', extra: {} });
+  });
+
   it('gives up at the connection timeout', async () => {
     handler = () => undefined;
+    expect(await failure(`${base}/v1/models`, { timeoutMs: 150 })).toMatchObject({ failure: 'timeout' });
+  });
+
+  it('keeps the connection deadline while reading the body', async () => {
+    handler = (_req, res) => res.write('partial');
     expect(await failure(`${base}/v1/models`, { timeoutMs: 150 })).toMatchObject({ failure: 'timeout' });
   });
 

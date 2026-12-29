@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isFiveFieldCronExpression } from '@bookorbit/types'
 
+import { setClockFormat } from '@/i18n/clock-format'
 import { parseCronToHuman } from '../cron'
 
 function mockBrowserClock(locale: string, hour12: boolean): void {
@@ -14,7 +15,10 @@ function mockBrowserClock(locale: string, hour12: boolean): void {
   })
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  setClockFormat(null)
+  vi.restoreAllMocks()
+})
 
 describe('isFiveFieldCronExpression', () => {
   it.each(['0 4 * * *', '*/30 * * * *', '0 0 * * 1', '0 4 * * MON', '0  4 * * *', '1-5/2 * * * *', '0 4 * jan-mar *'])(
@@ -56,6 +60,20 @@ describe('parseCronToHuman', () => {
     mockBrowserClock('nl-BE', false)
 
     expect(parseCronToHuman('31 12,0 * * *', 'en')).toBe('At 12:31 AM and 12:31 PM')
+  })
+
+  it('follows an account set to the 24-hour clock over the browser and the language', () => {
+    mockBrowserClock('en-US', true)
+    setClockFormat('24h')
+
+    expect(parseCronToHuman('31 12,0 * * *', 'en')).toBe('At 00:31 and 12:31')
+  })
+
+  it('follows an account set to the 12-hour clock over the browser and the language', () => {
+    mockBrowserClock('nl-NL', false)
+    setClockFormat('12h')
+
+    expect(parseCronToHuman('31 12,0 * * *', 'nl')).toBe('At 12:31 AM and 12:31 PM')
   })
 
   it('returns null for null input', () => {

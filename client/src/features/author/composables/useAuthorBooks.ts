@@ -1,6 +1,7 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 
 import type { BookCard } from '@bookorbit/types'
+import { titleOrderEpoch } from '@/composables/useTitleOrderPreference'
 import { fetchAuthorBooks } from '../api/author'
 import type { AuthorBookSort, SortDirection } from '../types/author'
 
@@ -73,6 +74,12 @@ export function useAuthorBooks(authorId: Ref<number>) {
       }
     }
   }
+
+  watch(titleOrderEpoch, () => {
+    if (sort.value === 'title' && authorId.value && !Number.isNaN(authorId.value) && (items.value.length > 0 || loading.value)) {
+      void load(true)
+    }
+  })
 
   return {
     items,

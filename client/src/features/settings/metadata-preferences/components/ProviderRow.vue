@@ -28,7 +28,7 @@ const emit = defineEmits<{
   toggle: []
   test: []
   'update:expanded': [value: boolean]
-  'update:field': [payload: { key: string; value: string }]
+  'update:field': [payload: { key: string; value: string | boolean }]
 }>()
 
 const uid = useId()
@@ -36,6 +36,7 @@ const nameId = computed(() => `provider-name-${uid}`)
 const panelId = computed(() => `provider-panel-${uid}`)
 
 const hasFields = computed(() => props.row.fields.length > 0)
+const visibleFields = computed(() => props.row.fields.filter((field) => field.type !== 'checkbox' || typeof props.provider[field.key] === 'boolean'))
 const brandColor = computed(() => getProviderColor(props.row.key))
 
 const CHIP_CLASSES: Record<ProviderChipView['kind'], string> = {
@@ -66,7 +67,8 @@ function fieldValue(field: ProviderFieldDef): string {
 }
 
 function onFieldInput(field: ProviderFieldDef, event: Event) {
-  emit('update:field', { key: field.key, value: (event.target as HTMLInputElement | HTMLSelectElement).value })
+  const input = event.target as HTMLInputElement
+  emit('update:field', { key: field.key, value: field.type === 'checkbox' ? input.checked : input.value })
 }
 
 function handleToggle() {
@@ -159,8 +161,19 @@ function handleExpandToggle() {
         </p>
 
         <div class="flex flex-wrap gap-3">
-          <div v-for="field in row.fields" :key="field.key" class="flex w-full min-w-0 flex-col gap-1.5" :class="field.widthClass">
-            <label :for="fieldId(field)" class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <div v-for="field in visibleFields" :key="field.key" class="flex w-full min-w-0 flex-col gap-1.5" :class="field.widthClass">
+            <label v-if="field.type === 'checkbox'" class="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                :checked="provider[field.key] === true"
+                :disabled="!canEditField(field)"
+                :aria-describedby="field.helper ? `${fieldId(field)}-hint` : undefined"
+                class="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                @change="onFieldInput(field, $event)"
+              />
+              {{ field.label }}
+            </label>
+            <label v-else :for="fieldId(field)" class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               {{ field.label }}
             </label>
 
@@ -176,7 +189,7 @@ function handleExpandToggle() {
             </select>
 
             <input
-              v-else
+              v-else-if="field.type !== 'checkbox'"
               :id="fieldId(field)"
               v-bind="SECRET_INPUT_ATTRS"
               :type="field.type === 'password' ? 'text' : field.type"
@@ -189,7 +202,7 @@ function handleExpandToggle() {
               @input="onFieldInput(field, $event)"
             />
 
-            <p v-if="field.helper" class="text-[11px] leading-snug text-muted-foreground">{{ field.helper }}</p>
+            <p v-if="field.helper" :id="`${fieldId(field)}-hint`" class="text-[11px] leading-snug text-muted-foreground">{{ field.helper }}</p>
           </div>
         </div>
 

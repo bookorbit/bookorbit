@@ -6,6 +6,7 @@ import { validate } from 'class-validator';
 import { MetadataProviderKey } from '@bookorbit/types';
 
 import { PROVIDER_ID_MAX_LENGTHS } from '../../../common/utils/provider-id.utils';
+import { isOriginalPublishedYear } from '../../../common/utils/published-date.utils';
 
 import { BulkBookIdsDto } from './bulk-book-ids.dto';
 import { BulkQuerySelectionDto } from './bulk-query-selection.dto';
@@ -47,11 +48,32 @@ describe('Book DTO validation', () => {
       0,
     );
     expect((await errorsFor(UpdateBookMetadataDto, { editionName: 'a'.repeat(501) })).length).toBeGreaterThan(0);
-    expect((await errorsFor(UpdateBookMetadataDto, { originalPublishedYear: 999 })).length).toBeGreaterThan(0);
+    expect((await errorsFor(UpdateBookMetadataDto, { originalPublishedYear: 0 })).length).toBeGreaterThan(0);
     expect((await errorsFor(UpdateBookMetadataDto, { originalPublishedYear: 2201 })).length).toBeGreaterThan(0);
     expect((await errorsFor(UpdateBookMetadataDto, { originalPublishedYear: 1965.5 })).length).toBeGreaterThan(0);
     expect((await strictErrorsFor(BulkSetMetadataDto, { bookIds: [1], field: 'editionName', value: 'Full Cast' })).length).toBe(0);
     expect((await strictErrorsFor(BulkSetMetadataDto, { bookIds: [1], field: 'originalPublishedYear', value: 1965 })).length).toBe(0);
+  });
+
+  // Issue #2681: a work first published before year 1000 could not be saved.
+  it('accepts a first published year from 1 to 2200 on both edit routes and rejects the rest', async () => {
+    for (const year of [1, 54, 200, 999, 1000, 1965, 2200]) {
+      expect(await strictErrorsFor(UpdateBookMetadataDto, { originalPublishedYear: year })).toHaveLength(0);
+      expect(await strictErrorsFor(UpdateBookMetadataAndLocksDto, { metadata: { originalPublishedYear: year }, lockedFields: [] })).toHaveLength(0);
+    }
+    for (const year of [0, -300, 2201, 1965.5]) {
+      expect((await strictErrorsFor(UpdateBookMetadataDto, { originalPublishedYear: year })).length).toBeGreaterThan(0);
+      expect(
+        (await strictErrorsFor(UpdateBookMetadataAndLocksDto, { metadata: { originalPublishedYear: year }, lockedFields: [] })).length,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the first published year decorators in step with isOriginalPublishedYear', async () => {
+    for (const year of [-300, 0, 1, 2, 999, 1000, 2200, 2201]) {
+      const accepted = (await strictErrorsFor(UpdateBookMetadataDto, { originalPublishedYear: year })).length === 0;
+      expect(accepted, `year ${year}`).toBe(isOriginalPublishedYear(year));
+    }
   });
 
   it('validates bulk selection DTOs for explicit ids and query payloads', async () => {
@@ -129,6 +151,44 @@ describe('Book DTO validation', () => {
     expect((await errorsFor(MetadataExportDto, { bookIds: [1], format: 'xml' })).length).toBeGreaterThan(0);
     expect((await errorsFor(MetadataExportDto, { bookIds: [1], format: 'csv', options: { columnsMode: 'bad-mode' } })).length).toBeGreaterThan(0);
     expect((await errorsFor(MetadataExportDto, { bookIds: [1], format: 'csv', viewType: 'series' })).length).toBeGreaterThan(0);
+  });
+
+  it('accepts a metadata export of every listing kind, each with its own fields only', async () => {
+    const withListing = (listing: unknown) => strictErrorsFor(MetadataExportDto, { query: {}, format: 'csv', listing });
+    for (const listing of [
+      { kind: 'smartScope', id: 3 },
+      { kind: 'collection', id: 3 },
+      { kind: 'genre', id: 3 },
+      { kind: 'genre', id: 3, libraryId: 2 },
+      { kind: 'tag', id: 3, libraryId: 2 },
+      { kind: 'statistics', lens: 'year:unknown' },
+      { kind: 'statistics', lens: 'year:unknown', libraryIds: [1, 2] },
+    ]) {
+      expect(await withListing(listing), JSON.stringify(listing)).toHaveLength(0);
+      expect(plainToInstance(MetadataExportDto, { listing }).listing).toEqual(listing);
+    }
+    expect(await strictErrorsFor(MetadataExportDto, { bookIds: [1], format: 'csv', listing: { kind: 'collection', id: 3 } })).toHaveLength(0);
+
+    // Anything dropped or read as "no listing" here would export more books than the page shows.
+    for (const listing of [
+      null,
+      [],
+      'collection',
+      {},
+      { id: 3 },
+      { kind: 'series', id: 3 },
+      { kind: 'smartScope' },
+      { kind: 'collection', id: 0 },
+      { kind: 'collection', id: '3' },
+      { kind: 'collection', id: 3, libraryId: 2 },
+      { kind: 'genre', id: 3, libraryId: 0 },
+      { kind: 'genre', id: 3, lens: 'year:unknown' },
+      { kind: 'statistics', id: 3 },
+      { kind: 'statistics', lens: 'x'.repeat(4609) },
+      { kind: 'statistics', lens: 'year:unknown', libraryIds: ['1'] },
+    ]) {
+      expect((await withListing(listing)).length, JSON.stringify(listing)).toBeGreaterThan(0);
+    }
   });
 
   it('coerces GetBooksDto numeric query values and enforces bounds', async () => {

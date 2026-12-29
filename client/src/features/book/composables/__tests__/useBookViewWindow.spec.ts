@@ -15,6 +15,7 @@ vi.mock('@/lib/api', () => ({
 
 vi.mock('../useBookEvents', () => ({
   useBookEvents: () => ({
+    onBooksChanged: () => () => undefined,
     onBookProgressChanged: (callback: () => void) => {
       bookEventsMock.progressChangedCallback = callback
       return () => undefined
@@ -30,7 +31,8 @@ vi.mock('@vueuse/core', async (importOriginal) => {
   return { ...actual, useElementSize: () => ({ width: vue.ref(0), height: elementSizeMock.height }) }
 })
 
-import { BOOK_WINDOW_BLOCK_SIZE } from '../useBookWindow'
+import { SHARED_VIEW_SCOPE } from '@/lib/view-scope'
+import { BLOCK_SETTLE_MS, BOOK_WINDOW_BLOCK_SIZE } from '../useBookWindow'
 import { useBookViewWindow } from '../useBookViewWindow'
 import { useEffectiveSeriesCollapse } from '../useEffectiveSeriesCollapse'
 
@@ -229,6 +231,26 @@ describe('useBookViewWindow', () => {
     expect(win.total.value).toBe(0)
   })
 
+  it('lists a page with no entity id under the shared scope, following the endpoint the host builds', async () => {
+    mockApi(3)
+    const lens = ref('missing:pages')
+    const win = useBookViewWindow({
+      scopeId: ref<typeof SHARED_VIEW_SCOPE>(SHARED_VIEW_SCOPE),
+      listEndpoint: () => `/api/v1/statistics/books/query?lens=${lens.value}`,
+      bucketsEndpoint: () => `/api/v1/statistics/books/jump-buckets?lens=${lens.value}`,
+      viewMode: ref('grid'),
+    })
+    await flush()
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/v1/statistics/books/query?lens=missing:pages'])
+    expect(win.total.value).toBe(3)
+
+    lens.value = 'missing:isbn'
+    await flush()
+
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('/api/v1/statistics/books/query?lens=missing:isbn')
+  })
+
   it('waits until enabled and sends only the prepared sort', async () => {
     mockApi(250)
     const { win, enabled } = setup({ enabled: false })
@@ -276,13 +298,17 @@ describe('useBookViewWindow', () => {
     expect(win.hasMorePrefix.value).toBe(true)
   })
 
-  it('handleRange loads far blocks and handleFirstVisibleIndex tracks the viewport', async () => {
+  it('handleRange loads far blocks once they settle and handleFirstVisibleIndex tracks the viewport', async () => {
+    vi.useFakeTimers()
     mockApi(500)
     const { win } = setup()
     await flush()
     fetchMock.mockClear()
 
     win.handleRange(300, 320)
+    await flush()
+    expect(listRequests()).toEqual([])
+    vi.advanceTimersByTime(BLOCK_SETTLE_MS)
     await flush()
     expect(listRequests()).toEqual([3])
 

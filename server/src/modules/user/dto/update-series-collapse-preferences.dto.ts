@@ -46,4 +46,9 @@ export class UpdateSeriesCollapsePreferencesDto {
   @IsOptional()
   @IsBoolean()
   taxonomyPages?: boolean;
+
+  /** One flag for every page of books behind a Library Stats number. */
+  @IsOptional()
+  @IsBoolean()
+  statisticsPages?: boolean;
 }

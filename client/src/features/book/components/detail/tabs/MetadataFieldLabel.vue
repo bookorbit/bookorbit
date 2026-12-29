@@ -7,6 +7,7 @@ import type { BookMetadataLockField } from '@bookorbit/types'
 const props = defineProps<{
   label: string
   field: BookMetadataLockField
+  inputId?: string
   locked: boolean
   isUpdating?: (field: BookMetadataLockField) => boolean
   multiline?: boolean
@@ -26,10 +27,10 @@ function handleToggle() {
 <template>
   <div class="group/field space-y-1" :class="grow ? 'flex min-h-0 flex-col' : ''">
     <div v-if="$slots.action" class="flex items-center justify-between gap-2">
-      <label class="text-[10px] font-bold tracking-[0.1em] text-muted-foreground uppercase">{{ label }}</label>
+      <label :for="inputId" class="text-[10px] font-bold tracking-[0.1em] text-muted-foreground uppercase">{{ label }}</label>
       <slot name="action" />
     </div>
-    <label v-else class="text-[10px] font-bold tracking-[0.1em] text-muted-foreground uppercase">{{ label }}</label>
+    <label v-else :for="inputId" class="text-[10px] font-bold tracking-[0.1em] text-muted-foreground uppercase">{{ label }}</label>
     <div class="relative" :class="grow ? 'min-h-0 flex-1' : ''">
       <slot />
       <button

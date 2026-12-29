@@ -1,6 +1,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionUploadOptions } from '@/lib/upload-session'
+import { folderEntry, unreadableFile } from '@/lib/__tests__/helpers/epub-folder'
 
 const { getValidTokenMock } = vi.hoisted(() => ({ getValidTokenMock: vi.fn<() => Promise<string | null>>() }))
 
@@ -532,5 +533,88 @@ describe('useBookDockUpload with a large file', () => {
     upload.dismissFailure(failed.id)
     expect(sessionMocks.cancelUploadSession).toHaveBeenCalledWith('session-1')
     expect(upload.failures.value).toEqual([])
+  })
+})
+
+describe('useBookDockUpload with an EPUB folder', () => {
+  async function loadWithFolder(pack: (maxBytes?: number) => Promise<File>) {
+    const loaded = await loadComposable()
+    const { PackagedEpub, PackagedEpubError } = await import('@/lib/packaged-epub')
+    const packSpy = vi.spyOn(PackagedEpub.prototype, 'pack').mockImplementation(pack)
+    return { ...loaded, packSpy, PackagedEpubError, folder: () => PackagedEpub.fromFolder(folderEntry('Dune.epub')) }
+  }
+
+  it('sends the packed book to the dock it was dropped on, never the folder itself', async () => {
+    const packed = book('Dune.epub', 64)
+    const { upload, folder, packSpy } = await loadWithFolder(async () => packed)
+
+    upload.addFiles([folder()], { dockId: 1, libraryId: 7, libraryName: 'Fiction', allowedFormats: ['epub'] })
+    expect(upload.isUploading.value).toBe(true)
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1))
+
+    expect(packSpy).toHaveBeenCalledExactlyOnceWith(500 * MB)
+    expect(FakeXhr.sent[0]!.url).toBe('/api/v1/book-dock/upload?libraryId=7')
+    expect((FakeXhr.sent[0]!.body!.get('file') as File).size).toBe(64)
+    expect((FakeXhr.sent[0]!.body!.get('file') as File).name).toBe('Dune.epub')
+
+    FakeXhr.sent[0]!.respond(201, { id: 1 })
+    await flushPromises()
+    expect(upload.failures.value).toHaveLength(0)
+    expect(upload.isUploading.value).toBe(false)
+  })
+
+  it('sends a large packed book as a session', async () => {
+    const packed = book('large.epub', 64)
+    const { upload, folder } = await loadWithFolder(async () => packed)
+    sessionMocks.uploadWithSession.mockReset().mockResolvedValue({ ok: true, session: {} })
+
+    upload.addFiles([folder()])
+    await flushPromises()
+
+    expect(sessionMocks.uploadWithSession.mock.calls[0]![0].file).toBe(packed)
+    expect(FakeXhr.sent).toHaveLength(0)
+  })
+
+  it('packs once, so a retry after a lost connection sends the same bytes', async () => {
+    const packed = book('Dune.epub', 64)
+    const { upload, folder, packSpy } = await loadWithFolder(async () => packed)
+    upload.addFiles([folder()])
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1))
+    FakeXhr.sent[0]!.drop()
+    await vi.waitFor(() => expect(upload.failures.value.map((item) => item.failure)).toEqual([{ kind: 'network' }]))
+
+    upload.retryFailure(upload.failures.value[0]!.id)
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(2))
+
+    expect(packSpy).toHaveBeenCalledTimes(1)
+    expect((FakeXhr.sent[1]!.body!.get('file') as File).size).toBe(64)
+  })
+
+  it.each([
+    ['incomplete', { kind: 'incompleteEpub' }],
+    ['tooLarge', { kind: 'tooLarge', limitBytes: 500 * MB }],
+    ['unreadable', { kind: 'unreadable' }],
+  ] as const)('names a folder that is %s and still sends the books beside it', async (problem, failure) => {
+    const { upload, folder, PackagedEpubError } = await loadWithFolder(async () => {
+      throw new PackagedEpubError(problem)
+    })
+
+    upload.addFiles([folder(), book('Emma.epub')])
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1))
+    FakeXhr.sent[0]!.respond(201, { id: 1 })
+    await flushPromises()
+
+    expect(upload.failures.value.map((item) => [item.file.name, item.failure])).toEqual([['Dune.epub', failure]])
+    expect(upload.isUploading.value).toBe(false)
+  })
+
+  it('says a file could not be read when that is what ended its upload', async () => {
+    const { upload } = await loadComposable()
+
+    upload.addFiles([unreadableFile('Dune.epub')])
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1))
+    FakeXhr.sent[0]!.drop()
+    await vi.waitFor(() => expect(upload.failures.value.map((item) => item.failure)).toEqual([{ kind: 'unreadable' }]))
+    expect(upload.isUploading.value).toBe(false)
   })
 })

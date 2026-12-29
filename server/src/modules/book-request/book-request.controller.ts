@@ -13,6 +13,7 @@ import { CreateBookRequestPairDto } from './dto/create-book-request-pair.dto';
 import { BulkBookRequestsDto } from './dto/bulk-book-requests.dto';
 import { ListBookRequestsDto } from './dto/list-book-requests.dto';
 import { UpdateBookRequestLanguageDto } from './dto/update-book-request-language.dto';
+import { UpdateBookRequestNarratorDto } from './dto/update-book-request-narrator.dto';
 import { RemoveDownloadDto } from './dto/remove-download.dto';
 
 @Controller('book-requests')
@@ -123,6 +124,12 @@ export class BookRequestController {
   @HttpCode(HttpStatus.OK)
   setLanguage(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateBookRequestLanguageDto, @CurrentUser() user: RequestUser) {
     return this.service.setLanguage(id, dto.language, user);
+  }
+
+  @Post(':id/narrator')
+  @HttpCode(HttpStatus.OK)
+  setNarrator(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateBookRequestNarratorDto, @CurrentUser() user: RequestUser) {
+    return this.service.setNarrator(id, dto.narrator, user);
   }
 
   /**

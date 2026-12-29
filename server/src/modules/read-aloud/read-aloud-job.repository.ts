@@ -8,6 +8,7 @@ import type {
   ReadAloudJobInput,
   ReadAloudJobStage,
   ReadAloudNarrationCoverage,
+  ReadAloudOutput,
   ReadAloudReportSummary,
   ReadAloudStageDetail,
   ReadAloudWarningCode,
@@ -17,12 +18,23 @@ import { READ_ALOUD_ACTIVE_JOB_STATUSES, READ_ALOUD_TERMINAL_JOB_STATUSES } from
 
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
-import { bookFiles, bookMetadata, books, libraries, readAloudJobReports, readAloudJobs, users, type ReadAloudJobRow } from '../../db/schema';
+import {
+  bookFiles,
+  bookMetadata,
+  books,
+  libraries,
+  readAloudJobReports,
+  readAloudJobs,
+  users,
+  type ReadAloudJobRow,
+  type ReadAloudSourceTrack,
+} from '../../db/schema';
 import { afterPosition, keysetOrder, microseconds, type JobKey, type JobPosition, type KeysetColumns } from '../jobs/job-keyset';
 import { READ_ALOUD_LEASE_MS } from './read-aloud.constants';
 
 type Db = NodePgDatabase<typeof schema>;
 export type ReadAloudJobPayload = ReadAloudJobInput & { sourceHashes: Record<string, string | null> };
+type NewReadAloudJob = Pick<typeof readAloudJobs.$inferInsert, 'bookId' | 'input' | 'replaceFileId' | 'requestedByUserId'>;
 
 const ACTIVE = [...READ_ALOUD_ACTIVE_JOB_STATUSES];
 const TERMINAL = [...READ_ALOUD_TERMINAL_JOB_STATUSES];
@@ -73,8 +85,12 @@ const PAGE_COLUMNS = {
   expiresAt: readAloudJobs.expiresAt,
   workExpiresAt: readAloudJobs.workExpiresAt,
 };
+/** Read out of the input rather than with it, which also carries every source file's hash. */
+const OUTPUT = sql<ReadAloudOutput | null>`${readAloudJobs.input} ->> 'output'`;
 
 export type ReadAloudPageRow = Pick<ReadAloudJobRow, keyof typeof PAGE_COLUMNS> & {
+  /** Null on jobs made before the choice existed, which all made a read-along. */
+  output: ReadAloudOutput | null;
   requesterName: string | null;
   /** 1-based place in the fair order for a queued job that can run; 0 otherwise. */
   rank: number;
@@ -137,13 +153,38 @@ export type ReadAloudReadAlongFile = {
 export class ReadAloudJobRepository {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  async create(values: { bookId: number; requestedByUserId: number; input: ReadAloudJobPayload; replaceFileId: number | null }) {
-    const [row] = await this.db
-      .insert(readAloudJobs)
-      .values({ ...values, status: 'queued', stage: 'queued' })
-      .onConflictDoNothing()
-      .returning();
-    return row ?? null;
+  async create(values: NewReadAloudJob) {
+    return this.insertJob(values);
+  }
+
+  async createForBatch(id: string, values: NewReadAloudJob) {
+    return this.insertJob(values, id);
+  }
+
+  private async insertJob(values: NewReadAloudJob, batchId?: string) {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('read_aloud.create'), ${values.bookId})`);
+      if (batchId) {
+        const [active] = await tx
+          .select({ id: readAloudJobs.id })
+          .from(readAloudJobs)
+          .where(and(eq(readAloudJobs.bookId, values.bookId), inArray(readAloudJobs.status, ACTIVE)))
+          .limit(1);
+        if (active) return null;
+        const [existing] = await tx
+          .select({ id: bookFiles.id })
+          .from(bookFiles)
+          .where(and(eq(bookFiles.bookId, values.bookId), eq(bookFiles.mediaOverlayAvailable, true), sql`lower(${bookFiles.format}) = 'epub'`))
+          .limit(1);
+        if (existing) return null;
+      }
+      const [row] = await tx
+        .insert(readAloudJobs)
+        .values({ ...values, ...(batchId ? { id: batchId } : {}), status: 'queued', stage: 'queued' })
+        .onConflictDoNothing()
+        .returning();
+      return row ?? null;
+    });
   }
 
   async findByIds(ids: readonly string[]): Promise<ReadAloudJobRow[]> {
@@ -544,10 +585,11 @@ export class ReadAloudJobRepository {
 
   async complete(
     id: string,
-    outputFileId: number,
+    outputFileId: number | null,
     report: ReadAloudReportSummary,
     warnings: ReadAloudWarningCode[],
     coverage: ReadAloudNarrationCoverage | null,
+    sourceTracks: readonly ReadAloudSourceTrack[] | null,
   ) {
     const now = new Date();
     const [row] = await this.db
@@ -560,6 +602,12 @@ export class ReadAloudJobRepository {
         stageTotal: null,
         stageUnit: null,
         outputFileId,
+        audioSourceMap:
+          outputFileId !== null && sourceTracks
+            ? sql`(select jsonb_build_object('outputHash', ${bookFiles.fileHash}, 'tracks', ${JSON.stringify(sourceTracks)}::jsonb)
+              from ${bookFiles}
+              where ${bookFiles.id} = ${outputFileId} and ${bookFiles.bookId} = ${readAloudJobs.bookId} and ${bookFiles.fileHash} is not null)`
+            : null,
         report,
         warnings,
         coverage,
@@ -827,6 +875,7 @@ export class ReadAloudJobRepository {
       .with(fair)
       .select({
         ...PAGE_COLUMNS,
+        output: OUTPUT,
         group: sql<number>`${group}`.mapWith(Number),
         rank: sql<number>`${rank}`.mapWith(Number),
         at,
@@ -856,7 +905,7 @@ export class ReadAloudJobRepository {
     const at = query.view === 'needs-you' ? sql`${readAloudJobs.updatedAt}` : FINISH;
     const columns: KeysetColumns = { prefix: [{ kind: 'time', expr: at }], suffix: [], id: { kind: 'uuid', expr: sql`${readAloudJobs.id}` } };
     const rows = await this.db
-      .select({ ...PAGE_COLUMNS, finish: microseconds(at), requesterName: users.name })
+      .select({ ...PAGE_COLUMNS, output: OUTPUT, finish: microseconds(at), requesterName: users.name })
       .from(readAloudJobs)
       .leftJoin(users, eq(users.id, readAloudJobs.requestedByUserId))
       .where(

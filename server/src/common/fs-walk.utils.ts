@@ -1,5 +1,5 @@
 import { readdir } from 'fs/promises';
-import { join } from 'path';
+import { isAbsolute, join, relative, sep } from 'path';
 
 /**
  * Generic recursive directory traversal behind the book scanner.
@@ -33,7 +33,7 @@ export type WalkSkippedEntryReason = 'symlink' | 'path_too_long';
 export interface WalkDirectoryTreeOptions {
   /** Called for every readable directory, parents before children. */
   visit: (directory: WalkedDirectory) => Promise<void> | void;
-  shouldExclude?: (name: string) => boolean;
+  excludePath?: PathExcludeMatcher;
   /** Absolute directory paths the walk neither visits nor descends into, the root included. */
   skipDirectories?: ReadonlySet<string>;
   logger?: (message: string) => void;
@@ -48,28 +48,74 @@ export interface WalkDirectoryTreeResult {
   skippedDirs: Set<string>;
 }
 
-/**
- * Compiles exclude patterns into a name matcher. A pattern without `*` matches the entry name
- * exactly; `*` is the only wildcard, and every other regex metacharacter is escaped.
- */
-export function buildNameExcludeMatcher(patterns: string[]): (name: string) => boolean {
-  if (patterns.length === 0) return () => false;
-  const compiled = patterns.map((pattern) => {
-    if (!pattern.includes('*')) return { literal: pattern, regex: null as RegExp | null };
-    const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-    return { literal: null as string | null, regex: new RegExp(`^${escaped}$`) };
-  });
-  return (name: string) => {
-    for (const { literal, regex } of compiled) {
-      if (literal !== null ? name === literal : regex!.test(name)) return true;
+export type PathExcludeMatcher = (absolutePath: string) => boolean;
+
+// Only * is special within a name. Search literal chunks in order so repeated wildcards
+// cannot cause regex backtracking, and punctuation such as #, ? and [ stays literal.
+function compileName(pattern: string): (name: string) => boolean {
+  if (!pattern.includes('*')) return (name) => name === pattern;
+  const chunks = pattern.split(/\*+/);
+  const first = chunks.shift()!;
+  const last = chunks.pop()!;
+  return (name) => {
+    if (!name.startsWith(first) || !name.endsWith(last)) return false;
+    let offset = first.length;
+    for (const chunk of chunks) {
+      const index = name.indexOf(chunk, offset);
+      if (index < 0) return false;
+      offset = index + chunk.length;
     }
-    return false;
+    return offset <= name.length - last.length;
+  };
+}
+
+function compilePath(pattern: string): (segments: string[]) => boolean {
+  const parts = pattern.split('/').map((part) => (part === '**' ? null : compileName(part)));
+  return (segments) => {
+    let part = 0;
+    let segment = 0;
+    let globstar = -1;
+    let retry = 0;
+    // An exhausted pattern excludes every descendant. Try ** as zero segments first,
+    // then let the most recent ** absorb one more segment on a mismatch.
+    while (part < parts.length) {
+      const matches = parts[part];
+      if (matches === null) {
+        globstar = part++;
+        retry = segment;
+      } else if (segment === segments.length) {
+        return false;
+      } else if (matches(segments[segment])) {
+        part++;
+        segment++;
+      } else if (globstar >= 0) {
+        part = globstar + 1;
+        segment = ++retry;
+      } else {
+        return false;
+      }
+    }
+    return true;
+  };
+}
+
+/** Bare names match at any depth. Slash patterns start at the configured library folder, even for a targeted scan. */
+export function buildPathExcludeMatcher(root: string, patterns: readonly string[], skipHidden = false): PathExcludeMatcher {
+  if (!skipHidden && patterns.length === 0) return () => false;
+  const names = patterns.filter((pattern) => !pattern.includes('/')).map(compileName);
+  const paths = patterns.filter((pattern) => pattern.includes('/')).map(compilePath);
+  return (absolutePath) => {
+    const path = relative(root, absolutePath);
+    if (!path || path === '..' || path.startsWith('..' + sep) || isAbsolute(path)) return false;
+    const segments = path.split(sep);
+    if (skipHidden && segments.some((segment) => segment.startsWith('.'))) return true;
+    return names.some((matches) => segments.some(matches)) || paths.some((matches) => matches(segments));
   };
 }
 
 export async function walkDirectoryTree(root: string, options: WalkDirectoryTreeOptions): Promise<WalkDirectoryTreeResult> {
   const skippedDirs = new Set<string>();
-  if (options.skipDirectories?.has(root)) return { skippedDirs };
+  if (options.skipDirectories?.has(root) || options.excludePath?.(root)) return { skippedDirs };
   await collectDirectory(root, options, skippedDirs, true);
   return { skippedDirs };
 }
@@ -77,7 +123,6 @@ export async function walkDirectoryTree(root: string, options: WalkDirectoryTree
 async function collectDirectory(dir: string, options: WalkDirectoryTreeOptions, skippedDirs: Set<string>, isRoot = false): Promise<void> {
   const maxPathLength = options.maxPathLength ?? WALK_MAX_PATH_LENGTH;
   const concurrencyLimit = options.concurrencyLimit ?? WALK_DIR_CONCURRENCY_LIMIT;
-  const shouldExclude = options.shouldExclude ?? (() => false);
 
   let entries;
   try {
@@ -105,7 +150,7 @@ async function collectDirectory(dir: string, options: WalkDirectoryTreeOptions, 
     const full = join(dir, entry.name);
 
     if (entry.name.startsWith('.')) continue;
-    if (shouldExclude(entry.name)) continue;
+    if (options.excludePath?.(full)) continue;
 
     if (entry.isSymbolicLink()) {
       options.onSkippedEntry?.({ path: full, reason: 'symlink' });

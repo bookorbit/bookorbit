@@ -135,14 +135,14 @@ assertEqual(catalog.events[1], "edit", "the board enters edit mode")
 
 -- From the file manager the catalog opens first, on the board.
 resetEvents()
-local opened_with
+local opens = 0
 local fresh = newCatalog(plugin, true)
-plugin.openCatalogBrowser = function(_, prefer_cached)
-    opened_with = prefer_cached
+plugin.openCatalogBrowser = function()
+    opens = opens + 1
     plugin.catalog_browser = fresh
 end
 plugin:customizeHome(nil)
-assertEqual(opened_with, false, "an explicit customize opens the catalog without preferring the cache")
+assertEqual(opens, 1, "customizing from the file manager opens the catalog")
 next_ticks[1]()
 assertEqual(fresh.events[1], "edit", "the newly opened board enters edit mode")
 

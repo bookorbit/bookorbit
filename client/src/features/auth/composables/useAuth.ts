@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { AuthUser, AuthResponse } from '@bookorbit/types'
 import {
   api,
@@ -10,6 +10,7 @@ import {
   setOnAuthFailure,
 } from '@/lib/api'
 import router from '@/router'
+import { setClockFormat } from '@/i18n/clock-format'
 import { cancelPendingDisplaySettingsSync, initDisplaySettingsSync, loadDisplaySettingsFromServer } from '@/composables/useDisplaySettingsSync'
 import { cancelPendingThemeSync, initThemeSync, loadFromServer } from '@/composables/useThemeSync'
 import { cancelPendingLocaleSync, hydrateLocalePreference, initLocaleSync } from '@/composables/useLocaleSync'
@@ -18,12 +19,15 @@ import { disconnectAuthorEnrichmentSocket } from '@/features/settings/composable
 import { disconnectBookMetadataFetchSocket } from '@/features/book-metadata-fetch/composables/useBookMetadataFetchStatus'
 import { disconnectStoryGuideSocket } from '@/features/story-guide/lib/story-guide-socket'
 import { disconnectJobsSocket } from '@/features/jobs/lib/jobs-socket'
+import { disconnectScanSocket } from '@/features/scanner/composables/useScanProgress'
 import { resetWhatsNew } from '@/features/whats-new/composables/useWhatsNew'
 import { resetLibraries } from '@/features/library/composables/useLibraries'
 import { resetSmartScopes } from '@/features/smart-scope/composables/useSmartScopes'
 import { resetCollections } from '@/features/collection/composables/useCollections'
 import { resetBrowseCounts } from '@/composables/useBrowseCounts'
 import { resetBookRequestSummary } from '@/features/book-requests/composables/useBookRequestSummary'
+import { resetRequestPreferences } from '@/features/book-requests/composables/useRequestDestinationDefault'
+import { endAlertsBeforeSignOut, endAlertsOfNobody } from '@/features/notification-channels/lib/device-subscription'
 import { clearReleaseSearchCache } from '@/features/book-requests/composables/useReleasePicker'
 
 const SESSION_REFRESH_INTERVAL_MS = 5 * 60 * 1000
@@ -34,6 +38,10 @@ export type SessionOutcome = 'authenticated' | 'anonymous' | 'unreachable'
 const user = ref<AuthUser | null>(null)
 const isLoading = ref(false)
 let sessionRefreshTimer: number | null = null
+
+// Sign-in, profile reloads, settings saves and sign-out all go through `user`. Synchronous, so no render
+// pairs the new account with the previous account's clock.
+watch(() => user.value?.settings?.clockFormat, setClockFormat, { flush: 'sync' })
 
 function canRefreshSession() {
   return user.value && (typeof document === 'undefined' || document.visibilityState === 'visible')
@@ -75,6 +83,7 @@ function clearAuth() {
   resetCollections()
   resetBrowseCounts()
   resetBookRequestSummary()
+  resetRequestPreferences()
   clearReleaseSearchCache()
   user.value = null
   setAccessToken(null)
@@ -82,11 +91,13 @@ function clearAuth() {
   disconnectBookMetadataFetchSocket()
   disconnectStoryGuideSocket()
   disconnectJobsSocket()
+  disconnectScanSocket()
   resetWhatsNew()
 }
 
 setOnAuthFailure(() => {
   clearAuth()
+  void endAlertsOfNobody()
   // Public pages are reached without a session, so a rejected request there is not a reason to
   // leave. Moving on would strand a reset or magic link, or drop the sign-in redirect.
   if (router.currentRoute.value.meta.public) return
@@ -105,11 +116,13 @@ async function hydratePreferences(options: { refreshUser?: boolean } = {}): Prom
     await me()
   }
 
-  if (user.value?.settings?.syncThemePreferences) {
+  // A demo visitor's theme, layout and language stay in their browser, never the shared account's.
+  const publicDemo = user.value?.publicDemo === true
+  if (!publicDemo && user.value?.settings?.syncThemePreferences) {
     await loadFromServer()
     await loadDisplaySettingsFromServer()
   }
-  await hydrateLocalePreference()
+  if (!publicDemo) await hydrateLocalePreference()
 
   initThemeSync()
   initDisplaySettingsSync()
@@ -146,6 +159,7 @@ export function useAuth() {
       startSessionRefresh()
     } catch (reason) {
       if (!user.value) outcome = reason instanceof NetworkError ? 'unreachable' : 'anonymous'
+      if (outcome === 'anonymous') void endAlertsOfNobody()
     } finally {
       // An unreachable server is asked again, so the syncs start once, with whichever answer comes back.
       if (outcome !== 'unreachable') {
@@ -235,6 +249,7 @@ export function useAuth() {
   }
 
   async function logout(): Promise<void> {
+    await endAlertsBeforeSignOut()
     try {
       await fetchWithAuthProxyRecovery('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined)
     } finally {
@@ -243,17 +258,18 @@ export function useAuth() {
     }
   }
 
-  async function loginWithMagicLink(token: string): Promise<void> {
+  async function loginWithMagicLink(token: string, turnstileToken?: string): Promise<void> {
     const res = await fetchWithAuthProxyRecovery('/api/v1/auth/magic-links/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, turnstileToken }),
     })
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}))
-      throw new Error(err.message ?? 'Invalid or expired magic link')
+      const code = res.status === 429 ? 'rate_limited' : res.status === 401 ? 'invalid_link' : err.errorCode
+      throw new LoginError(code, err.retryAfterSeconds, err.message ?? 'Magic link sign-in failed')
     }
 
     const data: AuthResponse = await res.json()
@@ -261,7 +277,7 @@ export function useAuth() {
     user.value = data.user
     await hydratePreferences()
     startSessionRefresh()
-    router.push('/')
+    router.replace('/')
   }
 
   return { user, isLoading, init, login, loginWithMagicLink, logout, me, register, setup }

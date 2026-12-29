@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { ServerOff } from '@lucide/vue'
 import { useSessionBootstrap } from '../composables/useSessionBootstrap'
 import AuthAlert from './AuthAlert.vue'
-import AuthPlate from './AuthPlate.vue'
+import AuthShell from './AuthShell.vue'
 import AuthSubmit from './AuthSubmit.vue'
 
 const { t } = useI18n()
@@ -23,10 +23,10 @@ async function handleRetry() {
 </script>
 
 <template>
-  <AuthPlate :heading="t('auth.reconnect.heading')">
+  <AuthShell :heading="t('auth.reconnect.heading')">
     <form class="flex flex-col gap-4" @submit.prevent="handleRetry">
       <AuthAlert tone="notice" :icon="ServerOff">{{ t('auth.reconnect.description') }}</AuthAlert>
       <AuthSubmit :label="t('auth.reconnect.retry')" :loading-label="t('auth.reconnect.retrying')" :loading="retrying" />
     </form>
-  </AuthPlate>
+  </AuthShell>
 </template>

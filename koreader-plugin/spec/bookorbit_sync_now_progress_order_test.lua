@@ -21,6 +21,7 @@ package.loaded["bookorbit_book_sheet"] = {
             ok_callback = prompt.on_jump,
             cancel_callback = prompt.on_stay or function() end,
         })
+        return prompt
     end,
 }
 package.loaded["bookorbit_toast"] = {
@@ -31,7 +32,15 @@ package.loaded["device"] = { model = "Kobo Libra" }
 package.loaded["ui/event"] = { new = function(_, name, value) return { name = name, value = value } end }
 package.loaded["ui/widget/infomessage"] = { new = function(_, opts) return opts end }
 package.loaded["optmath"] = { roundPercent = function(value) return value end, round = function(value) return value end }
-package.loaded["ui/network/manager"] = { willRerunWhenConnected = function() return false end }
+package.loaded["ui/network/manager"] = {}
+local wifi_requests, wifi_held_for, offline = {}, {}, false
+package.loaded["bookorbit_wifi_session"] = {
+    willRerunWhenConnected = function(_, opts)
+        table.insert(wifi_requests, opts.manual == true)
+        return offline
+    end,
+    holdForAnswer = function(page) table.insert(wifi_held_for, page) end,
+}
 package.loaded["ui/uimanager"] = {
     show = function() end,
     nextTick = function(_, fn) fn() end,
@@ -99,6 +108,7 @@ assertEqual(calls[1].skip_progress, true, "it holds back only the position")
 assertEqual(calls[1].prompts_open, 0, "and nothing waits on the progress question")
 assertEqual(#confirm_boxes, 1, "the question is asked once the book data is synced")
 assertEqual(#plugin.pushes, 0, "the position stays put until the reader answers")
+assertEqual(wifi_held_for[1], confirm_boxes[1].prompt, "and Wi-Fi stays on for the answer")
 
 -- Keeping this device's place when the other device is ahead pushes nothing.
 confirm_boxes[1].cancel_callback()
@@ -122,5 +132,18 @@ plugin = makePlugin(NEWER_REMOTE)
 runSync(plugin, "network")
 assertEqual(#confirm_boxes, 0, "a failed book sync is not followed by the question")
 assertEqual(#plugin.pushes, 0, "nor by a position push")
+
+-- Only a push or pull the reader asked for may lead to a question about Wi-Fi.
+plugin = makePlugin(NEWER_REMOTE)
+plugin.isLoggedIn = function() return true end
+wifi_requests, offline = {}, true
+plugin:updateProgress(true, true)
+plugin:updateProgress(true, false)
+plugin:getProgress(true, true)
+plugin:getProgress(true, false)
+local flags = {}
+for i, manual in ipairs(wifi_requests) do flags[i] = tostring(manual) end
+assertEqual(table.concat(flags, " "), "true false true false", "pushes and pulls say who started them")
+assertEqual(#plugin.pushes, 0, "and wait for the connection")
 
 print("bookorbit_sync_now_progress_order_test: ok")

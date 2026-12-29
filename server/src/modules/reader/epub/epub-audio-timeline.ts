@@ -22,8 +22,8 @@ export async function readEpubAudioTimelineSeconds(absolutePath: string): Promis
     return cached.seconds;
   }
 
-  const seconds = buildEpubMediaOverlayPlaylistFromFile(absolutePath, 0, null).then(
-    (playlist) => buildAudioTimeline(playlist.items)?.totalSeconds ?? null,
+  const seconds = buildEpubMediaOverlayPlaylistFromFile(absolutePath, 0, null).then((playlist) =>
+    playlist.resources.some(({ size }) => size === 0) ? null : (buildAudioTimeline(playlist.items)?.totalSeconds ?? null),
   );
   cache.delete(absolutePath);
   cache.set(absolutePath, { mtimeMs, size, seconds });

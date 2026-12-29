@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import type { ReadAloudPreferences } from '@bookorbit/types'
+import type { ReadAloudGranularity, ReadAloudPreferences } from '@bookorbit/types'
 import { api } from '@/lib/api'
 
 const ENDPOINT = '/api/v1/user-preferences/read-aloud'
@@ -10,6 +10,7 @@ const ENDPOINT = '/api/v1/user-preferences/read-aloud'
  */
 export function useReadAloudPreferences() {
   const defaultLanguage = ref<string | null>(null)
+  const defaultGranularity = ref<ReadAloudGranularity | null>(null)
   const loaded = ref(false)
   const saving = ref(false)
 
@@ -20,6 +21,8 @@ export function useReadAloudPreferences() {
       const body = (await response.json()) as { settings?: Partial<ReadAloudPreferences> }
       const stored = body.settings?.defaultLanguage
       defaultLanguage.value = typeof stored === 'string' && stored ? stored : null
+      const highlighting = body.settings?.defaultGranularity
+      defaultGranularity.value = highlighting === 'word' || highlighting === 'sentence' ? highlighting : null
     } catch {
       // Without a saved default nothing is preselected, which the dialog already handles.
     } finally {
@@ -27,16 +30,17 @@ export function useReadAloudPreferences() {
     }
   }
 
-  async function saveDefaultLanguage(code: string): Promise<boolean> {
+  async function save(settings: Partial<ReadAloudPreferences>): Promise<boolean> {
     saving.value = true
     try {
       const response = await api(ENDPOINT, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings: { defaultLanguage: code } satisfies ReadAloudPreferences }),
+        body: JSON.stringify({ settings }),
       })
       if (!response.ok) return false
-      defaultLanguage.value = code
+      if (settings.defaultLanguage !== undefined) defaultLanguage.value = settings.defaultLanguage
+      if (settings.defaultGranularity !== undefined) defaultGranularity.value = settings.defaultGranularity
       return true
     } catch {
       return false
@@ -45,5 +49,13 @@ export function useReadAloudPreferences() {
     }
   }
 
-  return { defaultLanguage, loaded, saving, load, saveDefaultLanguage }
+  function saveDefaultLanguage(code: string) {
+    return save({ defaultLanguage: code })
+  }
+
+  function saveDefaultGranularity(value: ReadAloudGranularity) {
+    return save({ defaultGranularity: value })
+  }
+
+  return { defaultLanguage, defaultGranularity, loaded, saving, load, saveDefaultLanguage, saveDefaultGranularity }
 }

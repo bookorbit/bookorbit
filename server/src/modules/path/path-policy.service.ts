@@ -6,6 +6,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'pat
 import { storageConfig } from '../../config/config';
 
 const MAX_BROWSE_PATH_LENGTH = 4096;
+/** How often one path may turn out to exist after all before the check gives up on it settling. */
+const MAX_REAPPEARANCES = 10;
 
 @Injectable()
 export class PathPolicyService {
@@ -96,28 +98,38 @@ export class PathPolicyService {
 export async function canonicalizeWithExistingAncestor(resolvedPath: string): Promise<string> {
   const suffixSegments: string[] = [];
   let current = resolvedPath;
+  let reappearances = 0;
 
   while (true) {
     try {
       const canonical = await realpath(current);
       return suffixSegments.reduceRight((built, segment) => join(built, segment), canonical);
     } catch (error) {
-      const code = getErrorCode(error);
-      if (code !== 'ENOENT') throw new ForbiddenException('Cannot verify the resolved filesystem path');
+      if (getErrorCode(error) !== 'ENOENT') throw unverifiablePath();
+    }
+
+    const found = await lstat(current).catch((error: unknown) => {
+      if (getErrorCode(error) === 'ENOENT') return null;
+      throw unverifiablePath();
+    });
+    if (found) {
       // realpath also reports ENOENT for a dangling link. A future write could create its target.
-      const missing = await lstat(current).then(
-        () => false,
-        (cause: unknown) => getErrorCode(cause) === 'ENOENT',
-      );
-      if (!missing) throw new ForbiddenException('Cannot verify the resolved filesystem path');
+      if (found.isSymbolicLink() || ++reappearances > MAX_REAPPEARANCES) throw unverifiablePath();
+      // Anything else was created since, as when books by one author upload side by side. It is resolved
+      // again rather than assumed, so the answer is still the path the disk gives.
+      continue;
     }
 
     const parent = dirname(current);
-    if (parent === current) throw new ForbiddenException('Cannot verify the resolved filesystem path');
+    if (parent === current) throw unverifiablePath();
 
     suffixSegments.push(basename(current));
     current = parent;
   }
+}
+
+function unverifiablePath(): ForbiddenException {
+  return new ForbiddenException('Cannot verify the resolved filesystem path');
 }
 
 function getErrorCode(error: unknown): string | undefined {

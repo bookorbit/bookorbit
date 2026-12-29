@@ -152,7 +152,7 @@ W.hero = function(ctx, w, hh)
                         space(px(14), 1),
                         hstack({ gap = g2, valign = "bottom" }, covers),
                         space(px(14), 1),
-                        BoardUI.hit(roundButton(ctx, btn_d, "shuffle", false, true), { kind = "shuffle" }),
+                        BoardUI.hit(roundButton(ctx, btn_d, "shuffle", false, true, not d.online), { kind = d.online and "shuffle" or "noop" }),
                         flex(0),
                     })
                 end)
@@ -1205,6 +1205,8 @@ W.link = function(ctx, w, hh, props)
         end)
         return pick(variants)
     end
+    -- Offline before Home was ever filled: how many there are is not known.
+    if n == nil and not d.online then return vstack({ w = w, h = hh, pad = pad }, { headEl() }) end
     local names
     if props.link == "collections" then names = d.names.collections end
     if props.link == "scopes" then names = d.names.scopes end
@@ -1293,7 +1295,7 @@ W.sync = function(ctx, w, hh)
     local d = ctx.d
     local pad = px(12)
     local iw = w - 2 * pad
-    local on = d.online
+    local on = d.connected
     local when = d.last_sync_at and BoardData.relativeDay(os.date("!%Y-%m-%dT%H:%M:%SZ", d.last_sync_at), d.now) or _("not yet")
     local title = on and (d.last_sync_at and _("Synced") or _("Sync")) or _("Offline")
     local opts = on and { { when, 16 }, { when, 14 }, { when, 12 } } or { { T(_("saved %1"), d.updated or ""), 16 }, { T(_("saved %1"), d.updated or ""), 14 }, { d.updated or "", 16 }, { d.updated or "", 13 } }
@@ -1528,7 +1530,7 @@ W.toggles = function(ctx, w, hh)
     -- Light opens KOReader's brightness dialog. In the 2x2 grid it takes
     -- Rotate's place, the least used of the five.
     local has_light = d.light ~= nil
-    local items = { { "wifi", _("Wi-Fi"), d.online, "wifi" } }
+    local items = { { "wifi", _("Wi-Fi"), d.connected, "wifi" } }
     if has_light then table.insert(items, { "sun", _("Light"), false, "frontlight" }) end
     table.insert(items, { "moon", _("Night"), G_reader_settings:isTrue("night_mode"), "night" })
     if not (has_light and small) then table.insert(items, { "rotate-cw-square", _("Rotate"), false, "rotate" }) end

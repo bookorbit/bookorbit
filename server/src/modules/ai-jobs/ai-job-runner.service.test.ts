@@ -1,6 +1,8 @@
 import { gunzipSync } from 'zlib';
 
+import { AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS, AI_JOBS_STATE_CHECK_MS } from './ai-jobs.constants';
 import { AiError, type AiRequest } from './ai-jobs.ports';
+import { hoursAround } from './testing/allowed-hours';
 import { defaultAnswer, hangUntilAborted, type FakeArtifact } from './testing/fake-ai-feature';
 import { createRunnerHarness } from './testing/in-memory-ai-jobs';
 
@@ -165,6 +167,124 @@ describe('AiJobRunner with a used-up quota', () => {
     h.client.handler = (request) => (++calls > 2 ? Promise.reject(new AiError('quota')) : answer(request));
     expect(await h.run(h.job(6))).toMatchObject({ kind: 'paused', reason: 'quota' });
     expect(h.saves.filter((save) => save.value.outcome === 'ok').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('AiJobRunner when the allowed hours end', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+  it('keeps what finished, sends no more, and picks up from there in the next hours', async () => {
+    const h = createRunnerHarness();
+    const row = h.job(4);
+    h.portsState.settings.allowedHours = hoursAround(-60, 10);
+    h.client.handler = (request) => {
+      if (request.user.startsWith('Passage 3')) pass(11 * 60_000);
+      return defaultAnswer(request);
+    };
+    expect(await h.run(row)).toEqual({ kind: 'outside-hours' });
+    expect(h.client.callsFor('fast')).toHaveLength(4);
+    expect(h.client.callsFor('careful')).toHaveLength(0);
+    expect(h.saves.filter((save) => save.step === 'names')).toHaveLength(4);
+
+    pass(23 * 60 * 60_000);
+    expect((await h.run(row)).kind).toBe('completed');
+    expect(h.client.callsFor('fast')).toHaveLength(4);
+    expect(h.client.callsFor('careful')).toHaveLength(1);
+  });
+
+  it('lets a unit that has sent a request send the rest of them', async () => {
+    const h = createRunnerHarness();
+    const row = h.job(1);
+    h.featureState.subjects.get(String(row.subjectRef.fileId))!.passages = ['Person0 met Place0. '.repeat(200)];
+    h.portsState.settings.allowedHours = hoursAround(-60, 10);
+    h.client.handler = (request) => {
+      if (h.client.calls.length > 1) return defaultAnswer(request);
+      pass(11 * 60_000);
+      throw new AiError('too-long');
+    };
+    expect(await h.run(row)).toEqual({ kind: 'outside-hours' });
+    expect(h.client.callsFor('fast')).toHaveLength(3);
+    expect(h.saves.filter((save) => save.step === 'names')).toEqual([expect.objectContaining({ value: expect.objectContaining({ outcome: 'ok' }) })]);
+  });
+
+  it('hears hours that change while it runs', async () => {
+    const h = createRunnerHarness();
+    h.client.handler = (request) => {
+      h.portsState.settings.allowedHours = hoursAround(60, 120);
+      pass(AI_JOBS_STATE_CHECK_MS);
+      return defaultAnswer(request);
+    };
+    expect(await h.run(h.job(2))).toEqual({ kind: 'outside-hours' });
+    expect(h.client.callsFor('careful')).toHaveLength(0);
+  });
+
+  it('finishes a job that has no request left to send', async () => {
+    const h = createRunnerHarness();
+    h.portsState.settings.allowedHours = hoursAround(-60, 10);
+    h.client.handler = (request) => {
+      if (request.slot === 'careful') pass(11 * 60_000);
+      return defaultAnswer(request);
+    };
+    expect((await h.run(h.job(2))).kind).toBe('completed');
+  });
+});
+
+describe('AiJobRunner when its own requests keep ending provider-down', () => {
+  it('counts a run whose model steps finished no unit as stalled, even when a code step did', async () => {
+    const h = createRunnerHarness();
+    h.client.handler = () => Promise.reject(new AiError('provider-down', 'The provider did not answer in time'));
+    expect(await h.run(h.job(3))).toEqual({ kind: 'paused', reason: 'provider-down', detail: 'The provider did not answer in time', stalled: true });
+  });
+
+  it('fails provider-down, naming the step, on the last stalled run the limit allows', async () => {
+    const h = createRunnerHarness();
+    h.client.handler = () => Promise.reject(new AiError('provider-down', 'The provider did not answer in time'));
+    expect(await h.run(h.job(3, { stalledRuns: AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS - 1 }))).toEqual({
+      kind: 'failed',
+      reason: 'provider-down',
+      detail: `The provider failed this job's requests on ${AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS} runs in a row`,
+      step: 'names',
+    });
+  });
+
+  it('does not count a run that finished a unit first, and starts the count over once', async () => {
+    const h = createRunnerHarness();
+    let calls = 0;
+    const answer = h.client.handler;
+    h.client.handler = (request) => (++calls > 2 ? Promise.reject(new AiError('provider-down')) : answer(request));
+    const outcome = await h.run(h.job(6, { stalledRuns: AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS - 1 }));
+    expect(outcome).toMatchObject({ kind: 'paused', reason: 'provider-down' });
+    expect(outcome).not.toHaveProperty('stalled');
+    expect(h.jobState.stalledCleared).toBe(1);
+  });
+
+  it('leaves the count alone while the job has none', async () => {
+    const h = createRunnerHarness();
+    expect(await h.run(h.job(3))).toMatchObject({ kind: 'completed' });
+    expect(h.jobState.stalledCleared).toBe(0);
+  });
+
+  it('does not count units reused from the cache as progress', async () => {
+    const h = createRunnerHarness();
+    const answer = h.client.handler;
+    h.client.handler = (request) => (request.slot === 'careful' ? Promise.reject(new AiError('provider-down')) : answer(request));
+    const row = h.job(3);
+    expect(await h.run(row)).not.toHaveProperty('stalled');
+    expect(await h.run(row)).toMatchObject({ kind: 'paused', reason: 'provider-down', stalled: true });
+  });
+
+  it('does not count a pause from the check before any request, even at the limit', async () => {
+    const h = createRunnerHarness();
+    h.portsState.health = 'provider-down';
+    const outcome = await h.run(h.job(3, { stalledRuns: AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS - 1 }));
+    expect(outcome).toMatchObject({ kind: 'paused', reason: 'provider-down' });
+    expect(outcome).not.toHaveProperty('stalled');
+    expect(h.client.calls).toHaveLength(0);
   });
 });
 

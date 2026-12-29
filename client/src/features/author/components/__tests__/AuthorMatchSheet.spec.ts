@@ -3,34 +3,24 @@ import { defineComponent } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthorDetail, AuthorMetadataCandidate, MetadataCandidateCacheInfo } from '@bookorbit/types'
 import { i18n } from '@/i18n'
+import { AUTHOR_METADATA_PROVIDER_UNAVAILABLE, AuthorMetadataMatchError } from '../../api/author'
 import AuthorMatchSheet from '../AuthorMatchSheet.vue'
 
 type AuthorApi = typeof import('../../api/author')
 type CandidateHandler = (candidate: AuthorMetadataCandidate, cache: MetadataCandidateCacheInfo | null) => void
 
-const mocks = vi.hoisted(() => {
-  class AuthorMetadataMatchError extends Error {
-    constructor(
-      readonly status: number,
-      message: string,
-    ) {
-      super(message)
-    }
-  }
-  return {
-    AuthorMetadataMatchError,
-    streamAuthorMetadataCandidates: vi.fn<(params: Record<string, unknown>, onCandidate: CandidateHandler) => Promise<void>>(),
-    lookupAuthorMetadata: vi.fn<AuthorApi['lookupAuthorMetadata']>(),
-    pinAuthorMetadataMatch: vi.fn<AuthorApi['pinAuthorMetadataMatch']>(),
-    unpinAuthorMetadataMatch: vi.fn<AuthorApi['unpinAuthorMetadataMatch']>(),
-    toastSuccess: vi.fn<(message: string) => void>(),
-    toastError: vi.fn<(message: string) => void>(),
-    toastWarning: vi.fn<(message: string) => void>(),
-  }
-})
+const mocks = vi.hoisted(() => ({
+  streamAuthorMetadataCandidates: vi.fn<(params: Record<string, unknown>, onCandidate: CandidateHandler) => Promise<void>>(),
+  lookupAuthorMetadata: vi.fn<AuthorApi['lookupAuthorMetadata']>(),
+  pinAuthorMetadataMatch: vi.fn<AuthorApi['pinAuthorMetadataMatch']>(),
+  unpinAuthorMetadataMatch: vi.fn<AuthorApi['unpinAuthorMetadataMatch']>(),
+  toastSuccess: vi.fn<(message: string) => void>(),
+  toastError: vi.fn<(message: string) => void>(),
+  toastWarning: vi.fn<(message: string) => void>(),
+}))
 
-vi.mock('../../api/author', () => ({
-  AuthorMetadataMatchError: mocks.AuthorMetadataMatchError,
+vi.mock('../../api/author', async (importOriginal) => ({
+  ...(await importOriginal<AuthorApi>()),
   streamAuthorMetadataCandidates: mocks.streamAuthorMetadataCandidates,
   lookupAuthorMetadata: mocks.lookupAuthorMetadata,
   pinAuthorMetadataMatch: mocks.pinAuthorMetadataMatch,
@@ -156,7 +146,7 @@ describe('AuthorMatchSheet', () => {
   })
 
   it('says the provider is down on a 503 and keeps the sheet open', async () => {
-    mocks.pinAuthorMetadataMatch.mockRejectedValue(new mocks.AuthorMetadataMatchError(503, 'down'))
+    mocks.pinAuthorMetadataMatch.mockRejectedValue(new AuthorMetadataMatchError(503, 'down'))
 
     const wrapper = mountSheet()
     await flushPromises()
@@ -216,5 +206,21 @@ describe('AuthorMatchSheet', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toBe(i18n.global.t('author.match.reference.unrecognised'))
     expect(reference.attributes('aria-invalid')).toBe('true')
+  })
+
+  it.each([
+    ['notFound', null, 'true'],
+    ['providerUnavailable', new AuthorMetadataMatchError(503, 'unavailable', AUTHOR_METADATA_PROVIDER_UNAVAILABLE), undefined],
+  ])('reports %s for a pasted Goodreads reference', async (message, lookup, ariaInvalid) => {
+    if (lookup instanceof Error) mocks.lookupAuthorMetadata.mockRejectedValue(lookup)
+    else mocks.lookupAuthorMetadata.mockResolvedValue(lookup)
+    const wrapper = mountSheet()
+    const reference = wrapper.get(`input[placeholder="${i18n.global.t('author.match.reference.placeholder')}"]`)
+    await reference.setValue('https://www.goodreads.com/author/show/933601.Jacek_Piekara')
+    await wrapper.findAll('form')[1]!.trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe(i18n.global.t(`author.match.reference.${message}`))
+    expect(reference.attributes('aria-invalid')).toBe(ariaInvalid)
   })
 })

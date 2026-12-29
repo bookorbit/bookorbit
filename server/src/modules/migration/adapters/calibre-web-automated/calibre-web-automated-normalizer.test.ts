@@ -129,7 +129,7 @@ describe('CalibreWebAutomatedNormalizer users and metadata', () => {
       language: 'eng',
       seriesName: 'Examples',
       seriesIndex: '2.5',
-      rating: 6,
+      rating: 3,
       description: 'Description',
       tags: ['Fiction'],
       isbn13: '9780306406157',
@@ -163,6 +163,18 @@ describe('CalibreWebAutomatedNormalizer users and metadata', () => {
       expect.arrayContaining(['title', 'isbn13', 'publisher', 'publishedYear', 'language', 'seriesName', 'seriesIndex', 'rating', 'amazonId']),
     );
     expect(result.counters.multiple_ratings).toBe(1);
+  });
+
+  it.each([
+    [0, null],
+    [1, 1],
+    [4, 2],
+    [7, 4],
+    [10, 5],
+  ])('turns a Calibre rating of %i out of ten into %s of five stars', (rating, stars) => {
+    const result = normalizer.normalize(source({ ratingLinks: [{ id: 1, bookId: 10, ratingId: 34, rating }] }));
+
+    expect(result.data.books[0]?.rating).toBe(stars);
   });
 
   it('falls back to link order when author_sort is ambiguous and treats the year-101 sentinel as absent', () => {

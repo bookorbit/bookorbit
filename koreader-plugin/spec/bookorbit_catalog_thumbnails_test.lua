@@ -1,7 +1,8 @@
 -- Proves the cover worker stays off the UI thread, memoizes its path lookups,
 -- coalesces repaints into one per visible batch, keeps prefetch silent and
 -- lower priority, drops work for a cancelled generation, and runs its cache
--- maintenance once per version and only after a write.
+-- maintenance once per version and only after a write, never dropping the covers
+-- of books on this device.
 
 package.path = "koreader-plugin/spec/?.lua;koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
 
@@ -67,6 +68,13 @@ package.loaded["libs/libkoreader-lfs"] = {
             index = index + 1
             return names[index]
         end
+    end,
+    rmdir = function(path)
+        for full_path in pairs(files) do
+            if full_path:sub(1, #path + 1) == path .. "/" then return nil, "Directory not empty" end
+        end
+        directories[path] = nil
+        return true
     end,
 }
 package.loaded["logger"] = {
@@ -200,6 +208,29 @@ Catalog:evictCachedCovers({ book(1) })
 local _, evicted_state = Catalog:thumbnailDisplay(book(1))
 assertEqual(evicted_state, "loading", "evicted cover is loading again")
 
+-- A server that says when the cover itself changed names the file by that: an
+-- edit of the book keeps the cover, a new cover is a new file.
+local function versioned(id, cover, updated)
+    return { id = id, hasCover = true, coverVersion = cover, updatedAt = updated or "2026-01-01T00:00:00Z" }
+end
+local COVER = "2026-03-04T05:06:07.000Z"
+assertEqual(Catalog:thumbnailName(versioned(60, COVER)), "60_20260304050607000.jpg", "a cover is named by its own version")
+assertEqual(Catalog:thumbnailName(versioned(60, COVER, "2026-09-09T00:00:00Z")), "60_20260304050607000.jpg", "an edit of the book leaves the name alone")
+assertEqual(Catalog:thumbnailName(versioned(60, "2026-03-05T05:06:07.000Z")) ~= Catalog:thumbnailName(versioned(60, COVER)), true, "a new cover has a new name")
+assertEqual(Catalog:thumbnailName(book(60)), "60_20260101000000.jpg", "an older server's covers go by when the book changed")
+assertEqual(Catalog:thumbnailPath(versioned(60, COVER)), "/data/cache/bookorbit/60_20260304050607000.jpg", "the name is the file's")
+assertEqual(Catalog:thumbnailName({ id = 60, coverVersion = COVER }), nil, "a book without a cover has no file")
+assertEqual(Catalog:thumbnailName(nil), nil, "and neither has no book")
+
+-- So a refresh has no reason to drop one, only to try a failed one again.
+files["/data/cache/bookorbit/60_20260304050607000.jpg"] = { mtime = 5 }
+Catalog:resetThumbnailMemo()
+Catalog:evictCachedCovers({ versioned(60, COVER) })
+assertEqual(select(2, Catalog:thumbnailDisplay(versioned(60, COVER))), "ready", "a versioned cover survives a refresh")
+Catalog.thumbnail_failures["61_20260304050607000"] = true
+Catalog:evictCachedCovers({ versioned(61, COVER) })
+assertEqual(select(2, Catalog:thumbnailDisplay(versioned(61, COVER))), "loading", "a versioned cover that failed is tried again")
+
 -- Prefetch is drained only after visible covers and never repaints.
 scheduler:drain()
 Catalog.rebuilds = 0
@@ -264,19 +295,65 @@ Catalog:scheduleThumbnailDownloads({ book(50) })
 scheduler:drain()
 assertEqual(#downloads, 1, "an interrupted cover is retried later")
 
+-- The quiet fill keeps covers beside whatever the page is loading: one batch,
+-- one subprocess, no redraw, and nothing taken from the page's own queue.
+scheduler:drain()
+downloads, forks, Catalog.rebuilds = {}, 0, 0
+Catalog:scheduleThumbnailDownloads({ book(70) })
+Catalog.thumbnail_cache_written = false
+assertEqual(Catalog:keepCovers({ versioned(71, COVER), versioned(72, COVER) }), true, "covers that arrived are reported")
+assertEqual(#downloads .. "/" .. forks, "2/1", "one subprocess fetches the batch")
+assertEqual(Catalog.rebuilds, 0, "nothing is redrawn for them")
+assertEqual(downloads[1].temp:find("/data/cache/bookorbit/tmp/", 1, true), 1, "they are published from a temporary file too")
+assertEqual(select(2, Catalog:thumbnailDisplay(versioned(71, COVER))), "ready", "and are there to draw")
+assertEqual(Catalog.thumbnail_cache_written, true, "and count as a write to clean up after")
+scheduler:drain()
+assertEqual(downloads[3].id, 70, "the page's own cover still comes")
+download_result = false
+assertEqual(Catalog:keepCovers({ versioned(73, COVER) }), false, "a batch without any cover says so")
+assertEqual(select(2, Catalog:thumbnailDisplay(versioned(73, COVER))), "failed", "and its covers are not asked for on every redraw")
+download_result = true
+Catalog.client.runInSubprocess = function() return false end
+assertEqual(Catalog:keepCovers({ versioned(74, COVER) }), nil, "an interrupted batch says nothing about its covers")
+assertEqual(select(2, Catalog:thumbnailDisplay(versioned(74, COVER))), "loading", "so they stay to be fetched")
+Catalog.client.runInSubprocess = real_run_in_subprocess
+Catalog.catalog_closed = true
+assertEqual(Catalog:keepCovers({ versioned(75, COVER) }), nil, "a catalog closed meanwhile notes nothing")
+Catalog.catalog_closed = false
+scheduler:drain()
+
 -- Legacy cleanup runs once and records its version.
 files["/data/cache/bookorbit/7.jpg"] = { mtime = 10 }
 files["/data/cache/bookorbit/7_2026.jpg"] = { mtime = 10 }
+-- A cache cleaned by an earlier version still holds the book lists that were
+-- kept beside the covers.
+Catalog.settings.catalog_thumbnail_cleanup_version = 1
+directories["/data/cache/bookorbit/lists"] = true
+files["/data/cache/bookorbit/lists/0a1b2c3d.lua"] = { mtime = 10 }
+files["/data/cache/bookorbit/lists/4e5f.lua.new"] = { mtime = 10 }
 dir_listings = 0
 Catalog:cleanLegacyThumbnails()
-assertEqual(dir_listings, 1, "legacy cleanup walks the cache once")
+assertEqual(dir_listings, 2, "cleanup walks the saved lists and the cache once each")
+assertEqual(files["/data/cache/bookorbit/lists/0a1b2c3d.lua"] or files["/data/cache/bookorbit/lists/4e5f.lua.new"], nil, "the saved lists are removed")
+assertEqual(directories["/data/cache/bookorbit/lists"], nil, "and their folder with them")
 assertEqual(files["/data/cache/bookorbit/7.jpg"], nil, "legacy filename removed")
 assertEqual(files["/data/cache/bookorbit/7_2026.jpg"] ~= nil, true, "versioned filename kept")
-assertEqual(Catalog.settings.catalog_thumbnail_cleanup_version, 1, "cleanup version recorded")
+assertEqual(Catalog.settings.catalog_thumbnail_cleanup_version, 2, "cleanup version recorded")
 
 dir_listings = 0
 Catalog:cleanLegacyThumbnails()
 assertEqual(dir_listings, 0, "a recorded cleanup version never walks again")
+
+-- Only the plugin's own lists go: anything else keeps the folder.
+Catalog.settings.catalog_thumbnail_cleanup_version = nil
+directories["/data/cache/bookorbit/lists"] = true
+files["/data/cache/bookorbit/lists/0a1b.lua"] = { mtime = 10 }
+files["/data/cache/bookorbit/lists/notes.txt"] = { mtime = 10 }
+Catalog:cleanLegacyThumbnails()
+assertEqual(files["/data/cache/bookorbit/lists/0a1b.lua"], nil, "a saved list is removed")
+assertEqual(files["/data/cache/bookorbit/lists/notes.txt"] ~= nil, true, "a file that is not one is not touched")
+assertEqual(directories["/data/cache/bookorbit/lists"], true, "nor is the folder holding it")
+assertEqual(Catalog.settings.catalog_thumbnail_cleanup_version, 2, "and the cleanup still counts as done")
 
 -- Pruning is write-triggered and throttled to once per catalog session.
 Catalog.thumbnail_cache_written = false
@@ -308,6 +385,33 @@ for path in pairs(files) do
     if path:match("%.jpg$") then remaining = remaining + 1 end
 end
 assertEqual(remaining, 600, "chunked prune retains the configured newest covers")
+
+-- Covers of books on this device are kept beside the newest others, however old
+-- they are: without a connection there is no getting them back.
+local function prune(kept)
+    files = {}
+    for index = 1, 650 do
+        files[string.format("/data/cache/bookorbit/%d_20260101000000.jpg", index)] = { mtime = index }
+    end
+    Catalog.offlineCoverNames = function() return kept end
+    Catalog.thumbnail_cache_pruned = false
+    Catalog.thumbnail_cache_written = true
+    Catalog:maybePruneThumbnailCache()
+    scheduler:drain()
+    Catalog.offlineCoverNames = nil
+    local count = 0
+    for path in pairs(files) do
+        if path:match("%.jpg$") then count = count + 1 end
+    end
+    return count
+end
+local kept = {}
+for index = 1, 20 do kept[index .. "_20260101000000.jpg"] = true end
+assertEqual(prune(kept), 620, "kept covers do not count toward the cap")
+assertEqual(files["/data/cache/bookorbit/1_20260101000000.jpg"] ~= nil, true, "the oldest kept cover is still there")
+assertEqual(files["/data/cache/bookorbit/21_20260101000000.jpg"], nil, "the oldest of the others went")
+assertEqual(files["/data/cache/bookorbit/51_20260101000000.jpg"] ~= nil, true, "the newest 600 of the others stay")
+assertEqual(prune({ ["1_20250101000000.jpg"] = true }), 600, "an older version of a kept cover is not kept")
 
 os.remove = real_remove
 

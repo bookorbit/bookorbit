@@ -120,6 +120,28 @@ describe('AiAdminService', () => {
       expect(audits).toHaveLength(1);
     });
 
+    it('saves the allowed hours, keeps them when left out, and clears them with null', async () => {
+      const { service, settings, audits } = setup();
+      const hours = async () => (await settings.features())['story-guides'].allowedHours;
+      const saved = await service.updateFeature('story-guides', { allowedHours: { from: '22:00', to: '06:00' } }, ACTOR);
+      expect(saved.features[0].settings.allowedHours).toEqual({ from: '22:00', to: '06:00' });
+      expect(saved.timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+      expect(audits[0].meta).toEqual({ feature: 'story-guides', fields: ['allowedHours'] });
+      await service.updateFeature('story-guides', { monthlyBudget: 5 }, ACTOR);
+      expect(await hours()).toEqual({ from: '22:00', to: '06:00' });
+      await service.updateFeature('story-guides', { allowedHours: null }, ACTOR);
+      expect(await hours()).toBeNull();
+    });
+
+    it('refuses hours that are no stretch of time, and hours for a feature that runs no jobs', async () => {
+      const { service, audits } = setup();
+      await expect(service.updateFeature('story-guides', { allowedHours: { from: '06:00', to: '06:00' } }, ACTOR)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      await expect(service.updateFeature('reading-help', { allowedHours: null }, ACTOR)).rejects.toThrow('This feature has no allowed hours');
+      expect(audits).toEqual([]);
+    });
+
     it('answers 404 for a feature it does not know', async () => {
       await expect(setup().service.updateFeature('future-feature', { enabled: true }, ACTOR)).rejects.toBeInstanceOf(NotFoundException);
     });

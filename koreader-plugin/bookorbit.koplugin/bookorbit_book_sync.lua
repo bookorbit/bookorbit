@@ -143,6 +143,45 @@ function BookOrbitBookSync.capture(plugin)
     }
 end
 
+-- A snapshot of a closed book after its status or rating was changed outside the
+-- reader, read back from its sidecar. queued: the snapshot already waiting for
+-- this book, whose position goes along. Without one the position is left out: sent
+-- as of now it would outrank what has been read elsewhere since. A position that
+-- was never sent (automatic sync is off) stays for the next full sync to find.
+function BookOrbitBookSync.captureClosed(file, digest, queued)
+    local kept = BookOrbitSidecar.extract(file)
+    if not kept then return nil end
+    local snap = {}
+    for key, value in pairs(queued or {}) do snap[key] = value end
+    if not queued then
+        local metadata = BookOrbitStatsReader.primeIdentity(digest) or {}
+        local ambiguous = metadata.stats_ambiguous == true
+        snap.title = ambiguous and titleFromFile(file) or metadata.title or titleFromFile(file)
+        snap.authors = not ambiguous and metadata.authors or nil
+        snap.last_open = metadata.last_open
+        snap.stats_metadata_ambiguous = ambiguous
+        snap.stats_ids = metadata.ids or {}
+        snap.ts = os.time()
+    end
+    snap.digest = digest
+    snap.file = file
+    snap.status = kept.status
+    snap.status_modified = kept.status_modified
+    snap.rating = kept.rating
+    snap.review_note = kept.review_note
+    snap.review_modified = kept.status_modified
+    snap.annotations = kept.annotations
+    snap.ann_count = kept.annotations_count
+    snap.ann_max_datetime = kept.annotations_max_datetime
+    snap.ann_signature = kept.annotations_signature
+    snap.bookmarks = kept.bookmarks
+    snap.bm_signature = kept.bookmarks_signature
+    local known = BookOrbitStateManager.getBook(digest)
+    local position_sent = BookOrbitSidecar.positionSent(kept.percent_finished, snap.percentage or known and known.progressPushedPct)
+    snap.mtime_at_capture = position_sent and BookOrbitSidecar.sidecarMtime(file) or nil
+    return snap
+end
+
 local function isAuthError(err)
     return err == 401 or err == 403
 end
@@ -742,6 +781,14 @@ stepState = function(ctx)
     if not book then return finish(ctx, "unmatched") end
 
     local pending_state = ctx.remote_pending and ctx.remote_pending.state
+    if pending_state and (book.statusEdit or book.ratingEdit) then
+        -- The reader has changed the book since the server said this; it is asked again.
+        if ctx.on_remote_applied then
+            local ok, cleared = pcall(ctx.on_remote_applied, "state")
+            if not ok or cleared == false then return finish(ctx, "outbox") end
+        end
+        ctx.remote_pending.state, pending_state = nil, nil
+    end
     if pending_state then
         if not ctx.snap.file or lfs.attributes(ctx.snap.file, "mode") ~= "file" then
             return step(ctx, stepProgress)

@@ -27,7 +27,7 @@ describe('KOReader plugin update source wiring', () => {
     expect(toolsBlock).toContain('menu_items.bookorbit_tab = {');
     expect(toolsBlock).toContain('remember = false');
     expect(toolsBlock).toContain('callback = function() self:onMenuBarIcon() end');
-    expect(toolsBlock).toContain('if self:menuBarIconEnabled() then');
+    expect(toolsBlock).toContain('if self:menuBarIconActive() then');
     expect(menu).toContain('UIManager:tickAfterNext(function()');
     expect(menu).toContain('return string.rep("../", 32) .. path:gsub("^/+", ""):gsub("%.svg$", "")');
     expect(menu).not.toContain('Account & setup');
@@ -161,7 +161,9 @@ describe('KOReader plugin update source wiring', () => {
 
     // The long-press sheet downloads the file it names; the choices live in
     // the download sheet behind Download options.
-    expect(detailActionsBlock).toContain('require("bookorbit_book_peek").open(self, detail, { allow_select = opts.allow_select })');
+    expect(detailActionsBlock).toContain(
+      'require("bookorbit_book_peek").open(self, detail, { allow_select = opts.allow_select, stale = opts.stale })',
+    );
     expect(peek).toContain('catalog:downloadDefaultFile(detail, d.file)');
     expect(peek).toContain('label = _("Download options")');
     expect(peek).toContain('catalog:showDownloadOptions(detail)');

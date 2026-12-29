@@ -1,3 +1,4 @@
+import { bookTitleKey, keyOrderBy } from '../../../common/utils/title-order-sql.utils';
 import { BadRequestException, Inject } from '@nestjs/common';
 import { SQL, and, asc, count, eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -48,6 +49,9 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
     const trimmed = value.trim();
     return trimmed || null;
   }
+
+  /** Called with the books a merge, rename or delete wrote, for fields other values are derived from. */
+  protected afterBooksUpdated?(bookIds: number[]): Promise<void>;
 
   protected buildIdentityEqualsCondition(alias: string, value: string): SQL {
     return sql`${sql.raw(`${alias}.${this.rawFieldName}`)} = ${value}`;
@@ -168,7 +172,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
 
     for (const sourceValue of sourceValues) {
       const affectedRows = await this.db.execute<{ bookId: number }>(sql`
-        UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = ${targetValue}
+        UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = ${targetValue}, updated_at = now()
         FROM books b
         WHERE bm.book_id = b.id
         AND b.library_id IN (${libraryIdList})
@@ -178,6 +182,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
       for (const row of affectedRows.rows) affectedBookIds.add(row.bookId);
     }
 
+    await this.afterBooksUpdated?.([...affectedBookIds]);
     return { affectedBookIds: [...affectedBookIds] };
   }
 
@@ -203,7 +208,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
     const wasImplicitMerge = (existingCount.rows[0]?.cnt ?? 0) > 0;
 
     const affectedRows = await this.db.execute<{ bookId: number }>(sql`
-      UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = ${trimmed}
+      UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = ${trimmed}, updated_at = now()
       FROM books b
       WHERE bm.book_id = b.id
       AND b.library_id IN ${idsLiteral}
@@ -211,6 +216,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
       RETURNING bm.book_id AS "bookId"
     `);
 
+    await this.afterBooksUpdated?.(affectedRows.rows.map((r) => r.bookId));
     return {
       oldName: currentValue,
       affectedBookIds: affectedRows.rows.map((r) => r.bookId),
@@ -226,7 +232,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
     const idsLiteral = sql.raw(`(${input.libraryIds.join(',')})`);
 
     const affectedRows = await this.db.execute<{ bookId: number }>(sql`
-      UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = NULL
+      UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = NULL, updated_at = now()
       FROM books b
       WHERE bm.book_id = b.id
       AND b.library_id IN ${idsLiteral}
@@ -234,7 +240,24 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
       RETURNING bm.book_id AS "bookId"
     `);
 
+    await this.afterBooksUpdated?.(affectedRows.rows.map((r) => r.bookId));
     return { name: value, affectedBookIds: affectedRows.rows.map((r) => r.bookId) };
+  }
+
+  async deleteMany(ids: (number | string)[], libraryIds: number[]): Promise<number[]> {
+    if (ids.length === 0 || libraryIds.length === 0) return [];
+    const field = sql.raw(this.rawFieldName);
+    const rows = await this.db.execute<{ bookId: number }>(sql`
+      UPDATE book_metadata bm SET ${field} = NULL, updated_at = now()
+      FROM books b
+      WHERE bm.book_id = b.id
+        AND b.library_id = ANY(${sql.param(libraryIds)}::int[])
+        AND bm.${field} = ANY(${sql.param(ids.map(String))}::text[])
+      RETURNING bm.book_id AS "bookId"
+    `);
+    const bookIds = rows.rows.map((row) => row.bookId);
+    await this.afterBooksUpdated?.(bookIds);
+    return bookIds;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -279,7 +302,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
     const scopedQuery = scope ? query.innerJoin(books, eq(books.id, bookMetadata.bookId)) : query;
     const rows = await scopedQuery
       .where(and(eq(this.field, value), ...(scope ? buildEntityBookScopeClauses(this.db, scope) : [])))
-      .orderBy(asc(bookMetadata.title))
+      .orderBy(keyOrderBy(bookTitleKey(scope?.titleOrder), 'ASC'), asc(bookMetadata.bookId))
       .limit(limit);
     return rows.map((r) => r.title);
   }

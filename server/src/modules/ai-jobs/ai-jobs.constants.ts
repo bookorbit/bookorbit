@@ -11,7 +11,7 @@ export const AI_JOBS_MAX_ATTEMPTS = 5;
 /** Units of one parallel step in flight at once. The connection's limiter bounds actual requests. */
 export const AI_JOBS_UNIT_CONCURRENCY = 12;
 
-/** How often a running job re-reads its own row before a request, to notice a cancel from another server. */
+/** How often a running job re-reads its own row and its allowed hours before a request, to notice a cancel or a change. */
 export const AI_JOBS_STATE_CHECK_MS = 1_000;
 
 /** Below this share of finished units, a step fails the job with `low-coverage`. */
@@ -25,6 +25,13 @@ export const AI_JOBS_OVER_ESTIMATE_FACTOR = 3;
 
 /** A job paused `provider-down` this long fails. */
 export const AI_JOBS_PROVIDER_DOWN_GIVE_UP_MS = 24 * 60 * 60_000;
+
+/**
+ * A job whose runs end `provider-down` from its own requests this many times in a row, none of them
+ * finishing a unit of a model step, fails: the provider passes its connection test but cannot do this
+ * job's work.
+ */
+export const AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS = 3;
 
 /**
  * A job waiting on a used-up quota fails once the quota has stayed used up this long: long enough

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
 
 import * as schema from '../../db/schema';
 import { CleanupService } from './cleanup.service';
@@ -32,6 +33,7 @@ function makeDb(options?: {
             { table_name: 'password_reset_tokens' },
             { table_name: 'oidc_sessions' },
             { table_name: 'auth_sessions' },
+            { table_name: 'notification_channels' },
           ]
         : [],
   };
@@ -39,7 +41,11 @@ function makeDb(options?: {
     rows: (options?.notificationsTablePresent ?? true) ? [{ table_name: 'notifications' }] : [],
   };
 
+  const update = { set: vi.fn().mockReturnThis(), where: vi.fn().mockResolvedValue({ rowCount: 0 }) };
+
   return {
+    select: vi.fn(() => ({ from: vi.fn().mockReturnThis(), where: vi.fn(() => ({ getSQL: () => sql`select 1` })) })),
+    update: vi.fn(() => update),
     execute: vi.fn().mockResolvedValueOnce(authTablesResult).mockResolvedValueOnce(notificationsTableResult),
     delete: vi
       .fn()
@@ -62,7 +68,7 @@ describe('CleanupService', () => {
 
   it('runs cleanup on application bootstrap', async () => {
     const db = makeDb();
-    const service = new CleanupService(db as never);
+    const service = new CleanupService(db as never, { jwtRefreshExpiresIn: '7d' } as never);
     const cleanupSpy = vi.spyOn(service, 'cleanup').mockResolvedValue(undefined);
 
     await service.onApplicationBootstrap();
@@ -73,7 +79,7 @@ describe('CleanupService', () => {
   it('deletes expired or invalid auth state from all auth tables and logs completion', async () => {
     const db = makeDb();
     const logSpy = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
-    const service = new CleanupService(db as never);
+    const service = new CleanupService(db as never, { jwtRefreshExpiresIn: '7d' } as never);
 
     await service.cleanup();
 
@@ -95,7 +101,7 @@ describe('CleanupService', () => {
   it('skips cleanup when auth state tables are missing', async () => {
     const db = makeDb({ authStateTablesPresent: false });
     const logSpy = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
-    const service = new CleanupService(db as never);
+    const service = new CleanupService(db as never, { jwtRefreshExpiresIn: '7d' } as never);
 
     await service.cleanup();
 
@@ -109,7 +115,7 @@ describe('CleanupService', () => {
     const err = new Error('delete failed');
     db.__refreshDeleteBuilder.where.mockRejectedValue(err);
     const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-    const service = new CleanupService(db as never);
+    const service = new CleanupService(db as never, { jwtRefreshExpiresIn: '7d' } as never);
 
     await expect(service.cleanup()).rejects.toThrow('delete failed');
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('[seed.cleanup_auth_state] [fail]'));

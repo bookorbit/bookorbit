@@ -14,12 +14,12 @@ import {
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { distinctUntilChanged, filter, map, merge, Observable, of, Subject } from 'rxjs';
 
+import { buildHardcoverMatchBasis, parseHardcoverBookId } from '../../common/utils/hardcover-id.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { BookService } from '../book/book.service';
 import { HARDCOVER_STATUS } from './hardcover.constants';
 import { HardcoverBookMatchService } from './hardcover-book-match.service';
 import { HardcoverClientService } from './hardcover-client.service';
-import { buildHardcoverMatchBasis, parseHardcoverBookId } from './hardcover-id.utils';
 import {
   attemptOwnedReadId,
   type HardcoverReadCandidate,

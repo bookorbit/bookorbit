@@ -7,6 +7,8 @@ const { t } = useI18n()
 const props = defineProps<{
   value: string | null
   variant?: 'default' | 'relative'
+  /** Shown as it is, for a date known less precisely than a day. */
+  text?: string | null
 }>()
 
 function parseDate(isoDate: string | null): Date | null {
@@ -67,5 +69,5 @@ function getTooltip(isoDate: string | null): string {
 </script>
 
 <template>
-  <span class="text-xs text-muted-foreground" :title="getTooltip(props.value)">{{ getDisplayText(props.value, props.variant) }}</span>
+  <span class="text-xs text-muted-foreground" :title="text ?? getTooltip(props.value)">{{ text ?? getDisplayText(props.value, props.variant) }}</span>
 </template>

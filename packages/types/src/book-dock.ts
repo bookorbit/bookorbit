@@ -263,6 +263,8 @@ export function resolveBookDockSearchTitle(fileName: string, metadataTitle?: str
 
 export interface BookDockMetadata {
   title?: string | null;
+  /** A filing title read from the original file. */
+  sortTitle?: string | null;
   subtitle?: string | null;
   authors?: string[];
   narrators?: string[];
@@ -302,8 +304,16 @@ export interface BookDockMetadata {
   aladinId?: string | null;
   /** Ids from external providers, keyed by provider. Absent on older servers. */
   externalProviderIds?: Partial<Record<string, string>> | null;
+  /** Record pages for the corresponding external provider IDs. */
+  externalProviderLinks?: Partial<Record<string, string>> | null;
   comicMetadata?: ComicMetadataFields | null;
 }
+
+/**
+ * Failures the client has its own words for; any other is only described by `errorMessage`.
+ * `stops_server`: the server stopped every time it read the file, so it was set aside.
+ */
+export type BookDockErrorCode = "stops_server";
 
 /** One file of a multi-file dock unit. Read-only in the UI: a unit is finalized whole. */
 export interface BookDockUnitFile {
@@ -328,6 +338,8 @@ export interface BookDockFile {
   confidence: number | null;
   fetchedMetadataSources: Partial<Record<keyof BookDockMetadata, string>> | null;
   errorMessage: string | null;
+  /** Absent on older servers. */
+  errorCode?: BookDockErrorCode | null;
   metadataEditedAt: string | null;
   createdAt: string;
   updatedAt: string;

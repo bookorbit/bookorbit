@@ -161,3 +161,79 @@ describe('KoboAnnotationExchangeService chapter titles', () => {
     expect(unlisted.chapterTitle).toBe('Book_split_011.html');
   });
 });
+
+describe('KoboAnnotationExchangeService dogears', () => {
+  const kepub = { file: { id: 31 }, ctx: {} } as never;
+
+  function makeDogearService(bookmarks: Record<string, unknown>[]) {
+    const bookmarkSync = { listForSync: vi.fn().mockResolvedValue(bookmarks), captureSourceFileById: vi.fn() };
+    const bookmarkLinks = { findForBook: vi.fn().mockResolvedValue([]), link: vi.fn().mockResolvedValue(true) };
+    const koboSpanConverter = {
+      cfiPointToKoboBookmark: vi.fn().mockResolvedValue({ status: 'exact', spanId: 'kobo.1.1', chapterFilename: 'c1.xhtml' }),
+    };
+    const service = new KoboAnnotationExchangeService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      koboSpanConverter as never,
+      {} as never,
+      bookmarkSync as never,
+      bookmarkLinks as never,
+      {} as never,
+    );
+    const serve = (includeAllOrigins: boolean) =>
+      (
+        service as unknown as {
+          listServedDogears: (
+            userId: number,
+            deviceId: number,
+            bookId: number,
+            kepub: unknown,
+            all: boolean,
+          ) => Promise<{ served: unknown[]; bookmarkIds: number[] }>;
+        }
+      ).listServedDogears(7, 11, 20, kepub, includeAllOrigins);
+    return { serve, bookmarkSync, bookmarkLinks, koboSpanConverter };
+  }
+
+  const cfiRow = {
+    id: 100,
+    cfi: 'epubcfi(/6/8!/4/2/14/1:0)',
+    title: 'Chapter 3',
+    note: null,
+    deletedAt: null,
+    updatedAt: new Date('2026-06-01T10:00:00Z'),
+  };
+  const pageRow = {
+    id: 101,
+    cfi: null,
+    pageIndex: 4,
+    bookFileId: 31,
+    title: 'Page 5',
+    note: null,
+    deletedAt: null,
+    updatedAt: new Date('2026-06-01T10:00:00Z'),
+  };
+
+  it('never serves a PDF page bookmark as a dogear or links it to the device', async () => {
+    const { serve, bookmarkLinks, koboSpanConverter } = makeDogearService([pageRow]);
+
+    const result = await serve(true);
+
+    expect(result.served).toEqual([]);
+    expect(result.bookmarkIds).toEqual([]);
+    expect(koboSpanConverter.cfiPointToKoboBookmark).not.toHaveBeenCalled();
+    expect(bookmarkLinks.link).not.toHaveBeenCalled();
+  });
+
+  it('still links the CFI bookmark that sits beside a PDF page bookmark', async () => {
+    const { serve, bookmarkLinks, koboSpanConverter } = makeDogearService([pageRow, cfiRow]);
+
+    await serve(true);
+
+    expect(koboSpanConverter.cfiPointToKoboBookmark).toHaveBeenCalledTimes(1);
+    expect(bookmarkLinks.link).toHaveBeenCalledTimes(1);
+    expect(bookmarkLinks.link).toHaveBeenCalledWith(expect.objectContaining({ bookmarkId: 100 }));
+  });
+});

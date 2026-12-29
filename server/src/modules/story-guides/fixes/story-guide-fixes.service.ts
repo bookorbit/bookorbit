@@ -15,7 +15,9 @@ import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
 import type { StoryGuideFixRow } from '../../../db/schema';
 import { AiJobsService } from '../../ai-jobs/ai-jobs.service';
 import { BookService } from '../../book/book.service';
+import { StoryGuideFixCopies } from '../copies/story-guide-fix-copies.service';
 import type { PutStoryGuideFixDto, StoryGuideFixesQueryDto } from '../dto/story-guide-fix.dto';
+import { refuseApiKey } from '../story-guide-credentials';
 import { StoryTextService } from '../story-text.service';
 import { isStoryTextFormat } from '../story-text.types';
 import { applyStoryGuideFixes, type StoryGuideFixInput, type StoryGuideFixOutcome } from './apply-fixes';
@@ -88,6 +90,7 @@ export class StoryGuideFixesService {
     private readonly texts: StoryTextService,
     private readonly books: BookService,
     private readonly jobs: AiJobsService,
+    private readonly copies: StoryGuideFixCopies,
   ) {}
 
   /** Fixes changed after `since`, oldest change first, tombstones included, with the current matching. */
@@ -135,6 +138,7 @@ export class StoryGuideFixesService {
         errorMeta: { limit: STORY_GUIDE_FIXES_PER_TEXT_MAX },
       });
     }
+    if (result.outcome === 'written') await this.copies.spread(textKey);
     return toStoryGuideFix(result.row);
   }
 
@@ -160,6 +164,7 @@ export class StoryGuideFixesService {
 
   /** Deletes a text's fixes, as tombstones so every device learns of it. */
   async removeForText(textKey: string, user: RequestUser): Promise<number> {
+    refuseApiKey(user);
     const removed = await this.repository.removeForText(textKey, user.id);
     if (removed > 0) this.logger.log(`[story_guide_fixes.remove] [end] textKey=${textKey} removed=${removed} - shared fixes deleted with the guide`);
     return removed;
@@ -167,6 +172,7 @@ export class StoryGuideFixesService {
 
   /** Deletes every text's fixes, one text at a time under its write lock. */
   async removeAll(user: RequestUser): Promise<number> {
+    refuseApiKey(user);
     let removed = 0;
     for (const textKey of await this.repository.textsWithLiveFixes()) removed += await this.repository.removeForText(textKey, user.id);
     this.logger.log(`[story_guide_fixes.remove_all] [end] removed=${removed} - every shared fix deleted`);
@@ -206,6 +212,7 @@ export class StoryGuideFixesService {
 
   /** The file's text key: null while the key job has not read it. 404 for a file out of reach or not a text. */
   private async textKeyOf(fileId: number, user: RequestUser): Promise<string | null> {
+    refuseApiKey(user);
     const file = await this.texts.file(fileId);
     if (!file) throw new NotFoundException(`Book file ${fileId} not found`);
     await this.books.verifyBookAccess(file.bookId, user);

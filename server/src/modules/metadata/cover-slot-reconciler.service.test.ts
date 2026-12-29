@@ -4,14 +4,16 @@ import { createWriteStream } from 'fs';
 import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'fs/promises';
 import { createRequire } from 'module';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import sharp from 'sharp';
 import { promisify } from 'util';
 
 import type { CoverMedia, CoverMedium } from '@bookorbit/types';
 
+import { FileLockService } from '../../common/services/file-lock.service';
 import type { BookCoverContext, BookCoverSlotRow, BookCoverSourceFile } from '../book-cover-store/book-cover-store.repository';
 import type { CoverSlotReconciler as CoverSlotReconcilerType } from './cover-slot-reconciler.service';
+import { progressiveJpeg } from './lib/cover-test-fixtures';
 
 const execFile = promisify(execFileCallback);
 const requireInstaller = createRequire(__filename);
@@ -191,7 +193,12 @@ describe('CoverSlotReconciler on real files', () => {
     const { MetadataExtractionService } = await import('./metadata-extraction.service');
     const { CoverSlotReconciler } = await import('./cover-slot-reconciler.service');
     repository = new MemoryCoverRepository(helpers);
-    const store = new BookCoverStore({ getOrThrow: () => dataPath } as never, repository as never, { emitChanged: vi.fn() } as never);
+    const store = new BookCoverStore(
+      { getOrThrow: () => dataPath } as never,
+      repository as never,
+      { emitChanged: vi.fn() } as never,
+      new FileLockService(),
+    );
     reconciler = new CoverSlotReconciler(store, new MetadataExtractionService({ extractMetadata: vi.fn(), extractCover: vi.fn() } as never));
   });
 
@@ -334,6 +341,26 @@ describe('CoverSlotReconciler on real files', () => {
     await reconciler.reconcile(bookId);
 
     expect(shapeOf(bookId, 'audio')).toBe('folder_image:400x600');
+  });
+
+  it('passes over a folder image with too many scans to decode for the next one', async () => {
+    const bookId = nextBookId++;
+    const files = await folder({ '01.mp3': 'mp3' });
+    const dir = dirname(files[0]!.absolutePath);
+    await writeFile(join(dir, 'a.jpg'), progressiveJpeg(500, 101));
+    await writeFile(join(dir, 'b.jpg'), await image(400, 400));
+    const images = ['a.jpg', 'b.jpg'].map((name) => ({
+      absolutePath: join(dir, name),
+      format: 'jpg',
+      role: 'cover',
+      sizeBytes: 1,
+      mediaOverlayAvailable: false,
+    }));
+    repository.addBook(bookId, [...files, ...images]);
+
+    await reconciler.reconcile(bookId);
+
+    expect(shapeOf(bookId, 'audio')).toBe('folder_image:400x400');
   });
 
   it('keeps the audio slot of a read-along EPUB empty, because the EPUB art is the book cover', async () => {

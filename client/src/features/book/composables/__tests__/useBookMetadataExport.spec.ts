@@ -87,6 +87,40 @@ describe('useBookMetadataExport', () => {
     )
   })
 
+  it('names the listing page for a whole export and for selected rows', async () => {
+    mocks.api.mockImplementation(async () => makeResponse())
+    const { useBookMetadataExport } = await import('../useBookMetadataExport')
+    const { preflight, download } = useBookMetadataExport()
+    const listing = { kind: 'collection' as const, id: 8 }
+    const sort = [{ field: 'collectionOrder' as const, dir: 'asc' as const }]
+    const request = {
+      format: 'csv' as const,
+      viewType: 'collection' as const,
+      selectedBookIds: [4],
+      allMatchingQuery: { sort },
+      listing,
+      sort,
+      options: {
+        includePersonalData: false,
+        includeFilePaths: false,
+        includeContextMeta: true,
+        columnsMode: 'canonical' as const,
+        visibleColumns: [],
+      },
+    }
+
+    await preflight({ ...request, scope: 'all-matching' })
+    await preflight({ ...request, scope: 'selected' })
+    await download({ ...request, scope: 'all-matching' }).catch(() => undefined)
+
+    const bodies = mocks.api.mock.calls.map(([, init]) => JSON.parse(String(init!.body)) as Record<string, unknown>)
+    expect(bodies[0]).toMatchObject({ query: { sort }, listing })
+    expect(bodies[0]).not.toHaveProperty('bookIds')
+    expect(bodies[1]).toMatchObject({ bookIds: [4], sort, listing })
+    expect(bodies[1]).not.toHaveProperty('query')
+    expect(bodies[2]).toEqual(bodies[0])
+  })
+
   it('throws before request when all-matching scope has no query payload', async () => {
     const { useBookMetadataExport } = await import('../useBookMetadataExport')
     const { preflight } = useBookMetadataExport()

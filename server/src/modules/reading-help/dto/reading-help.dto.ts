@@ -15,8 +15,11 @@ import {
 
 import {
   READING_HELP_KINDS,
+  READING_HELP_MAX_NOTE_LENGTH,
+  READING_HELP_MAX_NOTES,
   READING_HELP_MAX_PASSAGE_LENGTH,
   READING_HELP_MAX_PASSAGES,
+  READING_HELP_MAX_QUESTION_LENGTH,
   READING_HELP_MAX_TERM_LENGTH,
   READING_HELP_MAX_TOTAL_LENGTH,
   READING_HELP_SCOPES,
@@ -54,6 +57,20 @@ export class ReadingHelpDto implements ReadingHelpRequest {
   @IsOptional()
   @IsIn(READING_HELP_SCOPES)
   scope?: ReadingHelpScope;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(READING_HELP_MAX_QUESTION_LENGTH)
+  question?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(READING_HELP_MAX_NOTES)
+  @IsString({ each: true })
+  @MinLength(1, { each: true })
+  @MaxLength(READING_HELP_MAX_NOTE_LENGTH, { each: true })
+  notes?: string[];
 
   @IsArray()
   @ArrayMinSize(1)

@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { api } from '@/lib/api'
 import { useAuth } from '@/features/auth/composables/useAuth'
+import { isPublicDemo } from '@/composables/usePublicDemo'
 import {
   CBX_SPREAD_GAP_MAX,
   CBX_SPREAD_GAP_MIN,
@@ -255,7 +256,7 @@ export function useReaderSettings(bookFileId: number, format: string) {
   const defaultSettings = ref<ReaderSettings | null>(null)
   const isCustomized = ref(false)
 
-  const syncEnabled = computed(() => user.value?.settings?.syncReaderPreferences === true)
+  const syncEnabled = computed(() => user.value?.settings?.syncReaderPreferences === true && !isPublicDemo())
 
   // Merge order: hardcoded fallback → format defaults → per-book delta
   const effective = computed<ReaderSettings>(
@@ -411,7 +412,7 @@ export function useReaderDefaultSettings<T extends ReaderSettings>(format: strin
   const { user } = useAuth()
 
   const settings = ref<T | null>(null)
-  const syncEnabled = computed(() => user.value?.settings?.syncReaderPreferences === true)
+  const syncEnabled = computed(() => user.value?.settings?.syncReaderPreferences === true && !isPublicDemo())
   const effective = computed<T>(() => (settings.value ?? READER_GROUP_DEFAULTS[group]) as T)
 
   async function load() {

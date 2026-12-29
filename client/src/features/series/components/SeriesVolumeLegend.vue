@@ -1,14 +1,20 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import type { SeriesKind } from '@bookorbit/types'
+
+const props = defineProps<{ kind?: SeriesKind }>()
 
 const { t } = useI18n()
 
 const KEYS = ['read', 'reading', 'unread', 'missing'] as const
+/** Nothing says which issues of a magazine are missing. */
+const keys = computed(() => (props.kind === 'periodical' ? KEYS.filter((key) => key !== 'missing') : KEYS))
 </script>
 
 <template>
   <ul class="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[12px] text-muted-foreground">
-    <li v-for="key in KEYS" :key="key" class="flex items-center gap-1.5">
+    <li v-for="key in keys" :key="key" class="flex items-center gap-1.5">
       <span class="legend-swatch h-2 w-3 shrink-0 rounded-[2px]" :data-status="key" aria-hidden="true" />
       {{ t(`series.legend.${key}`) }}
     </li>

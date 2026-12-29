@@ -1,12 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, exists, gt, gte, inArray, like, lt, lte, not, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, gte, inArray, isNull, like, lt, lte, not, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { DB } from '../../db';
+import { findReaderChangedSessions, lockKoreaderStats } from '../../db/reading-session-edits';
 import * as schema from '../../db/schema';
 import { chunk } from '../../common/utils/batch.utils';
-import { buildSessionIdPrefix, koreaderSessionDeviceKey } from '../../common/utils/koreader-session-id.utils';
+import { buildDeviceSessionIdPrefix, buildSessionIdPrefix, koreaderSessionDeviceKey } from '../../common/utils/koreader-session-id.utils';
 import {
   aggregateReadingSessionDailyStats,
   getDayRangeForDateKeys,
@@ -106,7 +107,7 @@ export class KoreaderPluginRepository {
   ): Promise<IngestPageStatsResult> {
     const { userId, bookFileId, deviceId, events } = params;
 
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`koreader-stats:${userId}:${bookFileId}`}, 0))`);
+    await lockKoreaderStats(tx, userId, bookFileId);
     const inserted = await tx
       .insert(schema.koreaderPageStats)
       .values(
@@ -214,7 +215,7 @@ export class KoreaderPluginRepository {
     const timeZone = resolveTimeZone((target.userSettings as { timezone?: unknown } | null)?.timezone, 'UTC');
 
     return this.db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`koreader-stats:${userId}:${bookFileId}`}, 0))`);
+      await lockKoreaderStats(tx, userId, bookFileId);
 
       const devices = await tx
         .selectDistinct({ deviceId: schema.koreaderPageStats.deviceId })
@@ -317,8 +318,24 @@ export class KoreaderPluginRepository {
           gt(schema.koreaderSessionTombstones.endTime, window.firstStart),
         ),
       );
+    const changedByReader = await findReaderChangedSessions(tx, {
+      userId,
+      bookId,
+      bookFileId,
+      source: 'koreader',
+      sessionIdPrefixes: [buildDeviceSessionIdPrefix(deviceId), `kor:${deviceId.slice(0, 8)}:`],
+      from: new Date(window.firstStart * 1000),
+      to: new Date(window.endSeconds * 1000),
+    });
+    const suppressed = [
+      ...tombstones,
+      ...changedByReader.map((session) => ({
+        startTime: Math.floor(session.startedAt.getTime() / 1000),
+        endTime: Math.ceil(session.endedAt.getTime() / 1000),
+      })),
+    ];
 
-    const desired = deriveKoreaderSessions(excludeTombstonedEvents(windowEvents, tombstones), deviceId, bookFileId);
+    const desired = deriveKoreaderSessions(excludeTombstonedEvents(windowEvents, suppressed), deviceId, bookFileId);
     const prefix = buildSessionIdPrefix(deviceId, bookFileId);
 
     // Selected by time overlap rather than by recomputed id: a merged cluster changes
@@ -340,6 +357,7 @@ export class KoreaderPluginRepository {
           eq(schema.readingSessions.userId, userId),
           eq(schema.readingSessions.bookFileId, bookFileId),
           like(schema.readingSessions.sessionId, `${prefix}%`),
+          isNull(schema.readingSessions.editedAt),
           lte(schema.readingSessions.startedAt, new Date(window.endSeconds * 1000)),
           gte(schema.readingSessions.endedAt, new Date(window.firstStart * 1000)),
         ),
@@ -379,9 +397,12 @@ export class KoreaderPluginRepository {
 
     if (toDelete.length > 0) {
       await tx.delete(schema.readingSessions).where(
-        inArray(
-          schema.readingSessions.id,
-          toDelete.map((session) => session.id),
+        and(
+          inArray(
+            schema.readingSessions.id,
+            toDelete.map((session) => session.id),
+          ),
+          isNull(schema.readingSessions.editedAt),
         ),
       );
     }
@@ -418,6 +439,7 @@ export class KoreaderPluginRepository {
             endProgress: sql`excluded.end_progress`,
             attemptId: sql`coalesce(${schema.readingSessions.attemptId}, excluded.attempt_id)`,
           },
+          setWhere: isNull(schema.readingSessions.editedAt),
         });
     }
 
@@ -476,6 +498,7 @@ export class KoreaderPluginRepository {
             eq(schema.readingSessions.userId, userId),
             eq(schema.readingSessions.bookFileId, bookFileId),
             like(schema.readingSessions.sessionId, `kor:${escapedKey}:${bookFileId}:%`),
+            isNull(schema.readingSessions.editedAt),
             lte(schema.readingSessions.startedAt, new Date(window.endSeconds * 1000)),
             gte(schema.readingSessions.endedAt, new Date(window.firstStart * 1000)),
           ),

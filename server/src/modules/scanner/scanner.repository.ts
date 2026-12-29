@@ -29,6 +29,7 @@ import {
   userLibraryAccess,
   users,
 } from '../../db/schema';
+import { chunk } from '../../common/utils/batch.utils';
 import { rankFileRowsByBook } from '../../common/utils/primary-file-selection.utils';
 import { afterPosition, keysetOrder, microseconds, type JobKey, type JobPosition, type KeysetColumns } from '../jobs/job-keyset';
 import type { LibraryRoot } from './lib/library-roots';
@@ -41,6 +42,7 @@ type MoveBookToLibraryResult = Pick<typeof books.$inferSelect, 'id' | 'libraryId
 };
 
 const CLAIM_LOOKUP_BATCH_SIZE = 1000;
+const LIBRARY_LOOKUP_CHUNK = 1000;
 
 /** When a finished scan ended, never null, so no row drops out of a keyset comparison. */
 const SCAN_FINISH = sql`coalesce(${scanJobs.completedAt}, ${scanJobs.startedAt})`;
@@ -638,6 +640,7 @@ export class ScannerRepository {
             positionSeconds: source.positionSeconds,
             percentage: source.percentage,
             capturedAt: source.capturedAt,
+            clientKind: source.clientKind,
             revision: sql`${audiobookProgress.revision} + 1`,
             operationId: null,
             manifestRevision: null,
@@ -695,8 +698,15 @@ export class ScannerRepository {
   async findMissingBooksForLibraries(libraryIds: number[]) {
     if (libraryIds.length === 0) return [];
     return this.db
-      .select()
+      .select({
+        id: books.id,
+        libraryId: books.libraryId,
+        libraryFolderId: books.libraryFolderId,
+        folderPath: books.folderPath,
+        libraryFolderPath: libraryFolders.path,
+      })
       .from(books)
+      .innerJoin(libraryFolders, eq(libraryFolders.id, books.libraryFolderId))
       .where(and(inArray(books.libraryId, libraryIds), eq(books.status, 'missing')));
   }
 
@@ -1034,6 +1044,16 @@ export class ScannerRepository {
       .where(and(eq(books.libraryId, libraryId), eq(books.status, 'present'), gt(books.id, afterId), lte(books.id, maxId)))
       .orderBy(asc(books.id))
       .limit(limit);
+  }
+
+  /** The libraries holding any of these books, each once. */
+  async findLibraryIdsOfBooks(bookIds: readonly number[]): Promise<number[]> {
+    const libraryIds = new Set<number>();
+    for (const ids of chunk(bookIds, LIBRARY_LOOKUP_CHUNK)) {
+      const rows = await this.db.selectDistinct({ libraryId: books.libraryId }).from(books).where(inArray(books.id, ids));
+      for (const row of rows) libraryIds.add(row.libraryId);
+    }
+    return [...libraryIds];
   }
 
   async findBooksByIds(bookIds: number[]) {

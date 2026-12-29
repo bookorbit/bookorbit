@@ -7,7 +7,7 @@ withDefaults(defineProps<{ label: string; loadingLabel: string; loading?: boolea
 <template>
   <button
     type="submit"
-    class="group mt-2.5 flex h-10 w-full items-center justify-center gap-2 rounded-[3px] bg-primary px-4 text-sm font-semibold tracking-[0.02em] text-primary-foreground shadow-sm transition-[filter,transform] hover:brightness-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-(--plate) focus-visible:outline-none active:translate-y-px disabled:cursor-progress disabled:saturate-[0.85] disabled:hover:brightness-100 disabled:active:translate-y-0"
+    class="group mt-2 flex h-[2.625rem] w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold tracking-[0.02em] text-primary-foreground shadow-sm transition-[filter,transform] hover:brightness-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-(--auth-sky) focus-visible:outline-none active:translate-y-px disabled:cursor-progress disabled:saturate-[0.85] disabled:hover:brightness-100 disabled:active:translate-y-0"
     :disabled="loading || disabled"
     :aria-busy="loading || undefined"
   >

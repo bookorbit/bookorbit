@@ -161,6 +161,35 @@ describe('ReadingLogLedger', () => {
     expect(wrapper.emitted('deleteSession')?.[0]).toEqual([1])
   })
 
+  describe('editing', () => {
+    const named = (wrapper: ReturnType<typeof mountLedger>, name: string) => wrapper.findAll(`button[aria-label="${name}"]`)
+
+    it('hands over the session of the row whose pencil is pressed', async () => {
+      const sessions = [makeSession({ id: 1 }), makeSession({ id: 2, startedAt: '2026-04-14T10:00:00.000Z' })]
+      const wrapper = mountLedger({ sessions, total: 2 })
+      expect(named(wrapper, 'Edit session')).toHaveLength(2)
+      await named(wrapper, 'Edit session')[1]!.trigger('click')
+      expect(wrapper.emitted('editSession')).toEqual([[sessions[1]]])
+    })
+
+    it('makes room for calling a deletion off, on that row only', async () => {
+      const wrapper = mountLedger({ sessions: [makeSession({ id: 1 }), makeSession({ id: 2, startedAt: '2026-04-14T10:00:00.000Z' })], total: 2 })
+      await wrapper.get('button[data-session-id="1"]').trigger('click')
+      expect(named(wrapper, 'Edit session')).toHaveLength(1)
+
+      await named(wrapper, 'Cancel delete session')[0]!.trigger('click')
+      expect(named(wrapper, 'Edit session')).toHaveLength(2)
+      expect(wrapper.emitted('deleteSession')).toBeUndefined()
+    })
+
+    it('calls off a deletion waiting on another row', async () => {
+      const wrapper = mountLedger({ sessions: [makeSession({ id: 1 }), makeSession({ id: 2, startedAt: '2026-04-14T10:00:00.000Z' })], total: 2 })
+      await wrapper.get('button[data-session-id="1"]').trigger('click')
+      await named(wrapper, 'Edit session')[0]!.trigger('click')
+      expect(named(wrapper, 'Confirm delete session')).toHaveLength(0)
+    })
+  })
+
   it('offers load more only while more rows exist', async () => {
     const wrapper = mountLedger({ hasMore: true, total: 40 })
     const loadMore = wrapper.findAll('button').find((button) => button.text() === 'Load more')
@@ -222,8 +251,8 @@ describe('ReadingLogLedger', () => {
       const label = withDevice.get('[data-session-device]')
       expect(label.text()).toBe('Kobo Libra 2')
       expect(label.attributes('aria-hidden')).toBe('true')
-      expect(label.classes()).toEqual(expect.arrayContaining(['hidden', '@[42rem]/ledger:block']))
-      expect(withDevice.html()).toContain('3.25rem_10rem_1.5rem')
+      expect(label.classes()).toEqual(expect.arrayContaining(['hidden', '@[43.25rem]/ledger:block']))
+      expect(withDevice.html()).toContain('3.25rem_10rem_2.75rem')
 
       const withoutDevice = mountLedger({
         sessions: [makeSession({ id: 1, source: 'koreader', device: { deviceId: 'bare-1', model: null, name: null } })],

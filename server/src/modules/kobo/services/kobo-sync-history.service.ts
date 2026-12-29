@@ -7,6 +7,7 @@ import { DB } from '../../../db/db.module';
 import * as schema from '../../../db/schema';
 import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
 import { KoboBookAccessService } from './kobo-book-access.service';
+import { deliveryErrorCode } from './kobo-delivery.service';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -76,11 +77,18 @@ export class KoboSyncHistoryService {
 
   async recordFailure(input: RecordBaseInput, error: unknown): Promise<void> {
     const err = error instanceof Error ? error : new Error(String(error));
+    const code = input.event === 'book_download' ? deliveryErrorCode(error) : null;
+    const deliveryCode = code && /^(?:KOBO_)?DELIVERY_[A-Z0-9_]+$/.test(code) ? code : null;
+    if (deliveryCode) {
+      this.logger.warn(
+        `[kobo.download] [fail] userId=${input.userId} deviceId=${input.deviceId} durationMs=${input.durationMs} errorClass=${err.constructor.name} error="${sanitizeLogValue(deliveryCode)}" - delivery failed`,
+      );
+    }
     await this.record({
       ...input,
       status: 'failed',
       errorClass: err.constructor.name,
-      error: sanitizeLogValue(err.message, 500),
+      error: sanitizeLogValue(deliveryCode ?? err.message, 500),
     });
   }
 

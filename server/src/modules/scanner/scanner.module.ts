@@ -10,6 +10,9 @@ import { BookCoverStoreModule } from '../book-cover-store/book-cover-store.modul
 import { JobsModule } from '../jobs/jobs.module';
 import { MetadataModule } from '../metadata/metadata.module';
 import { NotificationModule } from '../notification/notification.module';
+import { ReadingAttemptEventsModule } from '../user-book-status/reading-attempt-events.module';
+import { BookChangesEventListener } from './book-changes-event-listener.service';
+import { BookChangesRelay } from './book-changes-relay.service';
 import { FileEventProcessorService } from './file-event-processor.service';
 import { FileWatcherService } from './file-watcher.service';
 import { LibraryScanJobSource } from './library-scan-job-source';
@@ -33,6 +36,7 @@ import { ScannerService } from './scanner.service';
     forwardRef(() => BookMetadataFetchModule),
     BookConsolidationModule,
     JobsModule,
+    ReadingAttemptEventsModule,
   ],
   controllers: [ScannerController],
   providers: [
@@ -45,6 +49,8 @@ import { ScannerService } from './scanner.service';
     RegexMetadataReapplyService,
     ScanJobHousekeepingService,
     LibraryScanJobSource,
+    BookChangesEventListener,
+    BookChangesRelay,
   ],
   exports: [ScannerService, FileWatcherService, ScanGateway],
 })

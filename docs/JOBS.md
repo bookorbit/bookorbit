@@ -48,6 +48,8 @@ Holding any permission in the table opens the page. Each type then decides which
 
 A row about a book the viewer can no longer reach is listed without the book's title, cover or link. Library scans and chapter lookups only cover libraries the viewer can reach. The metadata auto-fetch and author enrichment queues appear as summary rows, and chapter lookups as one row per account in each view, rather than a row per book or author.
 
+A queued story guide shows its place in the queue and, while the server's hours for building them are closed, when it may start; see [AI Providers](AI_PROVIDERS.md#when-builds-may-run).
+
 ## Actions
 
 A row offers only what the viewer may do to it now: cancel, pause, resume, try again, continue, dismiss, move to the top of their own jobs, or move ahead of everyone (managers only, read-aloud). When a row offers nothing, a short note says why. Selecting several rows offers every action that at least one of them allows; each action is taken only on the rows that allow it, and the button shows how many that is when it is not all of them. Cancelling always asks first.
@@ -56,7 +58,7 @@ A row offers only what the viewer may do to it now: cancel, pause, resume, try a
 
 These run on the server and continue after the tab that started them is closed:
 
-- Refresh metadata, re-extract covers and embed audiobook covers for selected books
+- Refresh metadata, re-extract covers, embed audiobook covers and reset sort titles for selected books
 - Refresh metadata for selected authors
 - Move books to another library
 
@@ -79,6 +81,7 @@ The bulk routes accept an [API key](API_KEYS.md) with write access and the match
 | `POST /api/v1/books/bulk-refresh-metadata`   | Refresh book metadata         |
 | `POST /api/v1/books/bulk-re-extract-cover`   | Re-extract covers             |
 | `POST /api/v1/books/bulk-embed-audio-cover`  | Embed audiobook covers        |
+| `POST /api/v1/books/bulk-reset-sort-title`   | Reset sort titles             |
 | `POST /api/v1/authors/bulk-refresh-metadata` | Refresh author metadata       |
 | `POST /api/v1/books/move`                    | Move books to another library |
 

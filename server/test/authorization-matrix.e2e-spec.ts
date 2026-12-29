@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
-import { access, chmod } from 'fs/promises';
+import { access, chmod, readdir } from 'fs/promises';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { MetadataScanner, ModulesContainer } from '@nestjs/core';
-import { Permission } from '@bookorbit/types';
+import { Permission, type UploadCapabilitiesResponse, type UploadSessionResponse, type UploadTarget } from '@bookorbit/types';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { and, eq, inArray } from 'drizzle-orm';
 
@@ -18,6 +18,7 @@ import { createCoverToken } from '../src/modules/opds/opds-auth.guard';
 import * as schema from '../src/db/schema';
 import {
   authHeader,
+  buildMultipartBody,
   closeAuthorizationMatrixE2EContext,
   createAuthorizationMatrixE2EContext,
   createBookCoverArtifacts,
@@ -39,7 +40,7 @@ import {
   type LocatedBookFile,
   type TestUserSession,
 } from './e2e/authorization-matrix/authorization-matrix-harness';
-import { createEpubFixture } from './e2e/authorization-matrix/authorization-matrix-fixture-builder';
+import { buildFb2Fixture, createEpubFixture } from './e2e/authorization-matrix/authorization-matrix-fixture-builder';
 
 type SupportedHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type InjectResponse = Awaited<ReturnType<NestFastifyApplication['inject']>>;
@@ -795,6 +796,20 @@ describe('Authorization matrix (e2e)', () => {
       assertNoFailures('interactive-only API key matrix', failures);
     }, 180_000);
 
+    it('keeps liveness public and gives settings operators a boolean collation diagnostic', async () => {
+      const health = await ctx.app.inject({ method: 'GET', url: '/api/v1/health' });
+      expect(health.statusCode).toBe(200);
+      expect(health.json().details).toEqual({ database: { status: 'up' } });
+
+      const response = await ctx.app.inject({
+        method: 'GET',
+        url: '/api/v1/health/collation-mismatch',
+        headers: authHeader(personas.appSettingsAdmin.accessToken),
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual(expect.any(Boolean));
+    });
+
     it('allows a settings operator to read book-request source status without request access', async () => {
       const response = await ctx.app.inject({
         method: 'GET',
@@ -848,6 +863,11 @@ describe('Authorization matrix (e2e)', () => {
           path: '/books/:bookId/read-aloud',
           params: { bookId: String(bookA.bookId) },
           token: 'readAloudUser',
+        },
+        [Permission.DiscoverExternal]: {
+          method: 'GET',
+          path: '/discover/status',
+          token: 'allPerms',
         },
         [Permission.LibraryGenerateStoryGuide]: {
           method: 'POST',
@@ -1829,29 +1849,130 @@ describe('Authorization matrix (e2e)', () => {
       expectError(response, 403, 'No access to this library');
     });
 
+    it('requires Editor access for direct library uploads and only advertises editable destinations', async () => {
+      const viewerLibrary = await createLibraryWithFolder(ctx);
+      const editorLibrary = await createLibraryWithFolder(ctx);
+      const ownerLibrary = await createLibraryWithFolder(ctx);
+      const user = await createUserAndLogin(ctx, { permissions: [Permission.LibraryUpload] });
+      await grantLibraryAccess(ctx, user.userId, viewerLibrary.libraryId, 'viewer');
+      await grantLibraryAccess(ctx, user.userId, editorLibrary.libraryId, 'editor');
+      await grantLibraryAccess(ctx, user.userId, ownerLibrary.libraryId, 'owner');
+
+      const upload = ({ libraryId, libraryFolderId }: CreatedLibrary) =>
+        uploadLibraryFile(ctx, {
+          token: user.accessToken,
+          libraryId,
+          folderId: libraryFolderId,
+          fileName: 'authorization-fixture.fb2',
+          content: buildFb2Fixture({ title: 'Upload Authorization Fixture' }),
+        });
+
+      expectError(await upload(viewerLibrary), 403, 'Insufficient library access level');
+      expect(await readdir(viewerLibrary.folderPath)).toEqual([]);
+
+      const capabilities = await ctx.app.inject({ method: 'GET', url: '/api/v1/uploads/capabilities', headers: authHeader(user.accessToken) });
+      expect(capabilities.statusCode).toBe(200);
+      const { canUploadToLibrary, libraries } = capabilities.json<UploadCapabilitiesResponse>();
+      expect(canUploadToLibrary).toBe(true);
+      expect(libraries.map(({ id }) => id).sort((a, b) => a - b)).toEqual([editorLibrary.libraryId, ownerLibrary.libraryId]);
+
+      for (const library of [editorLibrary, ownerLibrary]) {
+        const response = await upload(library);
+        expect(response.statusCode).toBe(201);
+        const book = await ctx.app.inject({
+          method: 'GET',
+          url: `/api/v1/books/${response.json<{ bookId: number }>().bookId}`,
+          headers: authHeader(user.accessToken),
+        });
+        expect(book.statusCode).toBe(200);
+        expect(book.json()).toMatchObject({ libraryId: library.libraryId });
+      }
+    });
+
+    it('requires Editor access for book attachments and for creating or completing library upload sessions', async () => {
+      const { libraryId, libraryFolderId, folderPath } = await createLibraryWithFolder(ctx, { mode: 'book_per_folder' });
+      const bookPath = await createEpubFixture(join(folderPath, 'existing-book'), 'original.epub', { title: 'Existing Upload Fixture' });
+      await triggerAndWaitForLibraryScan(ctx, libraryId);
+      const { bookId } = await locateBookByAbsolutePath(ctx, bookPath);
+      const user = await createUserAndLogin(ctx, { permissions: [Permission.LibraryUpload] });
+      const headers = authHeader(user.accessToken);
+      const filename = 'additional.fb2';
+      const content = Buffer.from(buildFb2Fixture({ title: 'Additional Upload Fixture' }));
+      const { body, boundary } = buildMultipartBody(filename, content, 'application/octet-stream');
+      const multipartHeaders = { ...headers, 'content-type': `multipart/form-data; boundary=${boundary}`, 'content-length': String(body.length) };
+      const createSession = (target: UploadTarget) =>
+        ctx.app.inject({
+          method: 'POST',
+          url: '/api/v1/uploads',
+          headers,
+          payload: { target, filename, sizeBytes: content.length, idempotencyKey: randomUUID() },
+        });
+      const completeSession = (id: string) => ctx.app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers });
+      const libraryTarget = { kind: 'library', libraryId, folderId: libraryFolderId } as const;
+      const bookTarget = { kind: 'existing_book', bookId } as const;
+      const stageSession = async (target: UploadTarget) => {
+        const created = await createSession(target);
+        expect(created.statusCode).toBe(201);
+        const { id } = created.json<UploadSessionResponse>();
+        const chunk = await ctx.app.inject({
+          method: 'POST',
+          url: `/api/v1/uploads/${id}/chunks`,
+          headers: { ...multipartHeaders, 'upload-offset': '0' },
+          payload: body,
+        });
+        expect(chunk.statusCode).toBe(201);
+        return id;
+      };
+
+      await grantLibraryAccess(ctx, user.userId, libraryId, 'viewer');
+      const attachment = await ctx.app.inject({ method: 'POST', url: `/api/v1/books/${bookId}/files`, headers: multipartHeaders, payload: body });
+      expectError(attachment, 403, 'Insufficient library access level');
+      expectError(await createSession(libraryTarget), 403, 'Insufficient library access level');
+      expectError(await createSession(bookTarget), 403, 'Insufficient library access level');
+
+      await grantLibraryAccess(ctx, user.userId, libraryId, 'editor');
+      const newBookSession = await stageSession(libraryTarget);
+      const attachmentSession = await stageSession(bookTarget);
+
+      await grantLibraryAccess(ctx, user.userId, libraryId, 'viewer');
+      expectError(await completeSession(newBookSession), 403, 'Insufficient library access level');
+      expectError(await completeSession(attachmentSession), 403, 'Insufficient library access level');
+      expect(await readdir(folderPath)).toEqual(['existing-book']);
+      expect(await readdir(dirname(bookPath))).toEqual(['original.epub']);
+
+      await grantLibraryAccess(ctx, user.userId, libraryId, 'editor');
+      const completed = await completeSession(await stageSession(bookTarget));
+      expect(completed.statusCode).toBe(202);
+      expect(completed.json<UploadSessionResponse>()).toMatchObject({ status: 'completed', bookId });
+      expect(await readdir(dirname(bookPath))).toContain(filename);
+    });
+
     it('intersects unauthorized library filters for statistics and user-statistics', async () => {
-      const statisticsSummary = await ctx.app.inject({
+      const libraryOverview = await ctx.app.inject({
         method: 'GET',
-        url: `/api/v1/statistics/summary?libraryIds=${libraryB.libraryId}`,
+        url: `/api/v1/statistics/library-overview?libraryIds=${libraryB.libraryId}`,
         headers: authHeader(personas.ownerUser.accessToken),
       });
-      expect(statisticsSummary.statusCode).toBe(200);
-      const statisticsBody = statisticsSummary.json() as {
-        totalBooks: number;
-        totalAuthors: number;
-        totalSeries: number;
-        totalPublishers: number;
-        totalStorageBytes: string | number;
-      };
-      expect(statisticsBody).toEqual(
+      expect(libraryOverview.statusCode).toBe(200);
+      expect(libraryOverview.json()).toEqual(
         expect.objectContaining({
-          totalBooks: 0,
-          totalAuthors: 0,
-          totalSeries: 0,
-          totalPublishers: 0,
+          libraryIds: [],
+          books: 0,
+          authors: 0,
+          series: 0,
+          publishers: 0,
+          storageBytes: 0,
         }),
       );
-      expect(Number(statisticsBody.totalStorageBytes)).toBe(0);
+
+      const lensBooks = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/statistics/books/query?lens=year%3Aunknown&libraryIds=${libraryB.libraryId}`,
+        headers: authHeader(personas.ownerUser.accessToken),
+        payload: { sort: [{ field: 'title', dir: 'asc' }], pagination: { page: 0, size: 50 } },
+      });
+      expect(lensBooks.statusCode, lensBooks.body).toBe(201);
+      expect(lensBooks.json()).toEqual(expect.objectContaining({ items: [], total: 0 }));
 
       const userStatisticsSummary = await ctx.app.inject({
         method: 'GET',
@@ -1867,6 +1988,34 @@ describe('Authorization matrix (e2e)', () => {
           completedBooks: 0,
         }),
       );
+
+      // The owner's only session is in library B, which they cannot see; their book in progress is in A.
+      const myReading = async (path: string, libraryIds?: number) => {
+        const separator = path.includes('?') ? '&' : '?';
+        const response = await ctx.app.inject({
+          method: 'GET',
+          url: `/api/v1/user-statistics/${path}${libraryIds ? `${separator}libraryIds=${libraryIds}` : ''}`,
+          headers: authHeader(personas.ownerUser.accessToken),
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json() as Record<string, unknown>;
+      };
+      for (const libraryIds of [undefined, libraryB.libraryId]) {
+        expect(await myReading('reading-year?period=2026', libraryIds)).toEqual(
+          expect.objectContaining({ totalSeconds: 0, daysRead: 0, finishedCount: 0 }),
+        );
+        expect(await myReading('reading-calendar?period=2026', libraryIds)).toEqual(expect.objectContaining({ days: [], parts: [] }));
+        expect(await myReading('reading-rhythm?period=2026', libraryIds)).toEqual(expect.objectContaining({ cells: [] }));
+        expect(await myReading('reading-day/2026-01-01', libraryIds)).toEqual(expect.objectContaining({ sessionsCount: 0, sessions: [] }));
+        expect(((await myReading('where-you-stop?period=2026', libraryIds)).current as { all: { started: number } }).all.started).toBe(0);
+        expect(await myReading('where-you-stop/books?period=2026&stage=25-to-50', libraryIds)).toEqual(
+          expect.objectContaining({ total: 0, books: [] }),
+        );
+        expect(await myReading('genre-hours?period=2026', libraryIds)).toEqual(expect.objectContaining({ totalSeconds: 0, genres: [] }));
+        expect(await myReading('session-length?period=2026', libraryIds)).toEqual(expect.objectContaining({ typicalSeconds: null }));
+      }
+      expect(await myReading('nightstand')).toEqual(expect.objectContaining({ total: 1 }));
+      expect(await myReading('nightstand', libraryB.libraryId)).toEqual({ total: 0, books: [] });
     });
 
     it('returns not found when editing inaccessible session timeline items', async () => {

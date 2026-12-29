@@ -91,6 +91,10 @@ export interface AnnotationPagePosition {
   page: number;
 }
 
+/** Where a highlight was first made. `import` is one read from a file. */
+export const ANNOTATION_ORIGINS = ["web", "koreader", "kobo", "import"] as const;
+export type AnnotationOrigin = (typeof ANNOTATION_ORIGINS)[number];
+
 export interface AnnotationItem {
   id: number;
   bookId: number;
@@ -102,7 +106,7 @@ export interface AnnotationItem {
   style: string;
   note: string | null;
   chapterTitle: string | null;
-  origin: "web" | "koreader" | "kobo";
+  origin: AnnotationOrigin;
   positionStatus: AnnotationPositionStatus | null;
   chapterIndex: number | null;
   highlightedAt: string;

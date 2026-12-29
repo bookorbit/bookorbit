@@ -17,6 +17,8 @@ export type DuplicateGroupingSeriesPosition = {
   seriesUnit?: string | null;
   /** v2 #1 and v3 #1 are different positions too. */
   seriesVolumeIndex?: string | null;
+  /** The date a magazine's issue is placed by, which tells two apart as its number does. */
+  orderDate?: string | null;
 };
 
 const REASON_STRENGTH: Record<string, number> = { file_hash: 4, isbn: 3, exact_metadata: 2, fuzzy_metadata: 1 };
@@ -36,18 +38,23 @@ export function groupDuplicatePairs(
   positions: readonly DuplicateGroupingSeriesPosition[],
 ): Map<number, number> {
   const parent = new Map<number, number>();
+  // Keyed by series, and once more by `-seriesId` for the issue dates, so a dated and an undated copy
+  // of one issue are compared on the number they share and not on the date only one of them has.
   const seriesByRoot = new Map<number, Map<number, Set<string>>>();
+  const addPosition = (bookId: number, key: number, index: string) => {
+    let series = seriesByRoot.get(bookId);
+    if (!series) seriesByRoot.set(bookId, (series = new Map()));
+    let indexes = series.get(key);
+    if (!indexes) series.set(key, (indexes = new Set()));
+    indexes.add(index);
+  };
 
   for (const position of positions) {
+    if (position.orderDate) addPosition(position.bookId, -position.seriesId, position.orderDate);
     const number = canonicalSeriesIndex(position.seriesIndex);
     if (number === null) continue;
     const run = canonicalSeriesIndex(seriesRunOf(position.seriesUnit, position.seriesVolumeIndex)) ?? '';
-    const index = `${seriesUnitClass(position.seriesUnit)}:${run}:${number}`;
-    let series = seriesByRoot.get(position.bookId);
-    if (!series) seriesByRoot.set(position.bookId, (series = new Map()));
-    let indexes = series.get(position.seriesId);
-    if (!indexes) series.set(position.seriesId, (indexes = new Set()));
-    indexes.add(index);
+    addPosition(position.bookId, position.seriesId, `${seriesUnitClass(position.seriesUnit)}:${run}:${number}`);
   }
 
   const find = (bookId: number): number => {

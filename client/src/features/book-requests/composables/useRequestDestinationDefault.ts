@@ -1,17 +1,20 @@
 import { ref } from 'vue'
 import {
   BOOK_REQUEST_MEDIA_KINDS,
+  BOOK_REQUEST_SETUP_MEDIA,
   DEFAULT_BOOK_REQUEST_PREFERENCES,
   emptyResolvedRequestDestinations,
   NO_REQUEST_DESTINATION,
   NO_RESOLVED_REQUEST_DESTINATION,
   REQUEST_LANGUAGE_CODES,
   toRequestLanguage,
+  type BookRequestLibrarySetup,
   type BookRequestMediaKind,
   type BookRequestPreferences,
   type RequestDestination,
   type ResolvedRequestDestination,
   type ResolvedRequestDestinations,
+  type UpdateBookRequestPreferences,
 } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { formatLanguageName } from '@/i18n/formatters'
@@ -21,6 +24,7 @@ const DEFAULTS_ENDPOINT = '/api/v1/book-requests/default-destinations'
 
 const destinations = ref<ResolvedRequestDestinations>(emptyResolvedRequestDestinations())
 const defaultLanguage = ref<string | null>(DEFAULT_BOOK_REQUEST_PREFERENCES.defaultLanguage)
+const librarySetups = ref<BookRequestLibrarySetup[]>(DEFAULT_BOOK_REQUEST_PREFERENCES.librarySetups)
 const isSaving = ref(false)
 
 let hasLoadedDefaults = false
@@ -42,8 +46,43 @@ function normalizeLanguageCode(value: unknown): string | null {
   return typeof value === 'string' ? toRequestLanguage(value) : null
 }
 
-function current(): BookRequestPreferences {
-  return { defaultLanguage: defaultLanguage.value }
+/** A setup naming a medium this client does not know is left alone on the server and never applied here. */
+function normalizeSetups(value: unknown): BookRequestLibrarySetup[] {
+  if (!Array.isArray(value)) return []
+  return (value as BookRequestLibrarySetup[]).filter(
+    (setup) => normalizeId(setup?.libraryId) !== null && (BOOK_REQUEST_SETUP_MEDIA as readonly string[]).includes(setup.media),
+  )
+}
+
+/** Signing out ends what one person saved, so the next one on this device starts from their own. */
+export function resetRequestPreferences(): void {
+  hasLoadedPreferences = false
+  inFlightPreferences = null
+  hasLoadedDefaults = false
+  inFlightDefaults = null
+  destinations.value = emptyResolvedRequestDestinations()
+  defaultLanguage.value = DEFAULT_BOOK_REQUEST_PREFERENCES.defaultLanguage
+  librarySetups.value = []
+}
+
+/**
+ * The folder a request starts on once a library is chosen: the folder the instance default names
+ * when this is the library that default points at, and the library's first folder otherwise.
+ *
+ * Starting on the first folder regardless sent every request filed through an untouched form into
+ * whichever folder the library lists first, even when the operator had picked another one. A folder
+ * the default names that this library does not list is ignored, so a stale default cannot select
+ * something the picker cannot show.
+ */
+export function startingFolderId(
+  libraries: readonly DestinationLibrary[],
+  libraryId: number | null,
+  instanceDefault: ResolvedRequestDestination,
+): number | null {
+  if (libraryId === null) return null
+  const folders = libraries.find((library) => library.id === libraryId)?.folders ?? []
+  const preferredId = instanceDefault.libraryId === libraryId ? instanceDefault.folderId : null
+  return folders.find((folder) => folder.id === preferredId)?.id ?? folders[0]?.id ?? null
 }
 
 /**
@@ -85,6 +124,7 @@ async function fetchPreferences(): Promise<boolean> {
 
     const body = (await response.json()) as { settings?: Partial<BookRequestPreferences> }
     defaultLanguage.value = normalizeLanguageCode(body.settings?.defaultLanguage)
+    librarySetups.value = normalizeSetups(body.settings?.librarySetups)
     hasLoadedPreferences = true
     return true
   } catch {
@@ -92,29 +132,43 @@ async function fetchPreferences(): Promise<boolean> {
   }
 }
 
-async function persist(settings: BookRequestPreferences): Promise<boolean> {
-  const previous = current()
-  defaultLanguage.value = settings.defaultLanguage
+/** Shown at once and sent as just the fields that changed, so the server keeps the rest. */
+async function persist(settings: UpdateBookRequestPreferences): Promise<boolean> {
+  const previous: BookRequestPreferences = { defaultLanguage: defaultLanguage.value, librarySetups: librarySetups.value }
+  show({ ...previous, ...settings })
   isSaving.value = true
 
   try {
     const response = await api(PREFERENCES_ENDPOINT, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ settings } satisfies { settings: BookRequestPreferences }),
+      body: JSON.stringify({ settings } satisfies { settings: UpdateBookRequestPreferences }),
     })
     if (!response.ok) {
-      defaultLanguage.value = previous.defaultLanguage
+      show(previous)
       return false
     }
-    hasLoadedPreferences = true
     return true
   } catch {
-    defaultLanguage.value = previous.defaultLanguage
+    show(previous)
     return false
   } finally {
     isSaving.value = false
   }
+}
+
+function show(settings: BookRequestPreferences): void {
+  defaultLanguage.value = settings.defaultLanguage
+  librarySetups.value = settings.librarySetups
+}
+
+/** One fetch answers for both the language and the library setups. */
+function loadPreferences(): Promise<boolean> {
+  if (hasLoadedPreferences) return Promise.resolve(true)
+  inFlightPreferences ??= fetchPreferences().finally(() => {
+    inFlightPreferences = null
+  })
+  return inFlightPreferences
 }
 
 /**
@@ -147,37 +201,29 @@ export function useRequestDestinationDefault() {
    * cannot browse, so it must not become the value of a select they are expected to read and
    * change; it is shown as the placeholder instead, and applied by the server when nothing was
    * picked.
+   *
+   * A folder the request does not carry starts on the default's folder for `mediaKind` when the
+   * resolved library is the default's library, and on the library's first folder otherwise.
    */
   function resolveDestination(
     libraries: readonly DestinationLibrary[],
     carried: RequestDestination = NO_REQUEST_DESTINATION,
-    allowOnlyLibrary = true,
+    mediaKind?: BookRequestMediaKind,
   ): RequestDestination {
-    const onlyLibraryId = allowOnlyLibrary && libraries.length === 1 ? (libraries[0]?.id ?? null) : null
+    const onlyLibraryId = libraries.length === 1 ? (libraries[0]?.id ?? null) : null
     const libraryId = carried.libraryId ?? onlyLibraryId
-    const firstFolderId = libraries.find((library) => library.id === libraryId)?.folders[0]?.id ?? null
+    const instanceDefault = mediaKind ? defaultFor(mediaKind) : NO_RESOLVED_REQUEST_DESTINATION
 
-    return { libraryId, folderId: carried.folderId ?? firstFolderId }
+    return { libraryId, folderId: carried.folderId ?? startingFolderId(libraries, libraryId, instanceDefault) }
   }
 
   return { destinations, load, defaultFor, resolveDestination }
 }
 
-/**
- * The language a new request asks for. The only thing this category still stores: destinations
- * moved to the instance default, and a reading language has no instance-level answer.
- */
+/** The language a new request asks for: a reading language has no instance-level answer, so it is each person's own. */
 export function useRequestLanguageDefault() {
-  async function load(): Promise<boolean> {
-    if (hasLoadedPreferences) return true
-    inFlightPreferences ??= fetchPreferences().finally(() => {
-      inFlightPreferences = null
-    })
-    return inFlightPreferences
-  }
-
   function setDefault(language: string | null): Promise<boolean> {
-    return persist({ ...current(), defaultLanguage: normalizeLanguageCode(language) })
+    return persist({ defaultLanguage: normalizeLanguageCode(language) })
   }
 
   /**
@@ -191,7 +237,36 @@ export function useRequestLanguageDefault() {
     return defaultLanguage.value ?? normalizeLanguageCode(fallback)
   }
 
-  return { defaultLanguage, isSaving, load, setDefault, resolveLanguage }
+  return { defaultLanguage, isSaving, load: loadPreferences, setDefault, resolveLanguage }
+}
+
+/**
+ * What this person asks for per library. Loaded with the language above, which every request form
+ * already reads before it opens.
+ */
+export function useRequestLibrarySetups() {
+  function setupFor(libraryId: number | null): BookRequestLibrarySetup | null {
+    return librarySetups.value.find((setup) => setup.libraryId === libraryId) ?? null
+  }
+
+  /**
+   * The list is saved whole, so it is read again first: a setup saved in another tab or on a phone
+   * since this page opened must not be dropped by saving a different one here.
+   */
+  async function replace(libraryId: number, next: BookRequestLibrarySetup | null): Promise<boolean> {
+    if (!(await fetchPreferences())) return false
+    const others = librarySetups.value.filter((setup) => setup.libraryId !== libraryId)
+    return persist({ librarySetups: next ? [...others, next] : others })
+  }
+
+  return {
+    librarySetups,
+    isSaving,
+    load: loadPreferences,
+    setupFor,
+    saveSetup: (setup: BookRequestLibrarySetup) => replace(setup.libraryId, setup),
+    forgetSetup: (libraryId: number) => replace(libraryId, null),
+  }
 }
 
 /**

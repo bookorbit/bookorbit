@@ -320,6 +320,65 @@ describe('API key authentication (e2e)', () => {
       expect(unreachable.json()).toMatchObject({ errorCode: 'API_KEY_SCOPE_EXCEEDS_OWNER' });
     });
 
+    it('keeps a key that manages libraries inside the libraries it was limited to', async () => {
+      const [first, second, third] = [await createLibrary(), await createLibrary(), await createLibrary()];
+      const owner = await createUser({ permissions: [Permission.ApiKeys, Permission.ManageLibraries], libraries: [first, second, third] });
+      const { token } = await createKey(owner, {
+        name: 'Library manager',
+        access: 'write',
+        permissions: [Permission.ManageLibraries],
+        libraryIds: [first],
+      });
+      const exists = async (libraryId: number) =>
+        (await ctx.db.select({ id: schema.libraries.id }).from(schema.libraries).where(eq(schema.libraries.id, libraryId))).length === 1;
+
+      const outside = [
+        await withKey(token, { method: 'PATCH', url: `/api/v1/libraries/${second}`, payload: { name: 'Renamed from outside', icon: 'books' } }),
+        await withKey(token, { method: 'DELETE', url: `/api/v1/libraries/${second}` }),
+        await withKey(token, { method: 'GET', url: `/api/v1/libraries/${second}/access` }),
+        await withKey(token, { method: 'POST', url: `/api/v1/libraries/${second}/access`, payload: { userId: owner.id, accessLevel: 'viewer' } }),
+        await withKey(token, { method: 'PATCH', url: `/api/v1/libraries/${second}/access/${owner.id}`, payload: { accessLevel: 'viewer' } }),
+        await withKey(token, { method: 'DELETE', url: `/api/v1/libraries/${second}/access/${owner.id}` }),
+        await withKey(token, { method: 'POST', url: `/api/v1/scanner/libraries/${second}/scan` }),
+        await withKey(token, { method: 'POST', url: `/api/v1/scanner/libraries/${second}/refresh-covers` }),
+      ];
+      expect(outside.map((response) => response.statusCode)).toEqual(outside.map(() => 403));
+      expect(await exists(second)).toBe(true);
+      const [untouched] = await ctx.db.select({ name: schema.libraries.name }).from(schema.libraries).where(eq(schema.libraries.id, second));
+      expect(untouched!.name).not.toBe('Renamed from outside');
+
+      expect((await withKey(token, { method: 'GET', url: `/api/v1/libraries/${first}/access` })).statusCode).toBe(200);
+      expect(
+        (await withKey(token, { method: 'PATCH', url: `/api/v1/libraries/${first}`, payload: { name: 'Renamed inside', icon: 'books' } })).statusCode,
+      ).toBe(200);
+
+      // The same account signed in, and a manager with no grant on the library, are not limited by this.
+      expect(
+        (
+          await ctx.app.inject({
+            method: 'PATCH',
+            url: `/api/v1/libraries/${second}`,
+            headers: bearer(owner.token),
+            payload: { name: 'Renamed by owner', icon: 'books' },
+          })
+        ).statusCode,
+      ).toBe(200);
+      const manager = await createUser({ permissions: [Permission.ManageLibraries] });
+      expect(
+        (
+          await ctx.app.inject({
+            method: 'PATCH',
+            url: `/api/v1/libraries/${third}`,
+            headers: bearer(manager.token),
+            payload: { name: 'Renamed by manager', icon: 'books' },
+          })
+        ).statusCode,
+      ).toBe(200);
+
+      expect((await withKey(token, { method: 'DELETE', url: `/api/v1/libraries/${first}` })).statusCode).toBe(204);
+      expect(await exists(first)).toBe(false);
+    });
+
     it('gives administrator power only to a key that asks for it, and never with a library limit', async () => {
       const libraryId = await createLibrary();
       const admin = await createUser({ isSuperuser: true });

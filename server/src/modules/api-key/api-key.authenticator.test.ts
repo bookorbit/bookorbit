@@ -64,6 +64,14 @@ function setup(record: ApiKeyRecord | null = key(), user: RequestUser | null = o
 }
 
 describe('narrowToApiKey', () => {
+  it('ignores legacy Story Guide grants, including on administrator keys', () => {
+    const narrowed = narrowToApiKey(
+      owner({ isSuperuser: true }),
+      key({ admin: true, permissions: [Permission.LibraryDownload, Permission.LibraryGenerateStoryGuide] }),
+    );
+    expect(narrowed.permissions).toEqual([Permission.LibraryDownload]);
+  });
+
   it('keeps only granted permissions the owner still holds, and every restriction the owner has', () => {
     const narrowed = narrowToApiKey(
       owner({ permissions: [Permission.ApiKeys, Permission.LibraryDownload, Permission.DemoRestricted] }),

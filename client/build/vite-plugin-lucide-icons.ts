@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Plugin } from 'vite'
-import { guessLucideFileName, isLucidePickerName } from '../src/lib/lucide-icon-name'
+import { guessLucideFileName, isLucidePickerName } from '../src/lib/lucide-icon-name.ts'
 
 /**
  * Serves every Lucide icon as its own small SVG file, plus one catalog of all of them for the icon

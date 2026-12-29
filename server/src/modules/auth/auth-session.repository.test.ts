@@ -17,9 +17,9 @@ const token = {
   replacedByTokenHash: null,
   expiresAt,
 };
-const params = { sessionId: 7, userId: 2, tokenVersion: 3, tokenHashes: ['old', 'next', 'latest'], expiresAt, now, graceMs: 30_000 };
+const params = { sessionId: 7, userId: 2, tokenVersion: 3, tokenHashes: ['old', 'next', 'latest'], expiresAt, graceMs: 30_000 };
 
-async function fixture(options: { session?: object | null; user?: object | null; tokens?: object[] } = {}) {
+async function fixture(options: { session?: object | null; user?: object | null; tokens?: object[]; onLock?: () => void } = {}) {
   const results = [
     options.user === null ? [] : [options.user ?? { active: true, tokenVersion: 3 }],
     options.session === null ? [] : [options.session ?? session],
@@ -32,7 +32,10 @@ async function fixture(options: { session?: object | null; user?: object | null;
       const query = {
         from: vi.fn().mockReturnThis(),
         where: vi.fn().mockReturnThis(),
-        for: vi.fn().mockResolvedValue(result),
+        for: vi.fn(() => {
+          options.onLock?.();
+          return Promise.resolve(result);
+        }),
         then: (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve),
       };
       return query;
@@ -56,6 +59,15 @@ async function fixture(options: { session?: object | null; user?: object | null;
 }
 
 describe('AuthSessionRepository refresh transactions', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('rotates once, keeps the session identity, and updates only the related OIDC lifetime', async () => {
     const { repository, writes } = await fixture();
     const result = await repository.exchange(params);
@@ -85,6 +97,19 @@ describe('AuthSessionRepository refresh transactions', () => {
       ],
     });
     expect(await repository.exchange(params)).toMatchObject({ tokenIndex: 2 });
+    expect(writes).toEqual([]);
+  });
+
+  it('does not treat a request that queued behind the winning rotation as token reuse', async () => {
+    const rotatedAt = new Date(now.getTime() + 1);
+    const { repository, writes } = await fixture({
+      tokens: [
+        { ...token, revokedAt: rotatedAt, rotatedAt, replacedByTokenHash: 'next' },
+        { ...token, id: 11, tokenHash: 'next' },
+      ],
+      onLock: () => vi.setSystemTime(rotatedAt.getTime() + 1),
+    });
+    expect(await repository.exchange(params)).toMatchObject({ tokenIndex: 1, refresh: { tokenHash: 'next' } });
     expect(writes).toEqual([]);
   });
 

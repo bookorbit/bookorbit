@@ -15,7 +15,7 @@ function recorder() {
   const db = {
     execute: vi.fn((query: SQL) => {
       statements.push(dialect.sqlToQuery(query).sql.replace(/\s+/g, ' ').trim());
-      return Promise.resolve();
+      return Promise.resolve({ rows: [] });
     }),
   };
   return { db, statements };
@@ -63,7 +63,7 @@ describe('book file deletion and reading sessions', () => {
     expect(statements[0]).toBe(
       'update "reading_sessions" set book_file_id = null, file_format_snapshot = nullif("book_files"."format", \'\') ' +
         'from "book_files" where "reading_sessions"."book_file_id" = "book_files"."id" ' +
-        'and "reading_sessions"."source" is distinct from \'koreader\' and "book_files"."id" = $1',
+        'and ("reading_sessions"."source" is distinct from \'koreader\' or "reading_sessions"."edited_at" is not null) and "book_files"."id" = $1',
     );
     expect(statements[1]).toMatch(/^with deleted as \( delete from "book_files"/);
   });

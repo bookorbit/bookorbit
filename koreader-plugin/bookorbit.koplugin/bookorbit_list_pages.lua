@@ -24,10 +24,10 @@ local function wOf(w) return w:getSize().w end
 local function hOf(w) return w:getSize().h end
 
 -- ------------------------------------------------------------ geometry
--- How a list page is laid out on this screen. o: toolbar, offline, rail,
+-- How a list page is laid out on this screen, under its toolbar. o: rail,
 -- view ("list"/"grid"), kind, min_row, gutter.
 function Pages.geometry(screen_w, screen_h, o)
-    local f = ListView.frame(screen_w, screen_h, { toolbar = o.toolbar ~= false, offline = o.offline })
+    local f = ListView.frame(screen_w, screen_h, { toolbar = true })
     if o.view == "grid" then
         local gw = f.w - (o.rail and ListView.RAIL_W() or 0)
         local g = ListView.gridGeom(gw, f.content_h - px(6), { cols = ListView.gridCols(gw), aspect = o.kind == "authors" and 1 or 1.5 })
@@ -58,7 +58,7 @@ function Pages.listBody(m, f)
         return ListView.empty(f.w, f.content_h, m.empty)
     end
     if m.view == "grid" then
-        local geo = Pages.geometry(m.screen_w, m.screen_h, { toolbar = m.toolbar ~= nil, offline = m.offline ~= nil, rail = m.rail, view = "grid", kind = m.kind })
+        local geo = Pages.geometry(m.screen_w, m.screen_h, { rail = m.rail, view = "grid", kind = m.kind })
         local g = geo.g
         local build
         if m.kind == "authors" then build = function(e) return ListView.authorCell(g, e) end
@@ -69,7 +69,7 @@ function Pages.listBody(m, f)
         if m.rail then return ListView.withRail(f.w, f.content_h, body, m.letters, m.present) end
         return body
     end
-    local geo = Pages.geometry(m.screen_w, m.screen_h, { toolbar = m.toolbar ~= nil, offline = m.offline ~= nil, rail = m.rail, view = "list", min_row = m.min_row })
+    local geo = Pages.geometry(m.screen_w, m.screen_h, { rail = m.rail, view = "list", min_row = m.min_row })
     local row
     if m.kind == "authors" then row = function(w, hh, e) return ListView.authorRow(w, hh, e) end
     elseif m.kind == "series" then row = function(w, hh, e) return ListView.seriesRow(w, hh, e) end
@@ -84,19 +84,30 @@ end
 -- --------------------------------------------------------------- shelves
 -- Libraries, collections and scopes. Wide screens set the sections in two
 -- columns; more shelves than a screen holds at a readable row run on to
--- further pages, a section that continues repeating its heading.
+-- further pages, a section that continues repeating its heading. m.offline:
+-- only the shelves with a book on this device, so a section can have none and
+-- is left out; m.empty_shelves of them are counted in a line at the end.
 function Pages.shelvesLayout(m, f)
-    local groups = {
+    local groups, sizes = {}, {}
+    for _i, group in ipairs({
         { _("Libraries"), "library", m.libraries or {} },
         { _("Collections"), "folder-open", m.collections or {} },
         { _("SmartScopes"), "aperture", m.scopes or {} },
-    }
+    }) do
+        if not m.offline or #group[3] > 0 then
+            table.insert(groups, group)
+            table.insert(sizes, #group[3])
+        end
+    end
     local wide = ListView.screenW() >= 760
-    local layout = ListData.shelfPages({ #groups[1][3], #groups[2][3], #groups[3][3] }, {
-        content_h = f.content_h, head_h = px(36), gap = px(14), row_h = px(72), min_row_h = px(56),
-        columns = wide and { { 1 }, { 2, 3 } } or { { 1, 2, 3 } }, cols = wide and 2 or 1,
+    local columns = wide and { {}, {} } or { {} }
+    for i = 1, #groups do table.insert(columns[wide and i > 1 and 2 or 1], i) end
+    local note_h = (m.empty_shelves or 0) > 0 and px(48) or 0
+    local layout = ListData.shelfPages(sizes, {
+        content_h = f.content_h - note_h, head_h = px(36), gap = px(14), row_h = px(m.offline and 68 or 72), min_row_h = px(56),
+        columns = columns, cols = #columns,
     })
-    layout.groups, layout.wide = groups, wide
+    layout.groups, layout.wide, layout.note_h = groups, wide, note_h
     return layout
 end
 
@@ -122,7 +133,11 @@ function Pages.shelvesBody(m, f)
             table.insert(col_els, vstack({ w = col_w }, kids))
         end
     end
-    return hstack({ w = f.w, valign = "top", gap = px(28) }, col_els)
+    local shelves = hstack({ w = f.w, valign = "top", gap = px(28) }, col_els)
+    if layout.note_h == 0 or page < #layout.pages then return shelves end
+    local rule = ListView.rule(f.w)
+    local note = T(_.ngettext("1 more shelf has no books on this device", "%1 more shelves have no books on this device", m.empty_shelves), m.empty_shelves)
+    return vstack({ w = f.w }, { shelves, rule, hstack({ w = f.w, h = layout.note_h - hOf(rule) }, { text(note, { s = 13, col = INK.g4, w = f.w }) }) })
 end
 
 -- ------------------------------------------------------------ a series
@@ -130,8 +145,8 @@ end
 -- with the list alone (landscape keeps the summary column on every page).
 -- A grid shrinks its covers to keep a series on one page only down to three
 -- quarters of the All books size; past that it pages at full size.
-function Pages.seriesLayout(screen_w, screen_h, view, n, offline, toolbar)
-    local f = ListView.frame(screen_w, screen_h, { toolbar = toolbar == true, offline = offline })
+function Pages.seriesLayout(screen_w, screen_h, view, n)
+    local f = ListView.frame(screen_w, screen_h, { toolbar = true })
     local side = BoardMetrics.get().w > BoardMetrics.get().h
     local side_w = side and math.floor(f.w * 0.38 + 0.5) or f.w
     local list_w = side and (f.w - side_w - px(28)) or f.w
@@ -164,7 +179,7 @@ end
 -- puts the summary beside the books.
 function Pages.seriesBody(m, f)
     local all_books = m.entries
-    local layout = Pages.seriesLayout(m.screen_w, m.screen_h, m.view, #all_books, m.offline ~= nil, m.toolbar == true)
+    local layout = Pages.seriesLayout(m.screen_w, m.screen_h, m.view, #all_books)
     local page = math.max(1, math.min(layout.pages, m.local_page or 1))
     local books = {}
     local start = page == 1 and 1 or (layout.first + (page - 2) * layout.rest + 1)
@@ -303,6 +318,11 @@ end
 -- Landscape sets the card in a column on the left. Books that do not fit go
 -- on further pages, a group split across pages repeating its head; a grid
 -- shrinks its covers to stay on one page only down to three quarters size.
+-- Downloading needs the server, so offline the card only offers the bio.
+local function authorHasButtons(m)
+    return not m.offline or (m.author ~= nil and m.author.description ~= nil)
+end
+
 local function authorGeometry(m, f)
     local side = BoardMetrics.get().w > BoardMetrics.get().h
     local gap_s = px(28)
@@ -312,7 +332,7 @@ local function authorGeometry(m, f)
     local ph = px(side and 88 or 64)
     local photo_h = (m.author and m.author.hasPhoto) and ph or 0
     local top_h = side and math.max(photo_h, lh1(15) + 3 * lh1(13) + px(8)) or math.max(photo_h, lh1(15) + lh1(13) + px(4))
-    local card_fixed = 2 * pad + top_h + px(12) + px(34)
+    local card_fixed = 2 * pad + top_h + (authorHasButtons(m) and px(12) + px(34) or 0)
     return { side = side, gap_s = gap_s, card_w = card_w, book_w = book_w, pad = pad, ph = ph, top_h = top_h, card_fixed = card_fixed }
 end
 
@@ -477,8 +497,8 @@ function Pages.authorBody(m, f)
     -- is short of room, and under Download all when it still is. Measured
     -- with plain pills: a region joins the D-pad rows once it is built.
     local dl_o = { kind = "outline", icon = "download", h = 34, s = 13, pad_x = 14 }
-    local bio_pad
-    do
+    local bio_pad = m.offline and 10 or nil
+    if not m.offline then
         local probe = ListView.pill(T(_("Download all %1"), count), dl_o)
         local room = iw - probe:getSize().w - px(8)
         if probe.free then probe:free() end
@@ -488,13 +508,17 @@ function Pages.authorBody(m, f)
             if pill.free then pill:free() end
         end
     end
-    local buttons_h = bio_pad and px(34) or (2 * px(34) + px(4))
+    local has_buttons = authorHasButtons(m)
+    local buttons_h = not has_buttons and 0 or bio_pad and px(34) or (2 * px(34) + px(4))
+    local function bioButton()
+        return region(ListView.pill(_("Full bio"), { kind = "ghost", h = 34, s = 13, pad_x = bio_pad or 4 }), { kind = "full-bio" }, "author-card", "full-bio")
+    end
     local function buttons(with_bio)
+        if m.offline then return bioButton() end
         local dl = region(ListView.pill(T(_("Download all %1"), count), dl_o), { kind = "download-all" }, "author-card", "download-all")
         if not with_bio then return dl end
-        local bio = region(ListView.pill(_("Full bio"), { kind = "ghost", h = 34, s = 13, pad_x = bio_pad or 4 }), { kind = "full-bio" }, "author-card", "full-bio")
-        if bio_pad then return hstack({ gap = px(8) }, { dl, bio }) end
-        return vstack({}, { dl, space(nil, px(4)), bio })
+        if bio_pad then return hstack({ gap = px(8) }, { dl, bioButton() }) end
+        return vstack({}, { dl, space(nil, px(4)), bioButton() })
     end
     -- What the page's books take, so the bio can have the rest.
     local function blocksH()
@@ -519,7 +543,7 @@ function Pages.authorBody(m, f)
             local room = card_h - 2 * pad - 2 * MenuUI.line() - geo.top_h - px(16) - buttons_h - px(16)
             local desc_lines = a.description and bioLines(room, 18) or 0
             local bio = desc_lines >= 2 and text(a.description, { s = 13, serif = true, col = INK.g2, lines = desc_lines, w = iw, data = true }) or nil
-            card = MenuUI.card(card_w, { vstack({ w = iw, h = card_h - 2 * pad - 2 * MenuUI.line() }, { topRow(iw), bio and space(nil, px(16)) or false, bio or false, flex(px(16)), buttons(bio ~= nil) }) }, { pad = 14, vpad = 14 })
+            card = MenuUI.card(card_w, { vstack({ w = iw, h = card_h - 2 * pad - 2 * MenuUI.line() }, { topRow(iw), bio and space(nil, px(16)) or false, bio or false, flex(px(16)), has_buttons and buttons(bio ~= nil) or false }) }, { pad = 14, vpad = 14 })
         else
             local room = f.content_h - geo.card_fixed - px(16) - blocksH() - px(12)
             local desc_lines = a.description and bioLines(room, 8) or 0
@@ -530,7 +554,7 @@ function Pages.authorBody(m, f)
             end
             card_h = geo.card_fixed + (desc_lines > 0 and (px(12) + BoardMetrics.textBoxHeight(desc_lines, 13)) or 0)
             local bio = desc_lines > 0 and text(a.description, { s = 13, serif = true, col = INK.g2, lines = desc_lines, w = iw, data = true }) or nil
-            card = MenuUI.card(card_w, { vstack({ w = iw, h = card_h - 2 * pad - 2 * MenuUI.line() }, { flex(0), topRow(iw), bio and space(nil, px(12)) or false, bio or false, space(nil, px(12)), buttons(bio ~= nil), flex(0) }) }, { pad = 14, vpad = 14 })
+            card = MenuUI.card(card_w, { vstack({ w = iw, h = card_h - 2 * pad - 2 * MenuUI.line() }, { flex(0), topRow(iw), bio and space(nil, px(12)) or false, bio or false, has_buttons and space(nil, px(12)) or false, has_buttons and buttons(bio ~= nil) or false, flex(0) }) }, { pad = 14, vpad = 14 })
         end
     end
     local kids = {}
@@ -684,7 +708,7 @@ function Pages.searchBody(m, f)
         rowsFor(found, room)
         table.insert(kids, column(found, f.w))
     else
-        table.insert(kids, ListView.empty(f.w, room, { icon = "search", title = T(_("Nothing matches “%1”"), m.query or ""),
+        table.insert(kids, ListView.empty(f.w, room, m.empty or { icon = "search", title = T(_("Nothing matches “%1”"), m.query or ""),
             body = _("Check the spelling, or try fewer or different words.") }))
     end
     return vstack({ w = f.w }, kids)

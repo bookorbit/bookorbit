@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { lt, or, eq } from 'drizzle-orm';
+import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../../db';
@@ -23,7 +23,8 @@ export class OidcCleanupService {
     const [sessions, states, jtis] = await Promise.all([
       this.db
         .delete(schema.oidcSessions)
-        .where(or(lt(schema.oidcSessions.expiresAt, now), eq(schema.oidcSessions.revoked, true)))
+        // One that has a sign-in goes with that, which may still get alerts for a while. Until then the provider can end it.
+        .where(or(and(lt(schema.oidcSessions.expiresAt, now), isNull(schema.oidcSessions.sessionId)), eq(schema.oidcSessions.revoked, true)))
         .returning({ id: schema.oidcSessions.id }),
       this.db.delete(schema.oidcStates).where(lt(schema.oidcStates.expiresAt, now)).returning({ state: schema.oidcStates.state }),
       this.db.delete(schema.oidcUsedJtis).where(lt(schema.oidcUsedJtis.expiresAt, now)).returning({ jti: schema.oidcUsedJtis.jti }),

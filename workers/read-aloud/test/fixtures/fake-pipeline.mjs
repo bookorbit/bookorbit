@@ -21,6 +21,7 @@ function record(stage, context) {
       tmpdir: process.env.TMPDIR ?? null,
       scratch: process.env.STORYTELLER_SCRATCH_DIR ?? null,
       decisions: context.job.decisions,
+      omitAudio: context.job.omitAudio,
     })}\n`,
   );
 }

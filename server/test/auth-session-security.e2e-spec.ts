@@ -8,6 +8,13 @@ import { hash } from 'bcryptjs';
 import { Permission } from '@bookorbit/types';
 
 import { AppModule } from '../src/app.module';
+import {
+  PUBLIC_DEMO_BOOTSTRAP_ROUTES,
+  PUBLIC_DEMO_BROWSE_ROUTES,
+  PUBLIC_DEMO_PERSONAL_ROUTES,
+  PUBLIC_DEMO_READ_ROUTES,
+} from '../src/common/guards/public-demo.guard';
+import { authConfig } from '../src/config/config';
 import { DB } from '../src/db';
 import * as schema from '../src/db/schema';
 import { MetadataService } from '../src/modules/metadata/metadata.service';
@@ -802,6 +809,92 @@ describe('Auth session security (e2e)', () => {
       });
       expect(refreshResponse.statusCode).toBe(200);
     }, 15_000);
+  });
+
+  it('lets demo mode through only on routes the app really registers', () => {
+    const fastify = context.app.getHttpAdapter().getInstance();
+    const missing = [
+      ...PUBLIC_DEMO_BOOTSTRAP_ROUTES,
+      ...PUBLIC_DEMO_BROWSE_ROUTES,
+      ...PUBLIC_DEMO_READ_ROUTES,
+      ...PUBLIC_DEMO_PERSONAL_ROUTES,
+    ].filter((entry) => {
+      const [method, path] = entry.split(' ');
+      return !fastify.hasRoute({ method: method as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: `/api/v1/${path}` });
+    });
+    expect(missing).toEqual([]);
+  });
+
+  it('requires a fresh browser grant for demo visitors, never serves them downloads, and leaves admins their full access', async () => {
+    const { app, db } = context;
+    const { userId } = await createLocalUser(db);
+    await db.update(schema.users).set({ provisioningMethod: 'shared' }).where(eq(schema.users.id, userId));
+    await db.insert(schema.userPermissions).values({ userId, permissionName: Permission.LibraryDownload });
+    const token = randomUUID();
+    await db.insert(schema.magicAccessTokens).values({ userId, rawToken: token, tokenHash: sha256(token), label: 'Public demo test' });
+    const config = app.get<ReturnType<typeof authConfig>>(authConfig.KEY);
+    const before = { ...config };
+    const hostname = 'demo.example.org';
+    const loginUrl = '/api/v1/auth/magic-links/login';
+    const unverified = await app.inject({ method: 'POST', url: loginUrl, payload: { token } });
+    expect(unverified.statusCode).toBe(200);
+    const oldJar: CookieJar = new Map();
+    mergeCookieJar(oldJar, getSetCookieLines(unverified.headers));
+    Object.assign(config, {
+      publicDemo: true,
+      magicLinkTurnstileSiteKey: 'site',
+      magicLinkTurnstileSecretKey: 'secret',
+      magicLinkTurnstileHostname: hostname,
+    });
+    const siteverify = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ success: true, hostname, action: 'magic_link_login' }));
+    try {
+      const options = await app.inject({ url: '/api/v1/auth/login-options' });
+      expect(options.json()).toMatchObject({ publicDemo: true, allowRegistration: false });
+      expect((await app.inject({ url: '/api/v1/auth/me', headers: { cookie: cookieHeader(oldJar) } })).statusCode).toBe(401);
+      expect((await app.inject({ method: 'POST', url: loginUrl, payload: { token } })).statusCode).toBe(403);
+      const verified = await app.inject({ method: 'POST', url: loginUrl, payload: { token, turnstileToken: 'fixture' } });
+      expect(verified.statusCode).toBe(200);
+      const jar: CookieJar = new Map();
+      mergeCookieJar(jar, getSetCookieLines(verified.headers));
+      const headers = { cookie: cookieHeader(jar) };
+      expect((await app.inject({ url: '/api/v1/libraries', headers })).statusCode).toBe(200);
+      const me = (await app.inject({ url: '/api/v1/auth/me', headers })).json();
+      expect(me).toMatchObject({ publicDemo: true });
+      expect(me.permissions).not.toContain(Permission.LibraryDownload);
+      // OPDS signs in on its own, so it turns the visitor away with 401 before the guard could say 403.
+      for (const path of ['books/files/1/download', 'books/files/1/audioless-epub/download', 'opds/1/download', 'watch-downloads/files/1']) {
+        expect([401, 403], path).toContain((await app.inject({ url: '/api/v1/' + path, headers })).statusCode);
+      }
+      for (const path of ['books/files/1/serve', 'epub/1/info', 'audiobooks/1/manifest']) {
+        expect((await app.inject({ url: '/api/v1/' + path, headers })).statusCode, path).not.toBe(403);
+      }
+      const refreshed = await app.inject({ method: 'POST', url: '/api/v1/auth/refresh', headers });
+      expect(refreshed.statusCode).toBe(200);
+      expect(getSetCookieLines(refreshed.headers).some((line) => line.startsWith('__Host-bookorbit-demo='))).toBe(false);
+      mergeCookieJar(jar, getSetCookieLines(refreshed.headers));
+      expect((await app.inject({ url: '/api/v1/auth/me', headers: { cookie: cookieHeader(jar) } })).statusCode).toBe(200);
+      jar.delete('__Host-bookorbit-demo');
+      expect((await app.inject({ method: 'POST', url: '/api/v1/auth/refresh', headers: { cookie: cookieHeader(jar) } })).statusCode).toBe(401);
+      const admin = await createLocalUser(db, { password: 'DemoAdmin123' });
+      await db.update(schema.users).set({ isSuperuser: true }).where(eq(schema.users.id, admin.userId));
+      const adminSession = await login(app, admin.username, admin.password);
+      const adminHeaders = { authorization: `Bearer ${adminSession.accessToken}` };
+      const adminMe = (await app.inject({ url: '/api/v1/auth/me', headers: adminHeaders })).json();
+      expect(adminMe.permissions).toEqual(['*']);
+      expect(adminMe).not.toHaveProperty('publicDemo');
+      expect((await app.inject({ url: '/api/v1/auth/sessions', headers })).statusCode).toBe(403);
+      expect((await app.inject({ url: '/api/v1/auth/sessions', headers: adminHeaders })).statusCode).toBe(200);
+      const adminDownload = await app.inject({ url: '/api/v1/books/files/1/download', headers: adminHeaders });
+      expect([401, 403]).not.toContain(adminDownload.statusCode);
+      const siteverifyCalls = siteverify.mock.calls.filter(([input]) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        return url.endsWith('/siteverify');
+      });
+      expect(siteverifyCalls).toHaveLength(1);
+    } finally {
+      siteverify.mockRestore();
+      Object.assign(config, before);
+    }
   });
 
   describe('session revocation endpoint', () => {

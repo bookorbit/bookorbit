@@ -852,14 +852,17 @@ describe('AchievementRepository', () => {
       vi.useRealTimers();
     });
 
-    it("getMaxPagesInADay groups by the reader's local day", async () => {
+    it.each([
+      ['Pacific/Auckland', 'Pacific/Auckland'],
+      ['Asia/Calcutta', 'Asia/Kolkata'],
+    ])('getMaxPagesInADay groups by the local day for %s', async (zone, expected) => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ max_pages: 10 }] }) };
       const repo = makeRepo(db);
 
-      await repo.getMaxPagesInADay(1, null, 'Pacific/Auckland');
+      await repo.getMaxPagesInADay(1, null, zone);
 
       expect(flattenSql(db.execute.mock.calls[0]![0])).toContain('AT TIME ZONE');
-      expect(boundValues(db.execute.mock.calls[0]![0])).toContain('Pacific/Auckland');
+      expect(boundValues(db.execute.mock.calls[0]![0])).toContain(expected);
     });
 
     it('getMaxPagesInADay counts sessions kept after their file was deleted, and still leaves out manual ones', async () => {

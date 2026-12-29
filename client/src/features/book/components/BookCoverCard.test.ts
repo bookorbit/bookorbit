@@ -71,6 +71,7 @@ const mockBookCoverDisplayMode = ref('blurred-fit')
 const mockGridCardPrimaryLabel = ref('hidden')
 const mockGridCardSecondaryLabel = ref('hidden')
 const mockCardInfoMode = ref('hover-overlay')
+const mockBookCardPrimaryAction = ref('read')
 vi.mock('@/composables/useDisplaySettings', () => ({
   useDisplaySettings: () => ({
     cardOverlays: mockCardOverlays,
@@ -81,6 +82,7 @@ vi.mock('@/composables/useDisplaySettings', () => ({
     gridCardPrimaryLabel: mockGridCardPrimaryLabel,
     gridCardSecondaryLabel: mockGridCardSecondaryLabel,
     cardInfoMode: mockCardInfoMode,
+    bookCardPrimaryAction: mockBookCardPrimaryAction,
   }),
 }))
 
@@ -250,6 +252,7 @@ describe('BookCoverCard', () => {
     mockGridCardPrimaryLabel.value = 'hidden'
     mockGridCardSecondaryLabel.value = 'hidden'
     mockCardInfoMode.value = 'hover-overlay'
+    mockBookCardPrimaryAction.value = 'read'
     mockFetchAuthors.mockResolvedValue({
       items: [{ id: 7, name: 'Frank Herbert', sortName: null, bookCount: 1, lastAddedAt: '2024-01-01T00:00:00Z' }],
       total: 1,
@@ -585,11 +588,12 @@ describe('BookCoverCard', () => {
   // ── selection mode UI ─────────────────────────────────────────────────────
 
   describe('selection mode', () => {
-    it('renders selection checkbox overlay in selection mode', () => {
-      const wrapper = mountCard({ selectionMode: true })
-      // There is a selection overlay div (absolute inset-0 z-30)
-      const selectionOverlay = wrapper.find('.z-30')
-      expect(selectionOverlay.exists()).toBe(true)
+    it('offers a named selection button that emits one selection event', async () => {
+      const wrapper = mountCard({ selectionMode: true, book: makeBook({ title: 'The Orchard Clock' }) })
+      const selection = wrapper.get('button[aria-label="Select The Orchard Clock"]')
+      expect(selection.attributes('aria-pressed')).toBe('false')
+      await selection.trigger('click')
+      expect(wrapper.emitted('select')).toHaveLength(1)
     })
 
     it('shows checkmark when selected', () => {
@@ -597,6 +601,7 @@ describe('BookCoverCard', () => {
       // Check that the selection overlay has primary styling
       const selectionOverlay = wrapper.find('.z-30')
       expect(selectionOverlay.classes()).toContain('bg-primary/20')
+      expect(selectionOverlay.attributes('aria-pressed')).toBe('true')
     })
 
     it('does not show check in unselected state', () => {
@@ -695,8 +700,8 @@ describe('BookCoverCard', () => {
       mockDownloadFile.mockClear()
 
       const epubItems = wrapper.findAll('[data-testid="dropdown-item"]').filter((item) => item.text().trim() === 'EPUB e-book')
-      expect(epubItems).toHaveLength(2)
-      await epubItems[1]!.trigger('click')
+      expect(epubItems).toHaveLength(3)
+      await epubItems[2]!.trigger('click')
 
       expect(mockDownloadFile).toHaveBeenCalledWith(22)
       expect(mockExportBooks).not.toHaveBeenCalled()
@@ -711,14 +716,17 @@ describe('BookCoverCard', () => {
       await regenerate!.trigger('click')
       await flushPromises()
 
-      expect(fetchMock).toHaveBeenCalledWith('/api/v1/books/42/re-extract-cover', { method: 'POST' })
+      expect(fetchMock).toHaveBeenCalledWith('/api/v1/books/42/re-extract-cover?replaceCustom=true', expect.objectContaining({ method: 'POST' }))
       expect(mockToastError).toHaveBeenCalledWith('Could not regenerate the cover')
       expect(mockBumpVersion).not.toHaveBeenCalled()
       vi.unstubAllGlobals()
     })
 
     it('refreshes the cover after a successful regeneration', async () => {
-      vi.stubGlobal('fetch', vi.fn<() => Promise<{ ok: boolean }>>().mockResolvedValue({ ok: true }))
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<() => Promise<Response>>().mockResolvedValue(new Response(JSON.stringify({ processed: 1, updated: 1 }), { status: 201 })),
+      )
       const wrapper = mountCard({ book: makeBook({ id: 42 }) })
       const regenerate = wrapper.findAll('[data-testid="dropdown-item"]').find((item) => item.text().trim() === 'Regenerate Cover')
 
@@ -727,6 +735,30 @@ describe('BookCoverCard', () => {
 
       expect(mockBumpVersion).toHaveBeenCalledWith(42)
       expect(mockToastError).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
+
+    it('reports zero updates for the displayed audiobook slot and keeps its cover', async () => {
+      const fetchMock = vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValue(new Response(JSON.stringify({ processed: 1, updated: 0 }), { status: 201 }))
+      vi.stubGlobal('fetch', fetchMock)
+      const book = makeBook({
+        id: 42,
+        files: [makeFile({ id: 10, format: 'epub', role: 'primary' }), makeFile({ id: 11, format: 'm4b', role: 'content' })],
+      })
+      const wrapper = mountCard({ book, mediaKind: 'audiobook' })
+      const regenerate = wrapper.findAll('[data-testid="dropdown-item"]').find((item) => item.text().trim() === 'Regenerate Cover')
+
+      await regenerate!.trigger('click')
+      await flushPromises()
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/books/42/re-extract-cover?replaceCustom=true&medium=audio',
+        expect.objectContaining({ method: 'POST' }),
+      )
+      expect(mockToastError).toHaveBeenCalledWith('No usable cover could be retrieved from the file. The cover was not changed.')
+      expect(mockBumpVersion).not.toHaveBeenCalled()
       vi.unstubAllGlobals()
     })
   })
@@ -754,7 +786,8 @@ describe('BookCoverCard', () => {
       mockCardOverlays.value = ['format']
     })
 
-    it('draws an ebook-primary book as its audiobook in an audiobook grid', async () => {
+    it.each(['read', 'peek'])('opens the audiobook in an audiobook grid with the %s action', async (action) => {
+      mockBookCardPrimaryAction.value = action
       const book = dualFormatBook('epub')
       const wrapper = mountCard({ book, mediaKind: 'audiobook' })
 
@@ -764,7 +797,11 @@ describe('BookCoverCard', () => {
       expect(wrapper.getComponent({ name: 'BookCoverArtwork' }).props('isAudio')).toBe(true)
 
       await wrapper.get('[data-testid="grid-card-primary-action"]').trigger('click')
-      expect(mockRouterPush).toHaveBeenCalledWith(expect.objectContaining({ name: 'reader', params: { bookId: 42, fileId: 11 } }))
+      expect(mockRouterPush).toHaveBeenCalledWith({
+        name: 'reader',
+        params: { bookId: 42, fileId: 11 },
+        query: action === 'peek' ? { format: 'm4b', mode: 'peek' } : { format: 'm4b' },
+      })
     })
 
     it('draws an audiobook-primary book as its ebook in an ebook grid', async () => {

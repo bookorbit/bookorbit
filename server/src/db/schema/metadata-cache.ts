@@ -31,7 +31,7 @@ export const providerMetadataCache = pgTable(
   (t) => [
     index('provider_metadata_cache_ns_provider_fetched_idx').on(t.namespace, t.provider, t.fetchedAt),
     index('provider_metadata_cache_last_accessed_idx').on(t.lastAccessedAt),
-    check('provider_metadata_cache_namespace_chk', sql`${t.namespace} in ('book', 'author')`),
+    check('provider_metadata_cache_namespace_chk', sql`${t.namespace} in ('book', 'author', 'discover')`),
     check('provider_metadata_cache_operation_chk', sql`${t.operation} in ('search', 'lookup')`),
     check('provider_metadata_cache_status_chk', sql`${t.status} in ('results', 'empty', 'found', 'not_found')`),
     check('provider_metadata_cache_payload_bytes_nonnegative_chk', sql`${t.payloadBytes} >= 0`),

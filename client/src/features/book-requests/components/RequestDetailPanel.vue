@@ -11,8 +11,10 @@ import {
   isBookRequestMediaKind,
   isFulfillableBookRequestStatus,
   isGrabbableBookRequestStatus,
+  MAX_BOOK_REQUEST_NARRATOR_LENGTH,
   NO_RESOLVED_REQUEST_DESTINATION,
   Permission,
+  toRequestNarrator,
 } from '@bookorbit/types'
 import type { BookRequestItem } from '@bookorbit/types'
 import { Button } from '@/components/ui/button'
@@ -40,7 +42,7 @@ import { useBookRequestDetail } from '../composables/useBookRequestDetail'
 import { useBookRequestProgress } from '../composables/useBookRequestProgress'
 import { useCoalescedRefresh } from '../composables/useCoalescedRefresh'
 import { formatLanguageName } from '@/i18n/formatters'
-import { requestLanguageOptions, useRequestDestinationDefault } from '../composables/useRequestDestinationDefault'
+import { requestLanguageOptions, startingFolderId, useRequestDestinationDefault } from '../composables/useRequestDestinationDefault'
 import { useRequestReview } from '../composables/useRequestReview'
 import { plannedUploadFiles, requestUploadSummary, useRequestUpload } from '../composables/useRequestUpload'
 import { prefetchRequestAttempts } from '../composables/useRequestAttempts'
@@ -52,7 +54,7 @@ import { requestMediaIcon } from '../requestMedia'
 import { localizedRequestActionFailure } from '../requestActionFailure'
 import { currentRequestProgress } from '../requestPipeline'
 import { sourceDotClass } from '../sourceColors'
-import { dragCarriesFiles, pickedFromDrop, pickedFromInput, type PickedUploadFile } from '../requestUploadFiles'
+import { dragCarriesFiles, pickedFromDrop, pickedFromInput, restoreZippedEpubs, type PickedUpload } from '../requestUploadFiles'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -103,6 +105,16 @@ const languageOptions = computed(() => {
 })
 const targetLibraryId = ref<number | null>(null)
 const targetFolderId = ref<number | null>(null)
+/** Whether the approver has changed the destination since it was last worked out from the request. */
+const destinationEdited = ref(false)
+/** The narrator as the approver has edited it, null until they do so a refreshed request still shows its own. */
+const editedNarrator = ref<string | null>(null)
+const narrator = computed({
+  get: () => editedNarrator.value ?? request.value?.narrator ?? '',
+  set: (value: string) => {
+    editedNarrator.value = value
+  },
+})
 
 const requestId = computed(() => Number(route.params.id))
 const canManage = computed(() => hasPermission(Permission.ManageBookRequests))
@@ -264,6 +276,7 @@ const facts = computed<RequestFact[]>(() => {
     label: t('bookRequests.detail.language'),
     value: row.language ? formatLanguageName(row.language) : t('bookRequests.detail.languageAny'),
   })
+  if (row.narrator) rows.push({ key: 'narrator', label: t('bookRequests.detail.narrator'), value: row.narrator })
   if (row.seriesName) rows.push({ key: 'series', label: t('bookRequests.detail.series'), value: row.seriesName })
   const isbn = row.isbn13 ?? row.isbn10
   if (isbn) rows.push({ key: 'isbn', label: t('bookRequests.detail.isbn'), value: isbn, numeric: true })
@@ -375,6 +388,10 @@ const confirmLabel = computed(() => t(CONFIRM_COPY[confirming.value ?? 'cancel']
 
 const selectedLibrary = computed(() => libraries.value.find((library) => library.id === targetLibraryId.value) ?? null)
 const folders = computed(() => selectedLibrary.value?.folders ?? [])
+const savedLibraryOutsidePicker = computed(() => {
+  const id = request.value?.targetLibraryId
+  return id != null && !libraries.value.some((library) => library.id === id) ? id : null
+})
 
 onMounted(async () => {
   await fetchRequest(requestId.value)
@@ -459,6 +476,7 @@ watch(requestId, async (id) => {
   fulfilOpen.value = false
   seeding.value = null
   decisionNote.value = ''
+  editedNarrator.value = null
   resetReview()
 
   // Switching between the halves of a pair: both are already loaded, so they trade places at once
@@ -507,41 +525,54 @@ watch(
 
 // Libraries can land after the panel has rendered, and an untouched picker still needs them.
 watch(libraries, () => {
-  if (targetLibraryId.value === null) resetDestination()
+  if (!destinationEdited.value) resetDestination()
+})
+
+/** The medium this request is for, unless it is a retired one that has no instance default. */
+const requestMediaKind = computed(() => {
+  const kind = request.value?.mediaKind
+  return kind && isBookRequestMediaKind(kind) ? kind : undefined
 })
 
 /** What approving without touching this would do, which is the instance default for its medium. */
-const unpickedDestinationLabel = computed(() => {
-  const kind = request.value?.mediaKind
-  const fallback = kind && isBookRequestMediaKind(kind) ? instanceDefaultFor(kind) : NO_RESOLVED_REQUEST_DESTINATION
-  return fallback.libraryName === null
+const unpickedDestination = computed(() => (requestMediaKind.value ? instanceDefaultFor(requestMediaKind.value) : NO_RESOLVED_REQUEST_DESTINATION))
+
+const unpickedDestinationLabel = computed(() =>
+  unpickedDestination.value.libraryName === null
     ? t('bookRequests.detail.destinationLibraryPlaceholder')
-    : t('bookRequests.search.libraryDefault', { library: fallback.libraryName })
+    : t('bookRequests.search.libraryDefault', { library: unpickedDestination.value.libraryName }),
+)
+
+// The instance default can land after the destination was first worked out, and an approver who has
+// not changed anything yet should see it applied rather than the library's first folder.
+watch(unpickedDestination, () => {
+  if (!destinationEdited.value) resetDestination()
 })
 
 /** What the request already carries, or the only library there is. */
 function resetDestination() {
   const carried = { libraryId: request.value?.targetLibraryId ?? null, folderId: request.value?.targetFolderId ?? null }
-  const destination = resolveDestination(libraries.value, carried)
+  const destination = resolveDestination(libraries.value, carried, requestMediaKind.value)
   targetLibraryId.value = destination.libraryId
   targetFolderId.value = destination.folderId
-}
-
-function firstFolderId(libraryId: number | null): number | null {
-  if (libraryId === null) return null
-  return libraries.value.find((library) => library.id === libraryId)?.folders?.[0]?.id ?? null
+  destinationEdited.value = false
 }
 
 function handleLibraryChange(event: Event) {
   const value = Number((event.target as HTMLSelectElement).value)
   targetLibraryId.value = Number.isInteger(value) && value > 0 ? value : null
-  // A folder from the library we just left would file the book back into it.
-  targetFolderId.value = firstFolderId(targetLibraryId.value)
+  if (targetLibraryId.value !== null && targetLibraryId.value === request.value?.targetLibraryId) {
+    resetDestination()
+    return
+  }
+  targetFolderId.value = startingFolderId(libraries.value, targetLibraryId.value, unpickedDestination.value)
+  destinationEdited.value = true
 }
 
 function handleFolderChange(event: Event) {
   const value = Number((event.target as HTMLSelectElement).value)
   targetFolderId.value = Number.isInteger(value) && value > 0 ? value : null
+  destinationEdited.value = true
 }
 
 /** A load that failed once otherwise leaves closing and reopening the drawer as the only retry. */
@@ -606,11 +637,16 @@ function applyUpdate(outcome: ActionOutcome, failureKey: string): boolean {
 
 async function approveRequest(): Promise<boolean> {
   if (!request.value || targetLibraryId.value === null) return false
-  const outcome = await actions.approve(request.value.id, {
+  const { id } = request.value
+  // Read before anything is awaited, so moving on to the next request cannot change this one's answer.
+  const decision = {
     decisionNote: decisionNote.value.trim() || undefined,
     targetLibraryId: targetLibraryId.value,
     targetFolderId: targetFolderId.value ?? undefined,
-  })
+  }
+  if (!(await saveNarrator(request.value))) return false
+
+  const outcome = await actions.approve(id, decision)
   if (!applyUpdate(outcome, 'bookRequests.errors.approveFailed')) return false
   toast.success(t('bookRequests.toasts.approved'))
   return true
@@ -635,6 +671,15 @@ async function handleLanguageChange(event: Event) {
     return
   }
   toast.success(t('bookRequests.toasts.languageChanged'))
+}
+
+/** Stored ahead of the approval, which can start the automatic search the moment it lands. */
+async function saveNarrator(current: BookRequestItem): Promise<boolean> {
+  const wanted = toRequestNarrator(narrator.value)
+  if (current.mediaKind !== 'audiobook' || wanted === current.narrator) return true
+
+  const outcome = await actions.setNarrator(current.id, wanted)
+  return applyUpdate(outcome, 'bookRequests.errors.narratorChangeFailed')
 }
 
 function handleApprove() {
@@ -759,14 +804,31 @@ function handleAddMissing() {
   openPicker('resume')
 }
 
-async function takeFiles(picked: PickedUploadFile[], purpose: PickPurpose) {
-  const current = request.value
-  if (!current || picked.length === 0) return
+/** The request whose files are being read. Packing a large EPUB folder takes long enough to notice. */
+const readingFor = ref<number | null>(null)
+const readingFiles = computed(() => readingFor.value !== null && readingFor.value === request.value?.id)
+
+/** Reading takes a moment, in which the drawer may step to another request, so the files keep the one they were given to. */
+async function takeFiles(reading: Promise<PickedUpload>, purpose: PickPurpose) {
+  const id = request.value?.id
+  if (id === undefined) return
+  readingFor.value = id
+  let picked: PickedUpload
+  try {
+    picked = await reading
+  } finally {
+    if (readingFor.value === id) readingFor.value = null
+  }
+  const { files, unreadable } = picked
+  if (unreadable.length > 0) toast.error(t('bookRequests.upload.unreadable', { names: unreadable.join(', ') }))
+  if (files.length === 0) return
   if (purpose === 'resume') {
-    if (uploads.resume(current.id, picked) === 0) toast.error(t('bookRequests.upload.noneMatched'))
+    if (uploads.resume(id, files) === 0) toast.error(t('bookRequests.upload.noneMatched'))
     return
   }
-  await uploads.pick(current.id, picked, { append: purpose === 'append' })
+  // Files given while these were being read are staged by now, and must not be replaced.
+  const staged = (uploads.stateFor(id)?.picked.length ?? 0) > 0
+  await uploads.pick(id, files, { append: purpose === 'append' || staged })
 }
 
 async function handleFilesPicked(event: Event) {
@@ -774,7 +836,10 @@ async function handleFilesPicked(event: Event) {
   const picked = input.files ? pickedFromInput(input.files) : []
   // Cleared, so picking the same file again after clearing it still fires a change.
   input.value = ''
-  await takeFiles(picked, pickPurpose.value)
+  await takeFiles(
+    restoreZippedEpubs(picked).then((files) => ({ files, unreadable: [] })),
+    pickPurpose.value,
+  )
 }
 
 function handleDragEnter(event: DragEvent) {
@@ -798,7 +863,7 @@ async function handleDrop(event: DragEvent) {
   const purpose = dropPurpose.value
   if (!purpose || !event.dataTransfer || !dragCarriesFiles(event)) return
   event.preventDefault()
-  await takeFiles(await pickedFromDrop(event.dataTransfer), purpose)
+  await takeFiles(pickedFromDrop(event.dataTransfer), purpose)
 }
 
 async function handleStartUpload() {
@@ -1100,6 +1165,9 @@ async function handleFileAnyway() {
                   <!-- Names the instance default, so an approver can see where a request that
                      chose nowhere would land rather than guessing from an empty select. -->
                   <option value="">{{ unpickedDestinationLabel }}</option>
+                  <option v-if="savedLibraryOutsidePicker !== null" :value="savedLibraryOutsidePicker">
+                    {{ t('bookRequests.detail.keepDestination') }}
+                  </option>
                   <option v-for="library in libraries" :key="library.id" :value="library.id">{{ library.name }}</option>
                 </select>
               </div>
@@ -1115,6 +1183,19 @@ async function handleFileAnyway() {
                   <option value="">{{ t('bookRequests.detail.languageAny') }}</option>
                   <option v-for="option in languageOptions" :key="option.code" :value="option.code">{{ option.name }}</option>
                 </select>
+              </div>
+
+              <div v-if="request?.mediaKind === 'audiobook'" class="grid min-w-0 gap-1.5 @min-[30rem]:col-span-2">
+                <label for="request-narrator" class="text-xs font-medium text-foreground">{{ t('bookRequests.detail.narratorLabel') }}</label>
+                <input
+                  id="request-narrator"
+                  v-model="narrator"
+                  type="text"
+                  autocomplete="off"
+                  :maxlength="MAX_BOOK_REQUEST_NARRATOR_LENGTH"
+                  class="h-9 w-full rounded-sm border border-input bg-background px-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                  :placeholder="t('bookRequests.search.narratorAny')"
+                />
               </div>
 
               <div v-if="folders.length > 1" class="grid min-w-0 gap-1.5 @min-[30rem]:col-span-2">
@@ -1196,18 +1277,23 @@ async function handleFileAnyway() {
       </div>
 
       <div
-        v-if="dragDepth > 0"
+        v-if="dragDepth > 0 || readingFiles"
         class="pointer-events-none absolute inset-2.5 z-[5] grid place-items-center rounded-[calc(var(--radius)+4px)] border-2 border-dashed border-[color-mix(in_oklab,var(--primary)_65%,transparent)] bg-[color-mix(in_oklab,var(--primary)_9%,color-mix(in_oklab,var(--background)_82%,transparent))] backdrop-blur-[2px]"
         aria-hidden="true"
       >
         <div class="grid max-w-[340px] justify-items-center gap-1.5 p-6 text-center">
           <span class="mb-1 grid size-11 place-items-center rounded-lg bg-[color-mix(in_oklab,var(--primary)_14%,transparent)] text-primary">
-            <Upload :size="22" />
+            <Loader2 v-if="readingFiles" :size="22" class="animate-spin motion-reduce:animate-none" />
+            <Upload v-else :size="22" />
           </span>
-          <p class="text-[15px] font-semibold text-foreground">{{ t('bookRequests.upload.drop.title') }}</p>
-          <p class="text-[13px] leading-[1.45] text-muted-foreground">{{ t('bookRequests.upload.drop.body') }}</p>
+          <p v-if="readingFiles" class="text-[15px] font-semibold text-foreground">{{ t('bookRequests.upload.planning') }}</p>
+          <template v-else>
+            <p class="text-[15px] font-semibold text-foreground">{{ t('bookRequests.upload.drop.title') }}</p>
+            <p class="text-[13px] leading-[1.45] text-muted-foreground">{{ t('bookRequests.upload.drop.body') }}</p>
+          </template>
         </div>
       </div>
+      <p class="sr-only" role="status">{{ readingFiles ? t('bookRequests.upload.planning') : '' }}</p>
     </div>
 
     <input ref="fileInput" type="file" multiple class="hidden" tabindex="-1" aria-hidden="true" @change="handleFilesPicked" />

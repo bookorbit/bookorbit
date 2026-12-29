@@ -1,6 +1,7 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { storage } from '@/services/storage'
 import { createUuid } from '@/lib/uuid'
+import type { ViewScopeId } from '@/lib/view-scope'
 import type { GroupRule, SortSpec, TableLayoutState, TableViewType } from '@bookorbit/types'
 
 /**
@@ -35,7 +36,7 @@ type SaveSavedViewInput = {
   filter?: GroupRule
 }
 
-function savedViewsStorageKey(viewType: TableViewType, scopeId: number | null | undefined): string {
+function savedViewsStorageKey(viewType: TableViewType, scopeId: ViewScopeId | null | undefined): string {
   return `bookorbit:savedViews:${viewType}:${scopeId ?? 'shared'}`
 }
 
@@ -94,7 +95,7 @@ function createSnapshot(input: SaveSavedViewInput): SavedView | null {
   }
 }
 
-export function useSavedViews(viewType: TableViewType, scopeId: Readonly<Ref<number | null>>) {
+export function useSavedViews(viewType: TableViewType, scopeId: Readonly<Ref<ViewScopeId | null>>) {
   const savedViews = ref<SavedView[]>([])
 
   function loadSavedViews() {

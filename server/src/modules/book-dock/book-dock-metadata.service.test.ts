@@ -135,6 +135,7 @@ describe('BookDockMetadataService', () => {
       },
       coverPath: '/book-dock/covers/7.jpg',
       status: 'ready',
+      unfinishedReads: 0,
     });
     expect(mockMkdir).toHaveBeenCalledWith('/book-dock/covers', { recursive: true });
     expect(mockWriteFile).toHaveBeenCalledWith('/book-dock/covers/7.jpg', Buffer.from('cover-bytes'));
@@ -151,6 +152,7 @@ describe('BookDockMetadataService', () => {
       embeddedMetadata: {},
       coverPath: null,
       status: 'ready',
+      unfinishedReads: 0,
     });
     expect(mockMkdir).not.toHaveBeenCalled();
     expect(mockWriteFile).not.toHaveBeenCalled();
@@ -186,6 +188,7 @@ describe('BookDockMetadataService', () => {
       }),
       coverPath: null,
       status: 'ready',
+      unfinishedReads: 0,
     });
   });
 
@@ -199,6 +202,7 @@ describe('BookDockMetadataService', () => {
     expect(repo.update).toHaveBeenNthCalledWith(2, 10, {
       status: 'error',
       errorMessage: 'parser failed',
+      unfinishedReads: 0,
     });
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('errorClass=TypeError'));
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('error="parser failed"'));
@@ -213,6 +217,7 @@ describe('BookDockMetadataService', () => {
     expect(repo.update).toHaveBeenNthCalledWith(2, 11, {
       status: 'error',
       errorMessage: 'disk full',
+      unfinishedReads: 0,
     });
   });
 });

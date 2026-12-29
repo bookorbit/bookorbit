@@ -3,9 +3,11 @@ import { BadRequestException } from '@nestjs/common';
 import {
   COMMUNITY_RATING_PROVIDER_KEYS,
   CUSTOM_FIELD_TYPE_OPERATORS,
+  CAWPILE_RULE_FIELDS,
   FIELD_OPERATORS,
   RULE_OPERATORS,
   customRuleField,
+  isCawpileRuleField,
   type CustomMetadataFieldType,
   type RuleField,
   type RuleOperator,
@@ -26,6 +28,11 @@ import { validateGroupRule, groupRuleSchema } from './group-rule.validator';
 const DATE_FIELDS: RuleField[] = ['addedAt', 'startedAt', 'finishedAt', 'publishedDate'];
 
 function validRuleValue(operator: RuleOperator, field: RuleField): { value?: unknown; valueTo?: unknown } {
+  if (isCawpileRuleField(field) && operator !== 'isEmpty' && operator !== 'isNotEmpty') {
+    if (field === 'cawpileKind') return { value: 'fiction' };
+    const [value, valueTo] = field === 'cawpileScore' ? [7.5, 8.6] : [8, 9];
+    return operator === 'between' ? { value, valueTo } : { value };
+  }
   switch (operator) {
     case 'isEmpty':
     case 'isNotEmpty':
@@ -653,5 +660,74 @@ describe('custom metadata field rules', () => {
 
   it('rejects a provider on a custom field rule', () => {
     expect(() => validate({ operator: 'contains', value: 'signed', provider: 'any' })).toThrow(BadRequestException);
+  });
+});
+
+describe('CAWPILE rules', () => {
+  const SLOT_FIELDS = CAWPILE_RULE_FIELDS.filter((field) => field !== 'cawpileScore' && field !== 'cawpileKind');
+
+  function validate(rule: Record<string, unknown>) {
+    return validateGroupRule({ type: 'group', join: 'AND', rules: [{ type: 'rule', ...rule }] });
+  }
+
+  it.each(SLOT_FIELDS)('accepts whole numbers from 1 to 10 on %s', (field) => {
+    expect(() => validate({ field, operator: 'gte', value: 8 })).not.toThrow();
+    expect(() => validate({ field, operator: 'eq', value: 1 })).not.toThrow();
+    expect(() => validate({ field, operator: 'between', value: 1, valueTo: 10 })).not.toThrow();
+    expect(() => validate({ field, operator: 'isEmpty' })).not.toThrow();
+    expect(() => validate({ field, operator: 'isNotEmpty' })).not.toThrow();
+  });
+
+  it.each(SLOT_FIELDS)('refuses slot values that are not whole numbers from 1 to 10 on %s', (field) => {
+    for (const value of [0, 11, 8.5, -1, '8', [8], undefined]) {
+      expect(() => validate({ field, operator: 'gte', value }), `value ${JSON.stringify(value)}`).toThrow(BadRequestException);
+    }
+  });
+
+  it('accepts score values with at most one decimal place', () => {
+    for (const value of [1, 7, 8.6, 9.9, 10]) {
+      expect(() => validate({ field: 'cawpileScore', operator: 'gte', value }), `value ${value}`).not.toThrow();
+    }
+    expect(() => validate({ field: 'cawpileScore', operator: 'between', value: 7, valueTo: 8.9 })).not.toThrow();
+  });
+
+  it('refuses score values outside 1 to 10, with two decimals, or not a number', () => {
+    for (const value of [0.9, 10.1, 8.65, 1.0000000000000002, '8.6', [8.6], undefined]) {
+      expect(() => validate({ field: 'cawpileScore', operator: 'lt', value }), `value ${JSON.stringify(value)}`).toThrow(BadRequestException);
+    }
+  });
+
+  it.each(['cawpileScore', 'cawpileC'])('refuses a %s between without both ends', (field) => {
+    expect(() => validate({ field, operator: 'between', value: 7 })).toThrow(BadRequestException);
+    expect(() => validate({ field, operator: 'between', valueTo: 9 })).toThrow(BadRequestException);
+    expect(() => validate({ field, operator: 'between', value: 7, valueTo: '9' })).toThrow(BadRequestException);
+    expect(() => validate({ field, operator: 'between', value: 7, valueTo: 11 })).toThrow(BadRequestException);
+  });
+
+  it('accepts a kind of fiction or nonfiction', () => {
+    expect(() => validate({ field: 'cawpileKind', operator: 'eq', value: 'fiction' })).not.toThrow();
+    expect(() => validate({ field: 'cawpileKind', operator: 'notEq', value: 'nonfiction' })).not.toThrow();
+  });
+
+  it('refuses any other kind', () => {
+    for (const value of ['Fiction', 'non-fiction', '', ['fiction'], 1, undefined]) {
+      expect(() => validate({ field: 'cawpileKind', operator: 'eq', value }), `value ${JSON.stringify(value)}`).toThrow(BadRequestException);
+    }
+  });
+
+  it('refuses operators the released apps do not know for these fields', () => {
+    expect(() => validate({ field: 'cawpileKind', operator: 'isEmpty' })).toThrow(BadRequestException);
+    expect(() => validate({ field: 'cawpileKind', operator: 'includesAny', value: ['fiction'] })).toThrow(BadRequestException);
+    expect(() => validate({ field: 'cawpileScore', operator: 'includesAny', value: [8] })).toThrow(BadRequestException);
+    expect(() => validate({ field: 'cawpileE', operator: 'withinLast', value: 8 })).toThrow(BadRequestException);
+  });
+
+  it('refuses a provider on a CAWPILE rule', () => {
+    expect(() => validate({ field: 'cawpileScore', operator: 'gte', value: 8, provider: 'any' })).toThrow(BadRequestException);
+  });
+
+  it('keeps accepting the values it accepted before on the star rating rule', () => {
+    expect(() => validate({ field: 'rating', operator: 'gte', value: 4.5 })).not.toThrow();
+    expect(() => validate({ field: 'rating', operator: 'eq', value: '4' })).not.toThrow();
   });
 });

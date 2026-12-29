@@ -3,7 +3,7 @@ import { Inject, Injectable, InternalServerErrorException, Logger, Optional } fr
 import { SQL, and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import type { GroupRule } from '@bookorbit/types';
+import type { GroupRule, PublishedDatePrecision, SeriesKind } from '@bookorbit/types';
 import { DB } from '../../../db/db.module';
 import * as schema from '../../../db/schema';
 import { mapWithConcurrency } from '../../../common/utils/batch.utils';
@@ -141,6 +141,8 @@ export interface KoboBookEntry {
   isbn: string | null;
   seriesName: string | null;
   seriesIndex: string | null;
+  seriesKind: SeriesKind | null;
+  publishedDatePrecision: PublishedDatePrecision | null;
   fileFormat: string;
   fileSizeBytes: number | null;
   fileHash: string | null;
@@ -160,6 +162,27 @@ export interface KoboBookEntry {
  */
 function deliverySizeBytes(row: { fileSizeBytes: number | null; fileMediaOverlayAvailable: boolean | null }): number | null {
   return row.fileMediaOverlayAvailable ? null : row.fileSizeBytes;
+}
+
+/**
+ * A device orders a series by `NumberFloat`. Issue numbers start again every volume and many magazines
+ * have none, so an issue takes its date: 2024.0316, or 2024.03 for a month.
+ */
+function koboSeries(book: KoboBookEntry) {
+  if (!book.seriesName) return { Id: '', Name: '', Number: '', NumberFloat: 0.0 };
+  const order = book.seriesKind === 'periodical' ? issueDateNumber(book) : null;
+  return {
+    Id: `${book.seriesKind === 'periodical' ? 'magazine' : 'series'}_${book.seriesName}`,
+    Name: book.seriesName,
+    Number: book.seriesIndex ?? order ?? '1',
+    NumberFloat: order !== null ? Number(order) : book.seriesIndex != null ? Number(book.seriesIndex) : 1.0,
+  };
+}
+
+function issueDateNumber({ publishedDate, publishedYear, publishedDatePrecision }: KoboBookEntry): string | null {
+  if (!publishedDate) return publishedYear ? String(publishedYear) : null;
+  const [year, month, day] = publishedDate.split('-');
+  return `${year}.${month}${publishedDatePrecision === 'month' ? '' : day}`;
 }
 
 @Injectable()
@@ -1090,14 +1113,7 @@ export class KoboSyncService {
         ? new Date(Date.UTC(book.publishedYear, 0, 1)).toISOString()
         : null;
     const publisher = book.publisher ? { Name: book.publisher, Imprint: book.publisher } : null;
-    const series = book.seriesName
-      ? {
-          Id: `series_${book.seriesName}`,
-          Name: book.seriesName,
-          Number: book.seriesIndex ?? '1',
-          NumberFloat: book.seriesIndex != null ? Number(book.seriesIndex) : 1.0,
-        }
-      : { Id: '', Name: '', Number: '', NumberFloat: 0.0 };
+    const series = koboSeries(book);
 
     return {
       CrossRevisionId: id,
@@ -1461,6 +1477,8 @@ export class KoboSyncService {
         publisher: schema.bookMetadata.publisher,
         publishedDate: schema.bookMetadata.publishedDate,
         publishedYear: schema.bookMetadata.publishedYear,
+        publishedDatePrecision: schema.bookMetadata.publishedDatePrecision,
+        seriesKind: schema.bookSeries.kind,
         language: schema.bookMetadata.language,
         isbn10: schema.bookMetadata.isbn10,
         isbn13: schema.bookMetadata.isbn13,
@@ -1479,6 +1497,7 @@ export class KoboSyncService {
       .from(schema.books)
       .innerJoin(schema.bookFiles, eq(schema.bookFiles.id, schema.books.primaryFileId))
       .leftJoin(schema.bookMetadata, eq(schema.bookMetadata.bookId, schema.books.id))
+      .leftJoin(schema.bookSeries, eq(schema.bookSeries.id, schema.bookMetadata.seriesId))
       .where(and(whereClause, inArray(schema.books.id, uniqueBookIds)));
 
     if (rows.length === 0) return new Map();
@@ -1543,6 +1562,8 @@ export class KoboSyncService {
         isbn,
         seriesName: row.seriesName,
         seriesIndex: row.seriesIndex,
+        seriesKind: row.seriesKind,
+        publishedDatePrecision: row.publishedDatePrecision,
         fileFormat: row.fileFormat ?? 'epub',
         fileSizeBytes: row.fileSizeBytes,
         fileHash: row.fileHash,

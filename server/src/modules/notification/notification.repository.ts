@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import { NOTIFICATION_TYPE_META, NotificationType } from '@bookorbit/types';
+import { NOTIFICATION_TYPE_META, NotificationType, isProblemSeverity } from '@bookorbit/types';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
 import { notifications, users, userPermissions, userLibraryAccess } from '../../db/schema';
@@ -11,6 +11,12 @@ import type { NewNotification, Notification } from '../../db/schema';
 type Db = NodePgDatabase<typeof schema>;
 
 const BOOK_REQUEST_NOTIFICATION_TYPES = Object.values(NotificationType).filter((type) => NOTIFICATION_TYPE_META[type]?.category === 'bookRequests');
+const PROBLEM_NOTIFICATION_TYPES = Object.values(NotificationType).filter((type) => isProblemSeverity(NOTIFICATION_TYPE_META[type].severity));
+
+export interface NotificationClearFilter {
+  readOnly?: boolean;
+  updatedThrough?: Date;
+}
 
 @Injectable()
 export class NotificationRepository {
@@ -36,9 +42,12 @@ export class NotificationRepository {
       .returning();
   }
 
-  async findByUser(userId: number, limit: number, offset: number): Promise<{ items: Notification[]; total: number }> {
+  async findByUser(userId: number, limit: number, offset: number, needsAttention = false): Promise<{ items: Notification[]; total: number }> {
     const requestCondition = await this.requestVisibilityCondition(userId);
-    const condition = and(eq(notifications.userId, userId), requestCondition);
+    const attentionCondition = needsAttention
+      ? and(eq(notifications.read, false), inArray(notifications.type, PROBLEM_NOTIFICATION_TYPES))
+      : undefined;
+    const condition = and(eq(notifications.userId, userId), requestCondition, attentionCondition);
     const [items, [{ value: total }]] = await Promise.all([
       this.db
         .select()
@@ -90,9 +99,12 @@ export class NotificationRepository {
     return (result.rowCount ?? 0) > 0;
   }
 
-  async deleteAllForUser(userId: number): Promise<number> {
+  async deleteAllForUser(userId: number, { readOnly, updatedThrough }: NotificationClearFilter = {}): Promise<number> {
     const requestCondition = await this.requestVisibilityCondition(userId);
-    const result = await this.db.delete(notifications).where(and(eq(notifications.userId, userId), requestCondition));
+    // Stored times carry microseconds and the one sent back is cut to milliseconds, hence the extra one.
+    const seenCondition = updatedThrough ? lt(notifications.updatedAt, new Date(updatedThrough.getTime() + 1)) : undefined;
+    const readCondition = readOnly ? eq(notifications.read, true) : undefined;
+    const result = await this.db.delete(notifications).where(and(eq(notifications.userId, userId), requestCondition, readCondition, seenCondition));
     return result.rowCount ?? 0;
   }
 

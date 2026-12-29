@@ -287,6 +287,23 @@ describe('Migration Calibre-Web Automated stopped snapshot (e2e)', { timeout: 30
   }
 
   async function assertImportedState(): Promise<void> {
+    const [cedarSort] = await ctx.db
+      .select({
+        sortTitle: schema.bookMetadata.sortTitle,
+        sortTitleSource: schema.bookMetadata.sortTitleSource,
+        sortName: schema.bookSeries.sortName,
+        sortNameSource: schema.bookSeries.sortNameSource,
+      })
+      .from(schema.bookMetadata)
+      .innerJoin(schema.bookSeries, eq(schema.bookSeries.id, schema.bookMetadata.seriesId))
+      .where(eq(schema.bookMetadata.bookId, scenario.targetBooks.cedar.bookId));
+    expect(cedarSort).toEqual({
+      sortTitle: 'Signal, Cedar',
+      sortTitleSource: 'embedded',
+      sortName: 'Signal Cycle, The',
+      sortNameSource: 'embedded',
+    });
+
     const readingRows = await ctx.db
       .select()
       .from(schema.readingProgress)

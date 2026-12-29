@@ -1,10 +1,12 @@
-import { eq, inArray } from 'drizzle-orm';
+import type { ReadingDayResponse } from '@bookorbit/types';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import * as schema from '../src/db/schema';
 import { AudiobookshelfSourceAdapter } from '../src/modules/migration/adapters/audiobookshelf/audiobookshelf-source.adapter';
 import type { AudiobookshelfConnectionConfig } from '../src/modules/migration/adapters/audiobookshelf/audiobookshelf-connection-config';
-import { assertNoIntegrityViolations } from './e2e/app-harness';
+import { assertNoIntegrityViolations, closeE2EContext, createE2EContext } from './e2e/app-harness';
 import {
+  absJson,
   apiJson,
   buildBackupConnectionConfig,
   closeMigrationAudiobookshelfE2EContext,
@@ -19,6 +21,9 @@ import {
   type AudiobookshelfMigrationScenario,
 } from './e2e/migration-audiobookshelf/migration-audiobookshelf-fixture-builder';
 
+const PLAYBACK_ID = '00000000-0000-4000-8000-000000002665';
+const PLAYBACK_DAY = '2025-02-12';
+
 describe('Migration Audiobookshelf live and backup (e2e)', { timeout: 300_000 }, () => {
   let ctx: MigrationAudiobookshelfE2EContext;
   let scenario: AudiobookshelfMigrationScenario;
@@ -27,6 +32,23 @@ describe('Migration Audiobookshelf live and backup (e2e)', { timeout: 300_000 },
   beforeAll(async () => {
     ctx = await createMigrationAudiobookshelfE2EContext(createAudiobookshelfMediaFixtures);
     scenario = await seedAudiobookshelfMigrationScenario(ctx);
+    await absJson(ctx.audiobookshelf, {
+      method: 'POST',
+      path: '/api/session/local',
+      token: scenario.sourceUsers.maya.token,
+      payload: {
+        id: PLAYBACK_ID,
+        libraryItemId: scenario.sourceItems.northbound.id,
+        mediaType: 'book',
+        startedAt: Date.parse(`${PLAYBACK_DAY}T12:00:00Z`),
+        updatedAt: Date.parse(`${PLAYBACK_DAY}T12:00:30Z`),
+        startTime: 0,
+        currentTime: 30,
+        timeListening: 30,
+        playMethod: 2,
+        mediaPlayer: 'test',
+      },
+    });
   }, 150_000);
 
   afterEach((taskContext) => {
@@ -134,6 +156,9 @@ describe('Migration Audiobookshelf live and backup (e2e)', { timeout: 300_000 },
     const liveExport = await adapter.exportData(scenario.apiConnectionConfig as AudiobookshelfConnectionConfig);
     const backupExport = await adapter.exportData(backupConfig as AudiobookshelfConnectionConfig);
     expect(canonicalizeExport(backupExport)).toEqual(canonicalizeExport(liveExport));
+    expect(liveExport.readingSessions).toEqual([
+      expect.objectContaining({ sourceSessionId: PLAYBACK_ID, bookType: 'AUDIOBOOK', durationSeconds: 30 }),
+    ]);
 
     await ctx.db.insert(schema.userBookStatus).values([
       {
@@ -199,8 +224,12 @@ describe('Migration Audiobookshelf live and backup (e2e)', { timeout: 300_000 },
     );
 
     await assertImportedState();
+    const playback = await loadImportedPlayback();
+    expect(playback).toMatchObject({ bookFileId: scenario.targetBooks.northbound.fileIds[1], sessionType: 'listen', durationSeconds: 30 });
+    await assertPlaybackStatistics();
     const countsAfterFirstRun = await loadStateCounts();
 
+    await ctx.db.update(schema.readingSessions).set({ sessionType: 'read' }).where(eq(schema.readingSessions.id, playback.id));
     const repeated = await apiJson<{ id: number }>(ctx, {
       method: 'POST',
       url: '/api/v1/migration/runs/live',
@@ -210,6 +239,7 @@ describe('Migration Audiobookshelf live and backup (e2e)', { timeout: 300_000 },
     expect(repeated.statusCode).toBe(201);
     expect((await waitForMigrationToFinish(ctx, repeated.body.id)).progress.run.state).toBe('completed');
     expect(await loadStateCounts()).toEqual(countsAfterFirstRun);
+    expect(await loadImportedPlayback()).toEqual(playback);
     await assertImportedState();
 
     const backupSource = await createSource('Backup Audiobookshelf', backupConfig);
@@ -227,6 +257,88 @@ describe('Migration Audiobookshelf live and backup (e2e)', { timeout: 300_000 },
     expect(backupPlan.summary.perUserPreview).toEqual(livePlan.summary.perUserPreview);
     await assertNoIntegrityViolations(ctx.db);
   });
+
+  it('repairs legacy playback on startup while preserving other session types', async () => {
+    const { readingSessions, appSettings } = schema;
+    const userId = scenario.targetUsers.theo.id;
+    const {
+      bookId,
+      fileIds: [epubId, audioId],
+    } = scenario.targetBooks.northbound;
+    const legacy = [
+      { sessionId: 'audiobookshelf:rs:legacy-audio', bookFileId: audioId, sessionType: 'read', source: 'web' },
+      { sessionId: 'audiobookshelf:rs:legacy-unmatched', bookFileId: null, sessionType: 'read', source: 'web' },
+      { sessionId: 'audiobookshelf:rs:already-correct', bookFileId: audioId, sessionType: 'listen', source: 'web' },
+      { sessionId: 'audiobookshelf:rs:explicit-tts', bookFileId: audioId, sessionType: 'tts', source: 'web' },
+      { sessionId: 'audiobookshelf:rs:ebook', bookFileId: epubId, sessionType: 'read', source: 'web' },
+      { sessionId: 'audiobookshelf:rs:native', bookFileId: audioId, sessionType: 'read', source: 'ios' },
+      { sessionId: 'booklore:rs:ebook', bookFileId: epubId, sessionType: 'read', source: 'web' },
+      { sessionId: 'web-tts', bookFileId: epubId, sessionType: 'tts', source: 'web' },
+    ] as const;
+    const [audio, unmatched] = legacy;
+    const sessionIds = legacy.map(({ sessionId }) => sessionId);
+    const startedAt = new Date('2025-02-13T12:00:00Z');
+    const endedAt = new Date('2025-02-13T12:00:30Z');
+    const fields = { userId, bookId, startedAt, endedAt, durationSeconds: 30, endProgress: 25 };
+    const before = await ctx.db
+      .insert(readingSessions)
+      .values(legacy.map((row) => ({ ...row, ...fields })))
+      .returning();
+    const marker = eq(appSettings.key, 'audiobookshelf_session_type_repair_v1');
+    await ctx.db.delete(appSettings).where(marker);
+
+    const restarted = await createE2EContext({ isolateAppData: true });
+    try {
+      const after = await restarted.db
+        .select()
+        .from(readingSessions)
+        .where(and(eq(readingSessions.userId, userId), inArray(readingSessions.sessionId, sessionIds)));
+      expect(after).toHaveLength(before.length);
+      expect(after).toEqual(
+        expect.arrayContaining(
+          before.map((row) => ({
+            ...row,
+            sessionType: row.sessionId === audio.sessionId || row.sessionId === unmatched.sessionId ? 'listen' : row.sessionType,
+          })),
+        ),
+      );
+      expect(await restarted.db.select().from(appSettings).where(marker)).toHaveLength(1);
+    } finally {
+      await closeE2EContext(restarted);
+      await ctx.db.delete(readingSessions).where(and(eq(readingSessions.userId, userId), inArray(readingSessions.sessionId, sessionIds)));
+    }
+  });
+
+  async function loadImportedPlayback() {
+    const { readingSessions } = schema;
+    const [session] = await ctx.db
+      .select()
+      .from(readingSessions)
+      .where(and(eq(readingSessions.userId, scenario.targetUsers.maya.id), eq(readingSessions.sessionId, `audiobookshelf:rs:${PLAYBACK_ID}`)));
+    return session;
+  }
+
+  async function assertPlaybackStatistics(): Promise<void> {
+    const user = scenario.targetUsers.maya;
+    const [book] = await ctx.db
+      .select({ libraryId: schema.books.libraryId })
+      .from(schema.books)
+      .where(eq(schema.books.id, scenario.targetBooks.northbound.bookId));
+    await ctx.db.insert(schema.userLibraryAccess).values({ userId: user.id, libraryId: book.libraryId, accessLevel: 'viewer' });
+    const login = await apiJson<{ accessToken: string }>(ctx, {
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { username: user.username, password: user.password },
+    });
+    expect(login.statusCode).toBe(200);
+    const stats = await apiJson<ReadingDayResponse>(ctx, {
+      method: 'GET',
+      url: `/api/v1/user-statistics/reading-day/${PLAYBACK_DAY}`,
+      token: login.body.accessToken,
+    });
+    expect(stats.statusCode).toBe(200);
+    expect(stats.body).toMatchObject({ readingSeconds: 0, listeningSeconds: 30, sessionsCount: 1 });
+  }
 
   async function testSourceConnection(connectionConfig: Record<string, unknown>) {
     const response = await apiJson<{

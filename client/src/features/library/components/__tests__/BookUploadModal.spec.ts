@@ -1,10 +1,13 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { computed, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Library } from '@bookorbit/types'
+import { Permission, type Library } from '@bookorbit/types'
 import { i18n } from '@/i18n'
+import { dropOf, folderEntry } from '@/lib/__tests__/helpers/epub-folder'
+import { formatBytes } from '@/lib/formatting'
+import { PackagedEpub } from '@/lib/packaged-epub'
 import BookUploadModal from '../BookUploadModal.vue'
-import { makeLibrary } from '../../test/fixtures'
+import { makeLibrary as makeLibraryFixture } from '../../test/fixtures'
 import type { FileUploadItem } from '../../composables/useBookUpload'
 
 const libraries = ref<Library[]>([])
@@ -16,12 +19,19 @@ const startUpload = vi.fn<(...args: unknown[]) => Promise<void>>()
 const startDockUpload = vi.fn<(libraryId: number) => Promise<void>>()
 const applyAllowedFormats = vi.fn<(formats: readonly string[]) => void>()
 const files = ref<FileUploadItem[]>([])
+const addFiles = vi.fn<(files: File[]) => void>()
 const { dockTargetsMock, permissions } = vi.hoisted(() => ({
   dockTargetsMock: vi.fn<() => Promise<{ dockId: number; libraryId: number; libraryName: string; allowedFormats: string[] }[]>>(),
   permissions: { dockAccess: false },
 }))
 vi.mock('@/features/auth/composables/useAuth', () => ({ useAuth: () => ({ user: ref({ id: 12 }) }) }))
-vi.mock('@/features/auth/composables/usePermissions', () => ({ usePermissions: () => ({ hasPermission: () => permissions.dockAccess }) }))
+vi.mock('@/features/auth/composables/usePermissions', () => ({
+  usePermissions: () => ({
+    hasPermission: (permission: string) =>
+      permission === Permission.LibraryUpload || (permission === Permission.BookDockAccess && permissions.dockAccess),
+    isSuperuser: ref(false),
+  }),
+}))
 vi.mock('@/features/book-dock/api/book-dock.api', () => ({ fetchDockUploadTargets: dockTargetsMock }))
 vi.mock('../../composables/useLibraries', () => ({
   useLibraries: () => ({ libraries, loaded, loading, error, fetchLibraries, refreshLibraries: vi.fn<() => Promise<void>>() }),
@@ -39,7 +49,7 @@ vi.mock('../../composables/useBookUpload', () => ({
     doneCount: ref(0),
     errorCount: ref(0),
     uploadedBookIds: ref([]),
-    addFiles: vi.fn<(files: File[]) => void>(),
+    addFiles,
     removeFile: vi.fn<(id: string) => void>(),
     retryFile: vi.fn<(id: string) => void>(),
     reset: vi.fn<() => void>(),
@@ -49,6 +59,10 @@ vi.mock('../../composables/useBookUpload', () => ({
   }),
 }))
 let wrapper: VueWrapper
+function makeLibrary(overrides?: Partial<Library>) {
+  return makeLibraryFixture({ accessLevel: 'editor', ...overrides })
+}
+
 function mountUpload(libraryId?: number) {
   wrapper = mount(BookUploadModal, { props: { libraryId }, global: { stubs: { Teleport: true } } })
   return wrapper
@@ -119,6 +133,30 @@ describe('BookUploadModal destination', () => {
     await wrapper.get('select').setValue('3')
     await uploadButton().trigger('click')
     expect(startUpload).toHaveBeenLastCalledWith(3, 30)
+  })
+
+  it('offers Editor and Owner libraries in the picker and omits Viewer libraries', async () => {
+    libraries.value.push(makeLibrary({ id: 4, name: 'Comics', accessLevel: 'owner' }), makeLibrary({ id: 5, name: 'Archive', accessLevel: 'viewer' }))
+    mountUpload()
+    await flushPromises()
+
+    const picker = wrapper.get('select')
+    expect(picker.findAll('option').map((option) => option.element.value)).toEqual(['', '3', '4'])
+    await picker.setValue('3')
+    await uploadButton().trigger('click')
+    expect(startUpload).toHaveBeenCalledExactlyOnceWith(3, 30)
+  })
+
+  it('blocks a scoped upload when the selected library changes from Editor to Viewer', async () => {
+    mountUpload(3)
+    await flushPromises()
+    expect(uploadButton().attributes('disabled')).toBeUndefined()
+
+    libraries.value = [makeLibrary({ accessLevel: 'viewer' })]
+    await flushPromises()
+    expect(uploadButton().attributes('disabled')).toBeDefined()
+    await uploadButton().trigger('click')
+    expect(startUpload).not.toHaveBeenCalled()
   })
 
   it('keeps multiple folders selectable in a sole library', async () => {
@@ -219,5 +257,43 @@ describe('BookUploadModal library dock (D23)', () => {
     await flushPromises()
 
     expect(applyAllowedFormats).toHaveBeenLastCalledWith(['epub'])
+  })
+})
+
+describe('BookUploadModal with an EPUB folder', () => {
+  const folderItem = (packed?: File): FileUploadItem => ({
+    id: 'folder',
+    file: PackagedEpub.fromFolder(folderEntry('Dune.epub')),
+    packed,
+    status: packed ? 'done' : 'pending',
+    progress: 0,
+    resumeKey: 'folder-key',
+  })
+
+  it('takes a dropped folder as a book', async () => {
+    addFiles.mockClear()
+    files.value = []
+    mountUpload(3)
+    await flushPromises()
+
+    await wrapper.get('.border-dashed').trigger('drop', { dataTransfer: dropOf(folderEntry('Dune.epub')) })
+
+    expect(addFiles.mock.calls[0]![0].map((file) => [file.name, file instanceof PackagedEpub])).toEqual([['Dune.epub', true]])
+  })
+
+  it('shows no size, and no total, until the folder is packed', async () => {
+    files.value = [{ ...files.value[0]!, file: new File([new Uint8Array(2048)], 'Emma.epub') }, folderItem()]
+    mountUpload(3)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Dune.epub')
+    expect(wrapper.text().split(formatBytes(2048))).toHaveLength(2)
+    expect(wrapper.text()).not.toContain(formatBytes(0))
+
+    files.value = [files.value[0]!, folderItem(new File([new Uint8Array(1024)], 'Dune.epub'))]
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(formatBytes(1024))
+    expect(wrapper.text()).toContain(formatBytes(3072))
   })
 })

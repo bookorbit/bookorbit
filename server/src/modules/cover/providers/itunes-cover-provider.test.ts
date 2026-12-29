@@ -86,7 +86,7 @@ describe('ITunesCoverProvider', () => {
 
     expect(results).toHaveLength(1);
     expect(results[0].url).toBe('https://is1-ssl.mzstatic.com/image/thumb/Music/v4/id/cover.jpg/10000x10000bb.jpg');
-    expect(results[0].previewUrl).toBe('https://is1-ssl.mzstatic.com/image/thumb/Music/v4/id/cover.jpg/300x300bb.jpg');
+    expect(results[0].previewUrl).toBe('https://is1-ssl.mzstatic.com/image/thumb/Music/v4/id/cover.jpg/900x900bb.jpg');
     expect(results[0].source).toBe('iTunes');
     const [requestUrl] = (global.fetch as unknown as { mock: { calls: [string, RequestInit?][] } }).mock.calls[0];
     const parsed = new URL(requestUrl);

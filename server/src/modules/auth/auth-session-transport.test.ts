@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { authConfig } from '../../config/config';
 import { AuthService } from './auth.service';
 
 const raw = 'a'.repeat(64);
@@ -13,12 +14,12 @@ const credentials = {
 };
 const user = { id: 2, tokenVersion: 3, active: true, username: 'reader', provisioningMethod: 'local', permissions: [] };
 
-async function fixture() {
+async function fixture(publicDemo = false) {
   const repository = {
     findRefresh: vi.fn().mockResolvedValue({ id: 10, sessionId: 7, userId: 2, authenticationMethod: 'password' }),
     findSession: vi.fn().mockResolvedValue({ id: 7, userId: 2, clientKind: 'native' }),
     revoke: vi.fn(),
-    isActive: vi.fn().mockResolvedValue(true),
+    findActive: vi.fn().mockResolvedValue({ id: 7, deviceLabel: 'iOS' }),
     list: vi.fn(),
   };
   const sessions = { issue: vi.fn().mockResolvedValue(credentials), refresh: vi.fn().mockResolvedValue(credentials) };
@@ -31,10 +32,14 @@ async function fixture() {
     UserService: users,
     AuthenticationPolicyService: policy,
     MagicLinkRepository: magic,
+    OidcProviderService: { findEnabled: vi.fn().mockResolvedValue([]) },
     AuditEventsService: { emit: vi.fn() },
     ConfigService: { get: (key: string) => (key === 'auth.jwtExpiresIn' ? '15m' : undefined) },
   };
-  const module = await Test.createTestingModule({ providers: [AuthService] })
+  const auth = publicDemo
+    ? { publicDemo: true, jwtSecret: 'test-secret', magicLinkTurnstileSiteKey: 'site', magicLinkTurnstileHostname: 'demo.example.org' }
+    : { publicDemo: false };
+  const module = await Test.createTestingModule({ providers: [AuthService, { provide: authConfig.KEY, useValue: auth }] })
     .useMocker((token) => (typeof token === 'function' ? (mocks[token.name] ?? {}) : {}))
     .compile();
   const reply = { setCookie: vi.fn(), header: vi.fn() };
@@ -54,6 +59,30 @@ async function fixture() {
 }
 
 describe('Auth native and web transports', () => {
+  it('keeps sign-in open in the public demo but never registration', async () => {
+    const { service } = await fixture(true);
+    expect(await service.loginOptions()).toEqual({
+      publicDemo: true,
+      magicLinkTurnstileSiteKey: 'site',
+      passwordLoginEnabled: true,
+      allowRegistration: false,
+      oidcProviders: [],
+    });
+  });
+
+  it('holds a demo visitor to the browser grant on refresh, but not an admin or other account', async () => {
+    const { service, repository, request, res, sessions, users } = await fixture(true);
+    users.findByIdWithPermissions.mockResolvedValue({ ...user, provisioningMethod: 'shared', isSuperuser: false });
+    await expect(service.refresh(request(), res, { refreshToken: raw })).rejects.toThrow(UnauthorizedException);
+    repository.findSession.mockResolvedValue({ id: 7, userId: 2, clientKind: 'web', authenticationMethod: 'magic_link' });
+    await expect(service.refresh(request(raw), res)).rejects.toThrow(UnauthorizedException);
+    expect(sessions.refresh).not.toHaveBeenCalled();
+
+    users.findByIdWithPermissions.mockResolvedValue({ ...user, isSuperuser: true });
+    repository.findSession.mockResolvedValue({ id: 7, userId: 2, clientKind: 'native' });
+    expect(await service.refresh(request(), res, { refreshToken: raw })).toEqual(credentials);
+  });
+
   it('returns all native credentials without setting cookies', async () => {
     const { service, reply, res } = await fixture();
     expect(await service.issueTokensForUser(2, res, 'oidc', { clientKind: 'native' })).toMatchObject(credentials);
@@ -131,20 +160,24 @@ describe('Auth native and web transports', () => {
   it.each([undefined, 0, -1, 0.5])('rejects access tokens without a valid session ID: %s', async (id) => {
     const { service, repository } = await fixture();
     await expect(service.validateSessionUser(2, 3, 'password', id)).rejects.toThrow(UnauthorizedException);
-    expect(repository.isActive).not.toHaveBeenCalled();
+    expect(repository.findActive).not.toHaveBeenCalled();
   });
 
   it('checks the session and account on every authenticated request', async () => {
     const { service, repository } = await fixture();
-    expect(await service.validateSessionUser(2, 3, 'password', 7)).toMatchObject({ id: 2, sessionId: 7 });
-    expect(repository.isActive).toHaveBeenCalledWith(7, 2, 3, 'password');
-    repository.isActive.mockResolvedValue(false);
+    expect(await service.validateSessionUser(2, 3, 'password', 7)).toMatchObject({
+      id: 2,
+      sessionId: 7,
+      credential: { kind: 'session', sessionId: 7, deviceLabel: 'iOS' },
+    });
+    expect(repository.findActive).toHaveBeenCalledWith(7, 2, 3, 'password');
+    repository.findActive.mockResolvedValue(null);
     await expect(service.validateSessionUser(2, 3, 'password', 7)).rejects.toThrow(UnauthorizedException);
   });
 
   it('keeps resource-ticket account validation independent of login session IDs', async () => {
     const { service, repository } = await fixture();
     expect(await service.validateUser(2, 3, 'password')).toMatchObject({ id: 2 });
-    expect(repository.isActive).not.toHaveBeenCalled();
+    expect(repository.findActive).not.toHaveBeenCalled();
   });
 });

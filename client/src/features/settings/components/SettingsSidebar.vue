@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { ArrowLeft } from '@lucide/vue'
 import SidebarSectionPopover from '@/components/sidebar/SidebarSectionPopover.vue'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
+import { usePublicDemo } from '@/composables/usePublicDemo'
 import { useBookRequestVisibility } from '@/features/book-requests/composables/useBookRequestVisibility'
 import { visibleSettingsNav, type SettingsNavItem } from '../lib/settings-nav'
 import SettingsNav from './SettingsNav.vue'
@@ -14,6 +15,7 @@ withDefaults(defineProps<{ isRail?: boolean }>(), { isRail: false })
 const { t } = useI18n()
 const route = useRoute()
 const { isSuperuser, userPermissions, isDemoRestrictedAccount } = usePermissions()
+const { publicDemo } = usePublicDemo()
 const { showBookRequests } = useBookRequestVisibility()
 
 const groups = computed(() =>
@@ -22,6 +24,7 @@ const groups = computed(() =>
     permissions: userPermissions.value,
     isDemoRestricted: isDemoRestrictedAccount.value,
     showBookRequests: showBookRequests.value,
+    publicDemo: publicDemo.value,
   }),
 )
 

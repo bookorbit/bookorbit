@@ -458,6 +458,68 @@ function makeBookCard(id: number, overrides?: Record<string, unknown>) {
   };
 }
 
+describe('the issue on a card', () => {
+  const inMagazine = {
+    bookId: 1,
+    seriesId: 7,
+    seriesName: 'Amazing Stories',
+    seriesIndex: '4',
+    unit: 'issue' as const,
+    volumeIndex: '3',
+    displayOrder: 0,
+    kind: 'periodical' as const,
+    publishedDate: '1928-07-01',
+    publishedYear: 1928,
+    publishedDatePrecision: 'month' as const,
+    issueEndDate: null,
+    issueNumberEnd: null,
+    issueLabel: 'Annual',
+    issueSpecial: true,
+  };
+  const file = { bookId: 1, id: 10, format: 'pdf', role: 'content', sizeBytes: null, relPath: 'Amazing Stories/1928/Scan 12.pdf' };
+  const cardWith = (memberships: (typeof inMagazine)[] | Record<string, unknown>[]) =>
+    assembleBookCards([makeBookRow(1)], [], [file], [], [], [], [], [], memberships as never)[0]!;
+
+  it('is read from the membership of its magazine', () => {
+    const card = cardWith([inMagazine]);
+
+    expect(card.issue).toEqual({
+      date: '1928-07-01',
+      precision: 'month',
+      endDate: null,
+      number: '4',
+      numberEnd: null,
+      volume: '3',
+      label: 'Annual',
+      special: true,
+    });
+    expect(card).not.toHaveProperty('issueFileName');
+    expect(card.seriesMemberships).toMatchObject([{ seriesId: 7, kind: 'periodical' }]);
+  });
+
+  it('is the one in the first of two magazines, and ignores a book series before them', () => {
+    const second = { ...inMagazine, seriesId: 8, seriesIndex: '40', displayOrder: 2 };
+    const books = { ...inMagazine, seriesId: 9, seriesIndex: '400', displayOrder: 0, kind: 'books' as const };
+
+    expect(cardWith([second, books, { ...inMagazine, displayOrder: 1 }]).issue!.number).toBe('4');
+  });
+
+  it('brings the name of the file along while the issue has no date, and no path with it', () => {
+    const undated = { ...inMagazine, publishedDate: null, publishedYear: null, publishedDatePrecision: null };
+
+    expect(cardWith([undated])).toMatchObject({ issue: { date: null, precision: null }, issueFileName: 'Scan 12.pdf' });
+    expect(cardWith([{ ...undated, publishedYear: 1928 }])).not.toHaveProperty('issueFileName');
+  });
+
+  it('is absent outside a magazine, and an unknown kind is a book series', () => {
+    const card = cardWith([{ ...inMagazine, kind: undefined }]);
+
+    expect(card).not.toHaveProperty('issue');
+    expect(card).not.toHaveProperty('issueFileName');
+    expect(card.seriesMemberships).toMatchObject([{ kind: 'books' }]);
+  });
+});
+
 describe('assembleCollapsedBookCards', () => {
   it('sets collapsedSeries on rows with non-null bookCount', () => {
     const rows = [makeCollapsedRow(1)];
@@ -801,5 +863,97 @@ describe('collapseBookCards', () => {
     const result = collapseBookCards(cards);
 
     expect(result[0]!.collapsedSeries!.latestVolumeBookId).toBe(2);
+  });
+});
+
+describe('collapsed magazines', () => {
+  const membership = { seriesId: 7, seriesName: 'Amazing Stories', seriesIndex: null, kind: 'periodical' };
+
+  function makeIssueCard(id: number, date: string | null, number: string | null = null) {
+    return makeBookCard(id, {
+      seriesId: 7,
+      seriesName: 'Amazing Stories',
+      seriesIndex: number,
+      seriesMemberships: [membership],
+      issue: { date, precision: date ? 'month' : null, endDate: null, number, numberEnd: null, volume: null, label: null, special: false },
+    });
+  }
+
+  it('stands for the newest issue and spans the years of the dated ones', () => {
+    const [card] = collapseBookCards([makeIssueCard(1, '1926-04-01'), makeIssueCard(2, null, '99'), makeIssueCard(3, '1930-12-01')] as never);
+
+    expect(card!.id).toBe(3);
+    expect(card!.collapsedSeries).toMatchObject({ kind: 'periodical', latestVolumeBookId: 3, firstYear: 1926, lastYear: 1930 });
+  });
+
+  it('has no years when no issue has a date', () => {
+    const [card] = collapseBookCards([makeIssueCard(1, null, '56'), makeIssueCard(2, null, '57')] as never);
+
+    expect(card!.id).toBe(2);
+    expect(card!.collapsedSeries).toMatchObject({ firstYear: null, lastYear: null });
+  });
+
+  it('keeps a magazine and a book series of one name apart', () => {
+    const issue = makeIssueCard(1, '1926-04-01');
+    const books = [2, 3].map((id) =>
+      makeBookCard(id, { seriesId: 8, seriesName: 'amazing stories', seriesMemberships: [{ ...membership, seriesId: 8, kind: 'books' }] }),
+    );
+    const collapsed = collapseBookCards([issue, ...books] as never);
+
+    expect(collapsed.map((card) => [card.id, card.collapsedSeries!.kind, card.collapsedSeries!.bookCount])).toEqual([
+      [1, 'periodical', 1],
+      [2, 'books', 2],
+    ]);
+    expect(collapsed[1]!.collapsedSeries).not.toHaveProperty('firstYear');
+  });
+
+  it('lists covers newest first, the undated ones last by highest number', () => {
+    const cards = [
+      makeIssueCard(1, null, '9'),
+      makeIssueCard(2, null, '10'),
+      makeIssueCard(3, '1926-04-01', '1'),
+      makeIssueCard(4, '1926-05-01', '2'),
+      makeIssueCard(5, null),
+    ].map((card) => ({ ...card, hasCover: true }));
+    const covers = (count: number) => collapseBookCards(cards.slice(0, count) as never)[0]!.collapsedSeries!.coverBookIds;
+
+    expect(covers(4)).toEqual([4, 3, 2, 1]);
+    expect(collapseBookCards([cards[0]!, cards[4]!, cards[1]!] as never)[0]!.collapsedSeries!.coverBookIds).toEqual([2, 1, 5]);
+  });
+
+  it('stands for the special of the newest month, which follows the numbered issue', () => {
+    const [card] = collapseBookCards([makeIssueCard(1, '1930-12-01', '9'), makeIssueCard(2, '1930-12-01'), makeIssueCard(3, '1930-11-01')] as never);
+
+    expect(card!.id).toBe(2);
+  });
+
+  it('settles equal issues as the magazine page does, whenever they were added', () => {
+    const added = (card: ReturnType<typeof makeIssueCard>, addedAt: string) => ({ ...card, addedAt });
+    const lead = (date: string | null) =>
+      collapseBookCards([added(makeIssueCard(4, date, '77'), '2024-05-01'), added(makeIssueCard(5, date, '77'), '2024-04-01')] as never)[0]!.id;
+
+    expect(lead('1930-12-01')).toBe(5);
+    expect(lead(null)).toBe(4);
+  });
+
+  it('offers the newest unread issue, not the oldest', () => {
+    const read = { status: 'read' };
+    const cards = [makeIssueCard(1, '1926-04-01'), makeIssueCard(2, '1930-11-01'), { ...makeIssueCard(3, '1930-12-01'), readStatus: read }];
+
+    expect(collapseBookCards(cards as never)[0]!.collapsedSeries).toMatchObject({ firstUnreadBookId: 2, readCount: 1 });
+  });
+
+  it('passes on the years the query found, and gives book series none', () => {
+    const years = { seriesId: 7, seriesName: 'Amazing Stories', firstIssueYear: 1926, lastIssueYear: 1930 };
+    const rows = [makeCollapsedRow(1, years), makeCollapsedRow(2, { ...years, seriesId: 8, seriesName: 'Discworld' })];
+    const memberships = [
+      { ...membership, bookId: 1, displayOrder: 0 },
+      { ...membership, bookId: 2, displayOrder: 0, seriesId: 8, seriesName: 'Discworld', kind: 'books' },
+    ];
+    const [magazine, books] = assembleCollapsedBookCards(rows as never, [], [], [], [], [], [], [], memberships as never);
+
+    expect(magazine!.collapsedSeries).toMatchObject({ kind: 'periodical', firstYear: 1926, lastYear: 1930 });
+    expect(books!.collapsedSeries).not.toHaveProperty('firstYear');
+    expect(books!.collapsedSeries).not.toHaveProperty('lastYear');
   });
 });

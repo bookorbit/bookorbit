@@ -160,12 +160,10 @@ export class KoreaderAnnotationDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(10000)
   text?: string;
 
   @IsOptional()
   @IsString()
-  @MaxLength(5000)
   note?: string;
 
   @IsOptional()
@@ -225,6 +223,17 @@ export class BookStateDto {
   @IsString()
   @Matches(DATE_ONLY)
   statusModified?: string;
+
+  // Epoch seconds, only for a status or a rating the reader set by hand on the device.
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  statusEditedAt?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  ratingEditedAt?: number;
 
   @IsOptional()
   @IsInt()

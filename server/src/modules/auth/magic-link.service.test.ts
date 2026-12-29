@@ -6,7 +6,7 @@ function makeActor(overrides: Partial<{ id: number; isSuperuser: boolean; userna
   return { id: 1, isSuperuser: true, username: 'admin', ...overrides } as never;
 }
 
-function makeService() {
+function makeService(auth: { publicDemo: boolean; jwtSecret?: string; magicLinkTurnstileHostname?: string } = { publicDemo: false }) {
   const magicLinkRepo = {
     create: vi.fn().mockResolvedValue({ id: 1, rawToken: 'raw-token-hex', label: 'Demo', expiresAt: null }),
     findByTokenHash: vi.fn(),
@@ -30,9 +30,17 @@ function makeService() {
 
   const auditEvents = { emit: vi.fn() };
 
-  const service = new MagicLinkService(magicLinkRepo as never, userService as never, authService as never, auditEvents as never);
+  const turnstile = { verify: vi.fn().mockResolvedValue(undefined) };
+  const service = new MagicLinkService(
+    magicLinkRepo as never,
+    userService as never,
+    authService as never,
+    auditEvents as never,
+    turnstile as never,
+    auth as never,
+  );
 
-  return { service, magicLinkRepo, userService, authService, auditEvents };
+  return { service, magicLinkRepo, userService, authService, auditEvents, turnstile };
 }
 
 describe('MagicLinkService', () => {
@@ -77,6 +85,15 @@ describe('MagicLinkService', () => {
   });
 
   describe('loginWithToken', () => {
+    it('requires verification before looking up or using a link', async () => {
+      const { service, turnstile, magicLinkRepo, authService } = makeService();
+      turnstile.verify.mockRejectedValue(new ForbiddenException());
+      await expect(service.loginWithToken('link', {} as never, undefined, 'proof')).rejects.toThrow(ForbiddenException);
+      expect(turnstile.verify).toHaveBeenCalledWith('proof');
+      expect(magicLinkRepo.findByTokenHash).not.toHaveBeenCalled();
+      expect(authService.issueTokensForUser).not.toHaveBeenCalled();
+    });
+
     const reply = {} as never;
 
     it('throws UnauthorizedException when token not found', async () => {
@@ -126,6 +143,42 @@ describe('MagicLinkService', () => {
       userService.findById.mockResolvedValue({ id: 2, active: false, username: 'demo' });
 
       await expect(service.loginWithToken('token', reply)).rejects.toThrow(UnauthorizedException);
+    });
+
+    describe('in demo mode', () => {
+      const demo = { publicDemo: true, jwtSecret: 'test-secret', magicLinkTurnstileHostname: 'demo.example.org' };
+      const link = { id: 5, userId: 2, revokedAt: null, isActive: true, expiresAt: null, label: 'Demo' };
+
+      it('issues the demo cookie for the session it just created', async () => {
+        const { service, magicLinkRepo, authService } = makeService(demo);
+        magicLinkRepo.findByTokenHash.mockResolvedValue(link);
+        authService.issueTokensForUser.mockResolvedValue({ accessToken: 'jwt', sessionId: 13 });
+        const setCookie = vi.fn();
+
+        await service.loginWithToken('valid-token', { setCookie } as never);
+
+        expect(setCookie).toHaveBeenCalledWith(
+          '__Host-bookorbit-demo',
+          expect.any(String),
+          expect.objectContaining({ httpOnly: true, secure: true }),
+        );
+      });
+
+      it.each([
+        { id: 2, active: true, username: 'owner', provisioningMethod: 'shared', isSuperuser: true },
+        { id: 2, active: true, username: 'reader', provisioningMethod: 'local', isSuperuser: false },
+      ])('signs in an account that is not a demo visitor as usual, without the demo cookie (%j)', async (user) => {
+        const { service, magicLinkRepo, userService, authService } = makeService(demo);
+        magicLinkRepo.findByTokenHash.mockResolvedValue(link);
+        userService.findById.mockResolvedValue(user);
+        authService.issueTokensForUser.mockResolvedValue({ accessToken: 'jwt', sessionId: 13 });
+        const setCookie = vi.fn();
+
+        await service.loginWithToken('valid-token', { setCookie } as never);
+
+        expect(authService.issueTokensForUser).toHaveBeenCalled();
+        expect(setCookie).not.toHaveBeenCalled();
+      });
     });
 
     it('updates usage, issues tokens, and emits audit on success', async () => {

@@ -15,6 +15,12 @@ import { CoverMediumQueryDto } from './dto/cover-medium-query.dto';
 export class CoverController {
   constructor(private readonly coverService: CoverService) {}
 
+  @Get('cover/providers')
+  @RequirePermission(Permission.LibraryEditMetadata)
+  listProviders() {
+    return this.coverService.listProviders();
+  }
+
   @Get('cover/search')
   @RequirePermission(Permission.LibraryEditMetadata)
   async searchCovers(@Query() query: SearchCoversQueryDto) {

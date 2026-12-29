@@ -7,9 +7,19 @@ import { useLegalNotices } from '@/components/legal/useLegalNotices'
 const { t } = useI18n()
 const { openLegalNotices } = useLegalNotices()
 
+const props = defineProps<{ followAlong?: boolean }>()
 const emit = defineEmits<{
   close: []
 }>()
+
+const followAlongShortcuts = computed(() => ({
+  title: t('reader.shortcuts.groups.followAlong'),
+  shortcuts: [
+    { key: t('reader.shortcuts.keys.space'), description: t('reader.shortcuts.playPause') },
+    { key: ', .', description: t('reader.shortcuts.prevNextSentence') },
+    { key: '- +', description: t('reader.shortcuts.slowerFaster') },
+  ],
+}))
 
 const shortcutGroups = computed(() => [
   {
@@ -37,6 +47,7 @@ const shortcutGroups = computed(() => [
       { key: 'm', description: t('reader.shortcuts.cycleFooterMode') },
     ],
   },
+  ...(props.followAlong ? [followAlongShortcuts.value] : []),
 ])
 
 function onKeyDown(e: KeyboardEvent) {

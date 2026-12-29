@@ -53,9 +53,13 @@ export function readingDaySince(cutoff: AchievementCutoff | null): SQL | undefin
   return cutoff ? sql`${userReadingDailyStats.day} >= ${cutoff.day}::date` : undefined;
 }
 
-// A device annotation keeps the time it was made on the device; created_at is only when it reached the server.
-export function annotationSince(cutoff: AchievementCutoff | null): SQL | undefined {
-  return cutoff ? sql`coalesce(${annotations.sourceCreatedAt}, ${annotations.createdAt}) >= ${rawInstant(cutoff)}` : undefined;
+/**
+ * Highlights that count towards achievements. One read from a file was made somewhere else, so it never does.
+ * A device annotation keeps the time it was made on the device; created_at is only when it reached the server.
+ */
+export function annotationCounts(cutoff: AchievementCutoff | null): SQL {
+  const madeHere = sql`${annotations.origin} <> 'import'`;
+  return cutoff ? sql`${madeHere} and coalesce(${annotations.sourceCreatedAt}, ${annotations.createdAt}) >= ${rawInstant(cutoff)}` : madeHere;
 }
 
 export function ratingSince(cutoff: AchievementCutoff | null): SQL | undefined {

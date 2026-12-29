@@ -17,8 +17,10 @@ body:
         logs or screenshots. Report security vulnerabilities privately using the
         [security policy](https://github.com/bookorbit/bookorbit/blob/main/.github/SECURITY.md).
 
-        NAS and network storage configurations are unsupported. For storage-related problems,
-        reproduce the problem on supported local storage before asking for troubleshooting help.
+        Read-only SMB/CIFS and NFS libraries are supported when configured according to the
+        [storage guide](https://github.com/bookorbit/bookorbit/blob/main/docs/STORAGE.md).
+        For storage-related problems on an unsupported configuration, reproduce the problem on
+        supported local storage before asking for troubleshooting help.
 
   - type: textarea
     id: question

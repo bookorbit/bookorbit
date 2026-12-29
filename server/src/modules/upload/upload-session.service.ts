@@ -73,27 +73,25 @@ export class UploadSessionService implements OnApplicationBootstrap {
 
   async capabilities(user: RequestUser): Promise<UploadCapabilitiesResponse> {
     const maxMb = await this.appSettings.getMaxUploadSizeMb();
-    const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
+    const canUploadToLibrary = this.hasPermission(user, Permission.LibraryUpload);
+    const libraryIds = canUploadToLibrary ? await this.libraryService.findEditableLibraryIds(user) : [];
     const [libraryRows, folderRows] = await Promise.all([this.repo.findCapabilityLibraries(libraryIds), this.repo.findCapabilityFolders(libraryIds)]);
 
-    const canUploadToLibrary = this.hasPermission(user, Permission.LibraryUpload);
     return {
       maxFileSizeBytes: Math.min(HARD_MAX_UPLOAD_BYTES, maxMb * 1_024 * 1_024),
       chunkSizeBytes: UPLOAD_CHUNK_SIZE_BYTES,
       supportedFormats: [...UPLOAD_SUPPORTED_FORMATS],
       canUploadToLibrary,
       canUseBookDock: this.hasPermission(user, Permission.BookDockAccess),
-      libraries: canUploadToLibrary
-        ? libraryRows.map((library) => ({
-            id: library.id,
-            name: library.name,
-            allowedFormats: library.allowedFormats,
-            organizationMode: library.organizationMode === 'book_per_file' ? ('book_per_file' as const) : ('book_per_folder' as const),
-            folders: folderRows
-              .filter((folder) => folder.libraryId === library.id)
-              .map((folder) => ({ id: folder.id, name: basename(folder.path) || library.name })),
-          }))
-        : [],
+      libraries: libraryRows.map((library) => ({
+        id: library.id,
+        name: library.name,
+        allowedFormats: library.allowedFormats,
+        organizationMode: library.organizationMode === 'book_per_file' ? ('book_per_file' as const) : ('book_per_folder' as const),
+        folders: folderRows
+          .filter((folder) => folder.libraryId === library.id)
+          .map((folder) => ({ id: folder.id, name: basename(folder.path) || library.name })),
+      })),
     };
   }
 
@@ -206,6 +204,7 @@ export class UploadSessionService implements OnApplicationBootstrap {
       let row = await this.reconcileSize(await this.owned(id, user));
       if (row.status === 'completed' || row.status === 'processing') return this.toResponse(row);
       this.assertReceiving(row);
+      if (row.targetKind === 'library' || row.targetKind === 'existing_book') this.assertLibraryUploadPermission(user);
       if (row.receivedBytes !== row.sizeBytes) {
         throw uploadError.invalidSessionState(`Upload is incomplete: ${row.receivedBytes} of ${row.sizeBytes} bytes received`);
       }
@@ -220,14 +219,16 @@ export class UploadSessionService implements OnApplicationBootstrap {
       await this.refuseUnreadable(row, () => this.validator.validateContent(row.stagingPath, format));
       row = (await this.repo.update(row.id, { status: 'processing', errorCode: null, errorMessage: null }))!;
 
+      let fileStream: ReturnType<typeof createReadStream> | undefined;
       try {
         if (row.targetKind === 'library') {
           if (!row.targetLibraryId) throw uploadError.invalidTarget('Target library no longer exists');
+          fileStream = createReadStream(row.stagingPath);
           const stored = await this.uploadService.uploadForSession(
             row.targetLibraryId,
             row.targetFolderId ?? undefined,
             row.filename,
-            createReadStream(row.stagingPath),
+            fileStream,
             user,
             row.id,
           );
@@ -235,7 +236,8 @@ export class UploadSessionService implements OnApplicationBootstrap {
           void this.finishStoredBook(row, stored);
         } else if (row.targetKind === 'existing_book') {
           if (!row.targetBookId) throw uploadError.invalidTarget('Target book no longer exists');
-          const result = await this.uploadService.addFileToBook(row.targetBookId, row.filename, createReadStream(row.stagingPath), user);
+          fileStream = createReadStream(row.stagingPath);
+          const result = await this.uploadService.addFileToBook(row.targetBookId, row.filename, fileStream, user);
           row = (await this.repo.update(row.id, {
             status: 'completed',
             resultBookId: row.targetBookId,
@@ -259,6 +261,8 @@ export class UploadSessionService implements OnApplicationBootstrap {
       } catch (error) {
         await this.failImport(row.id, error);
         throw error;
+      } finally {
+        fileStream?.destroy();
       }
     });
   }
@@ -366,11 +370,11 @@ export class UploadSessionService implements OnApplicationBootstrap {
       else this.validator.validateFormat(filename, []);
       return;
     }
-    if (!this.hasPermission(user, Permission.LibraryUpload)) throw new ForbiddenException('Library upload permission is required');
+    this.assertLibraryUploadPermission(user);
     if (target.kind === 'library') {
       const library = await this.repo.findLibrary(target.libraryId);
       if (!library) throw uploadError.invalidTarget('Library not found');
-      await this.libraryService.verifyAccess(user, library.id);
+      await this.libraryService.verifyAccessLevel(user, library.id, 'editor');
       libraryFilePolicy.assertWritable(library.id, library.readOnly);
       if (target.folderId) {
         if (!(await this.repo.folderBelongsToLibrary(target.folderId, target.libraryId))) {
@@ -382,7 +386,7 @@ export class UploadSessionService implements OnApplicationBootstrap {
     }
     const book = await this.repo.findBookTarget(target.bookId);
     if (!book) throw uploadError.invalidTarget('Book not found');
-    await this.libraryService.verifyAccess(user, book.libraryId);
+    await this.libraryService.verifyAccessLevel(user, book.libraryId, 'editor');
     libraryFilePolicy.assertWritable(book.libraryId, book.readOnly);
     if (book.organizationMode === 'book_per_file') throw uploadError.invalidTarget('This library does not allow multiple files per book');
     await this.assertBookFolderIsADirectory(book.folderPath);
@@ -483,6 +487,10 @@ export class UploadSessionService implements OnApplicationBootstrap {
 
   private hasPermission(user: RequestUser, permission: Permission): boolean {
     return user.isSuperuser || user.permissions.includes(permission);
+  }
+
+  private assertLibraryUploadPermission(user: RequestUser): void {
+    if (!this.hasPermission(user, Permission.LibraryUpload)) throw new ForbiddenException('Library upload permission is required');
   }
 
   /**

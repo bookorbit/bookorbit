@@ -56,6 +56,13 @@ describe('router redirects', () => {
     })
   })
 
+  it('protects the notification channels route from direct navigation', () => {
+    expect(findRoute(routes, 'settings-admin-notification-channels')?.meta).toMatchObject({
+      requiredPermission: Permission.ManageAppSettings,
+      permissionFallback: 'settings-account-profile',
+    })
+  })
+
   it('redirects the legacy Integrations tab URL to the Readwise page', () => {
     const route = findRoute(routes, 'settings-integrations')
     expect(route?.redirect).toBeTypeOf('function')

@@ -67,6 +67,7 @@ function withBlocklist(prefs: MetadataFetchPreferences, blocklist: string[]): Me
       },
       saveProviderIds: prefs.options?.saveProviderIds ?? true,
       providerIdMode: prefs.options?.providerIdMode ?? 'preferExisting',
+      audiobookSourcesForEbooks: prefs.options?.audiobookSourcesForEbooks ?? false,
     },
   }
 }

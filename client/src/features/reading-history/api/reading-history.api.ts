@@ -11,6 +11,7 @@ import { api } from '@/lib/api'
 export interface ReadingHistoryPeriodParams {
   year: number | null
   quarter: number | null
+  libraryId: number | null
 }
 
 export interface ReadingHistoryListParams extends ReadingHistoryPeriodParams {
@@ -24,6 +25,7 @@ function periodParams(params: ReadingHistoryPeriodParams): URLSearchParams {
   const search = new URLSearchParams()
   if (params.year !== null) search.set('year', String(params.year))
   if (params.year !== null && params.quarter !== null) search.set('quarter', String(params.quarter))
+  if (params.libraryId !== null) search.set('libraryId', String(params.libraryId))
   return search
 }
 

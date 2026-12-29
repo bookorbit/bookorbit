@@ -15,6 +15,7 @@ const { t } = useI18n()
 const ACTIONS: { scope: CacheClearScope; labelKey: string; hintKey: string }[] = [
   { scope: 'empty', labelKey: 'settings.metadata.searchCache.clear.empty.label', hintKey: 'settings.metadata.searchCache.clear.empty.hint' },
   { scope: 'book', labelKey: 'settings.metadata.searchCache.clear.book.label', hintKey: 'settings.metadata.searchCache.clear.book.hint' },
+  { scope: 'discover', labelKey: 'discover.clear', hintKey: 'discover.clearHint' },
   { scope: 'author', labelKey: 'settings.metadata.searchCache.clear.author.label', hintKey: 'settings.metadata.searchCache.clear.author.hint' },
   { scope: 'all', labelKey: 'settings.metadata.searchCache.clear.all.label', hintKey: 'settings.metadata.searchCache.clear.all.hint' },
 ]

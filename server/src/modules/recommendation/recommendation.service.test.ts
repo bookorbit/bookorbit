@@ -33,6 +33,7 @@ function makeService() {
     findAuthorBooks: vi.fn(),
   };
   const bookRepo = {
+    resolveTitleOrder: vi.fn().mockResolvedValue('library'),
     findLibraryIdByBookId: vi.fn(),
     findRecommendationTitlesByBookIds: vi.fn(),
   };
@@ -400,7 +401,7 @@ describe('RecommendationService', () => {
     it('returns series books ordered by index when book has a series', async () => {
       const { service, bookRepo, recRepo, libraryService } = makeService();
       bookRepo.findLibraryIdByBookId.mockResolvedValue(5);
-      recRepo.getSeriesIdentity.mockResolvedValue({ id: 42, name: 'Stormlight Archive' });
+      recRepo.getSeriesIdentity.mockResolvedValue({ id: 42, name: 'Stormlight Archive', kind: 'books', orderDate: null });
       libraryService.findAccessibleLibraryIds.mockResolvedValue([5, 6]);
       recRepo.findSeriesBooks.mockResolvedValue([
         {
@@ -472,13 +473,54 @@ describe('RecommendationService', () => {
           readStatus: null,
         },
       ]);
-      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(42, [5, 6], EMPTY_CONTENT_FILTER_RULES, { userId: expect.any(Number), openBookId: 2 });
+      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(
+        42,
+        [5, 6],
+        EMPTY_CONTENT_FILTER_RULES,
+        { userId: expect.any(Number), openBookId: 2, titleOrder: 'library' },
+        undefined,
+      );
+    });
+
+    it('asks for the issues around the open one in a magazine, and hands on which issue each is', async () => {
+      const { service, bookRepo, recRepo } = makeService();
+      bookRepo.findLibraryIdByBookId.mockResolvedValue(5);
+      recRepo.getSeriesIdentity.mockResolvedValue({ id: 42, name: 'Amazing Stories', kind: 'periodical', orderDate: '1928-07-01' });
+      const issue = {
+        date: '1928-08-01',
+        precision: 'month',
+        endDate: null,
+        number: null,
+        numberEnd: null,
+        volume: null,
+        label: null,
+        special: false,
+      };
+      recRepo.findSeriesBooks.mockResolvedValue([
+        {
+          bookId: 3,
+          title: 'Amazing Stories 1928-08',
+          coverAspectRatio: '2/3',
+          updatedAt: null,
+          seriesIndex: null,
+          coverSource: null,
+          authorNames: [],
+          isAudiobook: false,
+          isComic: false,
+          issue,
+        },
+      ]);
+
+      const items = await service.getSeriesBooks(2, makeUser());
+
+      expect(recRepo.findSeriesBooks.mock.calls[0]![4]).toEqual({ openBookId: 2, orderDate: '1928-07-01' });
+      expect(items).toEqual([expect.objectContaining({ id: 3, issue })]);
     });
 
     it('uses findAccessibleLibraryIds instead of findAll', async () => {
       const { service, bookRepo, recRepo, libraryService } = makeService();
       bookRepo.findLibraryIdByBookId.mockResolvedValue(5);
-      recRepo.getSeriesIdentity.mockResolvedValue({ id: 99, name: 'Test Series' });
+      recRepo.getSeriesIdentity.mockResolvedValue({ id: 99, name: 'Test Series', kind: 'books', orderDate: null });
       libraryService.findAccessibleLibraryIds.mockResolvedValue([5]);
       recRepo.findSeriesBooks.mockResolvedValue([]);
 
@@ -548,7 +590,11 @@ describe('RecommendationService', () => {
           readStatus: null,
         },
       ]);
-      expect(recRepo.findAuthorBooks).toHaveBeenCalledWith(1, [5], EMPTY_CONTENT_FILTER_RULES, { userId: expect.any(Number), openBookId: 1 });
+      expect(recRepo.findAuthorBooks).toHaveBeenCalledWith(1, [5], EMPTY_CONTENT_FILTER_RULES, {
+        userId: expect.any(Number),
+        openBookId: 1,
+        titleOrder: 'library',
+      });
     });
 
     it("attaches the requesting user's read status to each book", async () => {
@@ -662,13 +708,13 @@ describe('RecommendationService', () => {
       const user: RequestUser = { ...makeUser(false), contentFilters: filters };
 
       bookRepo.findLibraryIdByBookId.mockResolvedValue(5);
-      recRepo.getSeriesIdentity.mockResolvedValue({ id: 17, name: 'Wheel of Time' });
+      recRepo.getSeriesIdentity.mockResolvedValue({ id: 17, name: 'Wheel of Time', kind: 'books', orderDate: null });
       libraryService.findAccessibleLibraryIds.mockResolvedValue([5]);
       recRepo.findSeriesBooks.mockResolvedValue([]);
 
       await service.getSeriesBooks(1, user);
 
-      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(17, [5], filters, { userId: user.id, openBookId: 1 });
+      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(17, [5], filters, { userId: user.id, openBookId: 1, titleOrder: 'library' }, undefined);
     });
 
     it('passes undefined to findSeriesBooks for superuser', async () => {
@@ -677,13 +723,13 @@ describe('RecommendationService', () => {
       const user: RequestUser = { ...makeUser(true), contentFilters: filters };
 
       bookRepo.findLibraryIdByBookId.mockResolvedValue(5);
-      recRepo.getSeriesIdentity.mockResolvedValue({ id: 17, name: 'Wheel of Time' });
+      recRepo.getSeriesIdentity.mockResolvedValue({ id: 17, name: 'Wheel of Time', kind: 'books', orderDate: null });
       libraryService.findAccessibleLibraryIds.mockResolvedValue([5]);
       recRepo.findSeriesBooks.mockResolvedValue([]);
 
       await service.getSeriesBooks(1, user);
 
-      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(17, [5], undefined, { userId: user.id, openBookId: 1 });
+      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(17, [5], undefined, { userId: user.id, openBookId: 1, titleOrder: 'library' }, undefined);
     });
 
     it('passes contentFilters to findAuthorBooks for non-superuser', async () => {
@@ -697,7 +743,7 @@ describe('RecommendationService', () => {
 
       await service.getAuthorBooks(1, user);
 
-      expect(recRepo.findAuthorBooks).toHaveBeenCalledWith(1, [5], filters, { userId: user.id, openBookId: 1 });
+      expect(recRepo.findAuthorBooks).toHaveBeenCalledWith(1, [5], filters, { userId: user.id, openBookId: 1, titleOrder: 'library' });
     });
 
     it('passes undefined to findAuthorBooks for superuser', async () => {
@@ -711,7 +757,7 @@ describe('RecommendationService', () => {
 
       await service.getAuthorBooks(1, user);
 
-      expect(recRepo.findAuthorBooks).toHaveBeenCalledWith(1, [5], undefined, { userId: user.id, openBookId: 1 });
+      expect(recRepo.findAuthorBooks).toHaveBeenCalledWith(1, [5], undefined, { userId: user.id, openBookId: 1, titleOrder: 'library' });
     });
   });
 });

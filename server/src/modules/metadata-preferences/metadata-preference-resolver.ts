@@ -121,6 +121,7 @@ export class MetadataPreferenceResolver {
       },
       saveProviderIds: true,
       providerIdMode: 'preferExisting',
+      audiobookSourcesForEbooks: false,
     };
     return { fields, options };
   }
@@ -211,6 +212,7 @@ export class MetadataPreferenceResolver {
         genres: { ...fallback.genres, blocklist: [...fallback.genres.blocklist] },
         saveProviderIds: fallback.saveProviderIds,
         providerIdMode: fallback.providerIdMode,
+        audiobookSourcesForEbooks: fallback.audiobookSourcesForEbooks,
       };
     }
 
@@ -227,11 +229,14 @@ export class MetadataPreferenceResolver {
     const providerIdMode = PROVIDER_ID_FETCH_MODE_SET.has(candidate.providerIdMode as ProviderIdFetchMode)
       ? (candidate.providerIdMode as ProviderIdFetchMode)
       : fallback.providerIdMode;
+    const audiobookSourcesForEbooks =
+      typeof candidate.audiobookSourcesForEbooks === 'boolean' ? candidate.audiobookSourcesForEbooks : fallback.audiobookSourcesForEbooks;
 
     return {
       genres: { mode, blocklist, maxCount },
       saveProviderIds,
       providerIdMode,
+      audiobookSourcesForEbooks,
     };
   }
 

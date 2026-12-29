@@ -11,6 +11,12 @@ vi.mock('@/features/book/composables/useActiveCustomFields', () => ({
   activeCustomFieldLabel: (fieldId: number) => customFields.value.find((f) => f.id === fieldId)?.label ?? null,
 }))
 
+const cawpileEnabled = ref(false)
+
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: cawpileEnabled }),
+}))
+
 function makeField(overrides: Partial<CustomMetadataFieldSummary> = {}): CustomMetadataFieldSummary {
   return { id: 7, label: 'Shelf Location', type: 'text', displayOrder: 0, archivedAt: null, enabledLibraryIds: [], ...overrides }
 }
@@ -52,6 +58,7 @@ function pickerOptions(wrapper: ReturnType<typeof mountBuilder>, index: number) 
 describe('BookSortBuilder', () => {
   beforeEach(() => {
     customFields.value = []
+    cawpileEnabled.value = false
   })
 
   it('reads an empty sort as the default and saves it on the first change', async () => {
@@ -153,5 +160,86 @@ describe('BookSortBuilder', () => {
 
     expect(pickerOptions(wrapper, 0)).not.toContain('custom:7')
     expect(pickerOptions(wrapper, 2)).not.toContain('custom:7')
+  })
+
+  it('offers the CAWPILE sorts only while the CAWPILE setting is on and keeps a saved one named in full', async () => {
+    const wrapper = mountBuilder([
+      { field: 'title', dir: 'asc' },
+      { field: 'cawpileE', dir: 'desc' },
+    ])
+    expect(pickerOptions(wrapper, 0).filter((field) => field?.startsWith('cawpile'))).toEqual([])
+    expect(wrapper.find('button[aria-label="Change sort field: CAWPILE Enjoyment"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="CAWPILE Enjoyment: High to low. Switch"]').exists()).toBe(true)
+
+    cawpileEnabled.value = true
+    await wrapper.vm.$nextTick()
+
+    expect(pickerOptions(wrapper, 0).filter((field) => field?.startsWith('cawpile'))).toEqual([
+      'cawpileScore',
+      'cawpileC',
+      'cawpileA',
+      'cawpileW',
+      'cawpileP',
+      'cawpileI',
+      'cawpileL',
+    ])
+    await wrapper.findAll('.picker').at(-1)!.get('.pick[data-value="cawpileScore"]').trigger('click')
+    expect(lastSort(wrapper)).toEqual([
+      { field: 'title', dir: 'asc' },
+      { field: 'cawpileE', dir: 'desc' },
+      { field: 'cawpileScore', dir: 'desc' },
+    ])
+  })
+})
+
+describe('BookSortBuilder focus after a pick', () => {
+  beforeEach(() => {
+    customFields.value = []
+    cawpileEnabled.value = false
+  })
+
+  function mountBound(modelValue: SortSpec[]) {
+    const wrapper = mount(BookSortBuilder, {
+      props: {
+        modelValue,
+        'onUpdate:modelValue': (value: SortSpec[]) => wrapper.setProps({ modelValue: value }),
+      },
+      global: { stubs: { FieldPickerPopover } },
+      attachTo: document.body,
+    })
+    return wrapper
+  }
+
+  async function pickIn(wrapper: ReturnType<typeof mountBound>, pickerIndex: number, field: string) {
+    await wrapper.findAll('.picker')[pickerIndex]!.get(`.pick[data-value="${field}"]`).trigger('click')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
+  function focusedField() {
+    return (document.activeElement as HTMLElement | null)?.dataset.sortField
+  }
+
+  it('leaves focus on the sort field just picked', async () => {
+    const wrapper = mountBound([{ field: 'title', dir: 'asc' }])
+
+    await pickIn(wrapper, 0, 'author')
+
+    expect(focusedField()).toBe('lead')
+    wrapper.unmount()
+  })
+
+  it('leaves focus on a then-by level just changed or added', async () => {
+    const wrapper = mountBound([
+      { field: 'title', dir: 'asc' },
+      { field: 'author', dir: 'asc' },
+    ])
+
+    await pickIn(wrapper, 1, 'series')
+    expect(focusedField()).toBe('level:0')
+    expect(document.activeElement?.textContent).toContain('Series')
+
+    await pickIn(wrapper, 2, 'addedAt')
+    expect(focusedField()).toBe('level:1')
+    wrapper.unmount()
   })
 })

@@ -123,7 +123,9 @@ function onDismissProgress() {
       <p class="text-xs leading-relaxed text-muted-foreground">{{ t('settings.admin.scoreWeights.readOnly') }}</p>
     </div>
 
-    <div class="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+    <!-- Clip, not hidden: a hidden overflow makes the card the save bar's scroll box, so the sticky bar
+         never sticks and sits below the fold while the weights above are being changed. -->
+    <div class="overflow-clip rounded-lg border border-border bg-card shadow-xs">
       <template v-if="!draft.loading.value">
         <section class="border-b border-border px-4 py-3 md:px-6">
           <div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

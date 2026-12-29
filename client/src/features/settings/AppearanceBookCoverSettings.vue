@@ -18,6 +18,7 @@ import {
 import BookCardFormatBadges from '@/features/book/components/BookCardFormatBadges.vue'
 import BookCoverPlaceholder from '@/features/book/components/BookCoverPlaceholder.vue'
 import { useCoverSearchPreferences } from '@/features/book/composables/useCoverSearchPreferences'
+import { usePublicDemo } from '@/composables/usePublicDemo'
 
 const { t } = useI18n()
 
@@ -159,6 +160,11 @@ const overlayOptions = computed<{ key: CardOverlayKey; label: string; hint: stri
     key: 'lock-status',
     label: t('settings.appearance.bookCovers.overlays.lockStatus.label'),
     hint: t('settings.appearance.bookCovers.overlays.lockStatus.hint'),
+  },
+  {
+    key: 'story-guide',
+    label: t('settings.appearance.bookCovers.overlays.storyGuide.label'),
+    hint: t('settings.appearance.bookCovers.overlays.storyGuide.hint'),
   },
 ])
 
@@ -317,7 +323,11 @@ async function handleDefaultCoverSearchProviderChange(event: Event) {
   if (!saved) toast.error(t('settings.appearance.bookCovers.coverSearch.saveError'))
 }
 
+// A demo visitor cannot search for covers, so the provider choice is neither shown nor loaded.
+const { publicDemo } = usePublicDemo()
+
 onMounted(async () => {
+  if (publicDemo.value) return
   const loaded = await loadCoverSearchPreferences()
   if (!loaded) toast.error(t('settings.appearance.bookCovers.coverSearch.loadError'))
 })
@@ -329,7 +339,7 @@ onMounted(async () => {
       {{ t('settings.appearance.bookCovers.title') }}
     </p>
     <div class="settings-card mb-4">
-      <div class="settings-row">
+      <div v-if="!publicDemo" class="settings-row">
         <div>
           <label for="default-cover-search-provider" class="settings-label">
             {{ t('settings.appearance.bookCovers.coverSearch.label') }}

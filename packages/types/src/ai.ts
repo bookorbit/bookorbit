@@ -287,6 +287,15 @@ export interface AiFeatureLimits {
   concurrentBuilds?: number;
 }
 
+/**
+ * A stretch of each day on the server's clock, both ends as `HH:MM` from `00:00` to `23:59`. One whose
+ * end comes before its start runs past midnight.
+ */
+export interface AiDailyHours {
+  from: string;
+  to: string;
+}
+
 export interface AiFeatureSettings {
   enabled: boolean;
   limits: AiFeatureLimits;
@@ -301,6 +310,11 @@ export interface AiFeatureSettings {
   readerMonthlyBudget?: number | null;
   /** Requests a month one reader may make, used when its slots have no prices; null for no cap. */
   readerRequestsPerMonth?: number | null;
+  /**
+   * When this feature's builds may run; null for any time. Outside it they wait in the queue. Only
+   * features that run `jobs` use it. Absent from settings saved before the field.
+   */
+  allowedHours?: AiDailyHours | null;
 }
 
 export interface AiPrivacyConfirmation {
@@ -373,6 +387,8 @@ export interface AiSettings {
   slotHealth: Partial<Record<AiSlot, AiSlotHealth>>;
   features: AiFeatureState[];
   budget: AiBudgetSettings;
+  /** The server's time zone, which `allowedHours` counts in. */
+  timeZone: string;
 }
 
 export interface UpdateAiSlotRequest {
@@ -403,6 +419,8 @@ export interface UpdateAiFeatureRequest {
   /** Only for a feature marked `perReader`; refused for any other. */
   readerMonthlyBudget?: number | null;
   readerRequestsPerMonth?: number | null;
+  /** Only for a feature that runs `jobs`; refused for any other. Null lets it build at any time. */
+  allowedHours?: AiDailyHours | null;
 }
 
 export type UpdateAiBudgetRequest = Partial<AiBudgetSettings>;

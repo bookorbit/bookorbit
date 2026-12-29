@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount, RouterLinkStub } from '@vue/test-utils'
-import type { SeriesSummary } from '@bookorbit/types'
+import type { BookIssue, SeriesIssue, SeriesSummary } from '@bookorbit/types'
+import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
 import SeriesIndexRow from './SeriesIndexRow.vue'
 
 const base: SeriesSummary = {
@@ -102,5 +103,135 @@ describe('SeriesIndexRow', () => {
 
   it('says how much of the series is read in its accessible name', () => {
     expect(mountRow().get('a').attributes('aria-label')).toBe('Harbor of Lanterns, 22 of 30 read')
+  })
+
+  describe('cover urls', () => {
+    function coverSrcs(wrapper: ReturnType<typeof mountRow>) {
+      return wrapper.findAllComponents(BookCoverArtwork).map((cover) => cover.props('src'))
+    }
+
+    it('requests each cover by the version the server names, so a changed cover is a new url', () => {
+      const wrapper = mountRow({ coverVersionByBookId: { 1: 'ebook:v2:-', 2: 'ebook:v1:-', 3: 'ebook:v1:-' } })
+
+      expect(coverSrcs(wrapper)).toEqual([
+        `/api/v1/books/1/thumbnail?t=${encodeURIComponent('ebook:v2:-')}`,
+        `/api/v1/books/2/thumbnail?t=${encodeURIComponent('ebook:v1:-')}`,
+        `/api/v1/books/3/thumbnail?t=${encodeURIComponent('ebook:v1:-')}`,
+      ])
+    })
+
+    it('still draws the covers when the server names no versions at all', () => {
+      expect(coverSrcs(mountRow({ coverVersionByBookId: undefined }))).toEqual([
+        '/api/v1/books/1/thumbnail',
+        '/api/v1/books/2/thumbnail',
+        '/api/v1/books/3/thumbnail',
+      ])
+    })
+  })
+})
+
+const december: BookIssue = {
+  date: '1930-12-01',
+  precision: 'month',
+  endDate: null,
+  number: '57',
+  numberEnd: null,
+  volume: null,
+  label: null,
+  special: false,
+}
+
+function latest(overrides: Partial<SeriesIssue> = {}): SeriesIssue {
+  return {
+    bookId: 152,
+    title: null,
+    hasCover: true,
+    coverVersion: null,
+    issue: december,
+    status: 'unread',
+    progress: null,
+    ...overrides,
+  }
+}
+
+const magazine: Partial<SeriesSummary> = {
+  kind: 'periodical',
+  name: 'Amazing Stories',
+  authors: [],
+  bookCount: 61,
+  readCount: 37,
+  readingCount: 1,
+  ownedVolumeCount: 61,
+  readVolumeCount: 37,
+  readingVolumeCount: 1,
+  volumes: [],
+  nextBookId: null,
+  nextIndex: null,
+  nextTitle: null,
+  unitCounts: { volume: 0, chapter: 0, issue: 61 },
+  chapterReadCount: 37,
+  latestIssue: latest(),
+  firstYear: 1926,
+  lastYear: 1930,
+}
+
+describe('SeriesIndexRow for a magazine', () => {
+  it('counts issues and years, and names the newest issue', () => {
+    const wrapper = mountRow(magazine)
+
+    expect(caption(wrapper).get('.caption-years').text()).toBe('61 issues · 1926-1930')
+    expect(caption(wrapper).get('.caption-latest').text()).toBe('61 issues · latest Dec 1930')
+    expect(wrapper.text()).toContain('37/61')
+    expect(wrapper.text()).toContain('61%')
+    expect(wrapper.text()).toContain('December 1930')
+    expect(wrapper.text()).not.toMatch(/volume|chapter|missing|#57/i)
+  })
+
+  it('opens the magazine page', () => {
+    const wrapper = mountRow(magazine)
+
+    expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({ name: 'magazine-detail', params: { seriesId: 9 } })
+    expect(wrapper.get('a').attributes('aria-label')).toContain('December 1930')
+  })
+
+  it.each([
+    ['unread', null, 'Unread'],
+    ['read', null, 'Read'],
+    ['reading', 46, '46% read'],
+    ['reading', null, 'Reading'],
+  ] as const)('heads the newest issue with its status: %s at %s', (status, progress, kicker) => {
+    const wrapper = mountRow({ ...magazine, latestIssue: latest({ status, progress }) })
+
+    expect(wrapper.get('.cell-next').text()).toBe(`${kicker}December 1930`)
+  })
+
+  it('says there is no date rather than leaving the column empty', () => {
+    const undated = { ...december, date: null, precision: null, number: null }
+
+    expect(
+      mountRow({ ...magazine, latestIssue: null })
+        .get('.cell-next')
+        .text(),
+    ).toBe('No date')
+    expect(
+      mountRow({ ...magazine, latestIssue: latest({ issue: undated }) })
+        .get('.cell-next')
+        .text(),
+    ).toBe('UnreadNo date')
+  })
+
+  it('leaves the total to the caption once both numbers have four digits', () => {
+    const total = (count: number) =>
+      mountRow({ ...magazine, ownedVolumeCount: count, unitCounts: { volume: 0, chapter: 0, issue: count } }).find('.progress-total--in-caption')
+
+    expect(total(999).exists()).toBe(false)
+    expect(total(5000).exists()).toBe(true)
+  })
+
+  it('keeps one placeholder cover for a magazine without any', () => {
+    const wrapper = mountRow({ ...magazine, coverBookIds: [] })
+
+    expect(wrapper.findAllComponents(BookCoverArtwork)).toHaveLength(1)
+    expect(wrapper.findComponent(BookCoverArtwork).props('hasCover')).toBe(false)
   })
 })

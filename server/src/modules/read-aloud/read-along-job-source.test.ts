@@ -41,6 +41,7 @@ function page(change: Partial<ReadAloudPageRow> = {}): ReadAloudPageRow {
     dismissedAt: null,
     expiresAt: null,
     workExpiresAt: null,
+    output: null,
     requesterName: 'Sam Whitfield',
     rank: 2,
     key: { prefix: [1, 2], suffix: [1], id: row.id },
@@ -99,6 +100,12 @@ describe('ReadAlongJobSource', () => {
     expect(source.access(manager)).toEqual({ own: false, all: true });
     expect(source.access(admin)).toEqual({ own: true, all: true });
     expect(source.access(user(9))).toEqual({ own: false, all: false });
+  });
+
+  it('marks a job that only sets up progress sync, so its rows never speak of a file', async () => {
+    expect((await listed({ output: 'sync_only' })).item.kind).toBe('sync-only');
+    expect((await listed({ output: 'read_along' })).item.kind).toBeNull();
+    expect((await listed({ output: null })).item.kind).toBeNull();
   });
 
   it('maps each stored state to one Jobs status', async () => {

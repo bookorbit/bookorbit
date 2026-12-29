@@ -68,6 +68,14 @@ export interface NotebookHighlightEntry extends NotebookEntryBase {
   chapterTitle: string | null;
   cfi: string | null;
   positionStatus: AnnotationPositionStatus | null;
+  /**
+   * A PDF highlight has no CFI: its place is a one-based page in one file, which may not be the
+   * book's `readFileId`. All three are null for every other highlight.
+   */
+  pageno: number | null;
+  /** Null as well when that file has since been removed. */
+  jumpFileId: number | null;
+  jumpFileFormat: string | null;
   origin: AnnotationItem["origin"];
   starredAt: string | null;
 }

@@ -19,6 +19,7 @@ import { mergeNames } from './merge-step';
 import { nameKey } from './name-text';
 import { applyReview, reviewGroups } from './review-step';
 import { fakeStepContext, syntheticNames, syntheticText } from './step-context.testing';
+import { storyLexicon } from './story-lexicon';
 import type { StoryLinesResult } from './story-guide.types';
 
 /** The cabman is Jeff until chapter 3 shows he is Jefferson Hope. */
@@ -308,5 +309,63 @@ describe('the saved public-domain lines', () => {
       rewritten: results.reduce((sum, result) => sum + result.rewritten, 0),
       dropped: results.flatMap((result) => result.dropped.map((line) => `${result.through.chapter} ${line.name}: ${line.reason}`)),
     }).toEqual({ rows: 141, written: 107, rewritten: 2, dropped: ['6 Wiggins: names-later-entity', '7 Enoch J. Drebber: names-later-entity'] });
+  });
+});
+
+describe('French identity lines', () => {
+  const french = storyLexicon('fr');
+
+  it.each(['Marchand d’or', "Marchand d'or", 'Gardien de la Porte d’Or'])('keeps the grounded description %s', (description) => {
+    expect(lineProblem(description, { later: [], visible: [], lexicon: french })).toBeNull();
+    for (const language of ['en', 'es', 'hu']) {
+      expect(lineProblem(description, { later: [], visible: [], lexicon: storyLexicon(language) })?.reason).toBe('hedged');
+    }
+  });
+
+  it.each(['Amie ou cousine de Zoé', 'Semble être son frère', 'Peut-être sa mère', 'Il se peut que ce soit sa tante', 'Semblait être son frère'])(
+    'continues to reject the uncertain description %s',
+    (description) => {
+      expect(lineProblem(description, { later: [], visible: [], lexicon: french })?.reason).toBe('hedged');
+    },
+  );
+
+  it.each(['NFC', 'NFD'] as const)('applies the exact visible-name test with %s source spellings', (form) => {
+    const other = form === 'NFC' ? 'NFD' : 'NFC';
+    const visible = 'Élodie d’Orléans'.normalize(form);
+    const future = 'Élodie'.normalize(form);
+    const zoe = 'Zoé'.normalize(form);
+    const text = syntheticText([[`${visible} arrive.`], [`${future}, Elodie et ${zoe} arrivent.`]]);
+    const cast = syntheticNames(text, { c1p1: [[visible, [], 'group']], c2p1: [[future], ['Elodie'], [zoe]] });
+    const merge = mergeNames(text.passages, cast, french);
+    const names = laterNames(0, text, merge, french);
+
+    // Keep the embedded future name exactly as printed, while changing the visible name's other word and apostrophe.
+    expect(lineProblem(`Proche de ${future} d'Orléans`.replace('Orléans', 'Orléans'.normalize(other)), names)).toBeNull();
+    expect(lineProblem(`Proche de ${future.normalize(other)}`, names)?.detail).toContain(future);
+    expect(lineProblem(`Proche de ${zoe.normalize(other)}`, names)?.detail).toContain(zoe);
+    expect(lineProblem("Proche de Elodie d'Orléans", names)?.detail).toContain('Elodie');
+  });
+
+  it.each(['NFC', 'NFD'] as const)('looks up model line keys canonically on initial and rewrite replies with %s rows', async (form) => {
+    const other = form === 'NFC' ? 'NFD' : 'NFC';
+    const elodie = 'Élodie'.normalize(form);
+    const zoe = 'Zoé'.normalize(form);
+    const rows = [row(0, elodie), row(1, zoe), row(2, 'Zoe')];
+    const ctx = fakeStepContext({}, (_, attempt) =>
+      attempt === 0
+        ? reply({ [elodie.normalize(other)]: 'Gardienne de la clef', [zoe]: 'Amie ou cousine de Rémi', Zoe: 'Gardienne du pont' })
+        : reply({ [zoe.normalize(other)]: 'Cousine de Rémi' }),
+    );
+    const result = await writeLines(ctx, { chapter: 1, part: null }, rows, { later: [], visible: [], lexicon: french });
+    expect(result).toMatchObject({
+      lines: [
+        { entity: 0, name: elodie, text: 'Gardienne de la clef' },
+        { entity: 2, name: 'Zoe', text: 'Gardienne du pont' },
+        { entity: 1, name: zoe, text: 'Cousine de Rémi' },
+      ],
+      dropped: [],
+      rewritten: 1,
+    });
+    expect(ctx.requests).toHaveLength(2);
   });
 });

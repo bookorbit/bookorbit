@@ -6,12 +6,20 @@ const ATTACH = 'https://github.com/user-attachments/assets';
 describe('parseHighlights', () => {
   it('parses a well-formed bullet with a trailing icon comment, title and body', () => {
     const body = ['## Highlights', '- **Kobo sync** - syncs both ways now. <!-- icon: BookHeart -->', '', '### Features', '- something'].join('\n');
-    expect(parseHighlights(body)).toEqual([{ icon: 'BookHeart', title: 'Kobo sync', body: 'syncs both ways now.', media: [] }]);
+    expect(parseHighlights(body)).toEqual([
+      { icon: 'BookHeart', title: 'Kobo sync', body: 'syncs both ways now.', bodyParts: [{ text: 'syncs both ways now.' }], media: [] },
+    ]);
   });
 
   it('reads an icon comment on a continuation line', () => {
     const body = ['## Highlights', '- **Kobo sync** - syncs both ways now.', '  <!-- icon: BookHeart -->'].join('\n');
-    expect(parseHighlights(body)[0]).toEqual({ icon: 'BookHeart', title: 'Kobo sync', body: 'syncs both ways now.', media: [] });
+    expect(parseHighlights(body)[0]).toEqual({
+      icon: 'BookHeart',
+      title: 'Kobo sync',
+      body: 'syncs both ways now.',
+      bodyParts: [{ text: 'syncs both ways now.' }],
+      media: [],
+    });
   });
 
   it('matches the icon comment case-insensitively and trims whitespace', () => {
@@ -29,12 +37,65 @@ describe('parseHighlights', () => {
 
   it('still parses the legacy leading [Icon] token (old published releases)', () => {
     const body = ['## Highlights', '- [BookHeart] **Kobo sync** - syncs both ways now.'].join('\n');
-    expect(parseHighlights(body)).toEqual([{ icon: 'BookHeart', title: 'Kobo sync', body: 'syncs both ways now.', media: [] }]);
+    expect(parseHighlights(body)).toEqual([
+      { icon: 'BookHeart', title: 'Kobo sync', body: 'syncs both ways now.', bodyParts: [{ text: 'syncs both ways now.' }], media: [] },
+    ]);
   });
 
   it('prefers the icon comment over a legacy token when both are present', () => {
     const body = '## Highlights\n- [Zap] **Thing** - body. <!-- icon: BookHeart -->';
     expect(parseHighlights(body)[0].icon).toBe('BookHeart');
+  });
+
+  it('keeps the words of a link in the body and hands its address over as a part', () => {
+    const body =
+      '## Highlights\n- **Android app** - get it on [Google Play](https://play.google.com/store/apps/details?id=app.bookorbit.reader) today.';
+    expect(parseHighlights(body)[0]).toEqual({
+      icon: null,
+      title: 'Android app',
+      body: 'get it on Google Play today.',
+      bodyParts: [
+        { text: 'get it on ' },
+        { text: 'Google Play', url: 'https://play.google.com/store/apps/details?id=app.bookorbit.reader' },
+        { text: ' today.' },
+      ],
+      media: [],
+    });
+  });
+
+  it('links a bare address and leaves the full stop after it as text', () => {
+    const body = '## Highlights\n- **Docs** - read https://bookorbit.app/docs/kobo.';
+    expect(parseHighlights(body)[0].bodyParts).toEqual([
+      { text: 'read ' },
+      { text: 'https://bookorbit.app/docs/kobo', url: 'https://bookorbit.app/docs/kobo' },
+      { text: '.' },
+    ]);
+  });
+
+  it('keeps several links in order and shows a link in the title by its words', () => {
+    const body =
+      '## Highlights\n- **New on [iOS](https://apps.apple.com/app/id1)** - [App Store](https://apps.apple.com/app/id1) or [Google Play](https://play.google.com/x).';
+    const [highlight] = parseHighlights(body);
+    expect(highlight!.title).toBe('New on iOS');
+    expect(highlight!.body).toBe('App Store or Google Play.');
+    expect(highlight!.bodyParts!.filter((part) => part.url).map((part) => part.url)).toEqual([
+      'https://apps.apple.com/app/id1',
+      'https://play.google.com/x',
+    ]);
+  });
+
+  it('never links an address that is not http or https', () => {
+    const body = '## Highlights\n- **Careful** - [click](javascript:alert(1)) or [mail](mailto:a@b.c).';
+    const [highlight] = parseHighlights(body);
+    expect(highlight!.body).toContain('mail');
+    expect(highlight!.bodyParts!.some((part) => part.url)).toBe(false);
+  });
+
+  it('still shows GitHub-hosted media as media, not as a link', () => {
+    const body = `## Highlights\n- **Fast** - see [the clip](${ATTACH}/clip-1) here.`;
+    const [highlight] = parseHighlights(body);
+    expect(highlight!.media).toEqual([{ url: `${ATTACH}/clip-1`, type: 'image' }]);
+    expect(highlight!.bodyParts!.some((part) => part.url)).toBe(false);
   });
 
   it('returns [] when there is no Highlights section', () => {
@@ -46,7 +107,9 @@ describe('parseHighlights', () => {
 
   it('defaults a missing icon token to null', () => {
     const body = '## Highlights\n- **Minor polish** - small tweaks.';
-    expect(parseHighlights(body)).toEqual([{ icon: null, title: 'Minor polish', body: 'small tweaks.', media: [] }]);
+    expect(parseHighlights(body)).toEqual([
+      { icon: null, title: 'Minor polish', body: 'small tweaks.', bodyParts: [{ text: 'small tweaks.' }], media: [] },
+    ]);
   });
 
   it('passes an unknown icon name through (the lint and client safelist it)', () => {
@@ -56,7 +119,7 @@ describe('parseHighlights', () => {
 
   it('is tolerant of a bullet without a bold title', () => {
     const body = '## Highlights\n- just some plain text';
-    expect(parseHighlights(body)).toEqual([{ icon: null, title: 'just some plain text', body: '', media: [] }]);
+    expect(parseHighlights(body)).toEqual([{ icon: null, title: 'just some plain text', body: '', bodyParts: [], media: [] }]);
   });
 
   it('keeps an allowlisted image as a single media item', () => {
@@ -65,6 +128,7 @@ describe('parseHighlights', () => {
       icon: 'Zap',
       title: 'Fast',
       body: 'speed.',
+      bodyParts: [{ text: 'speed.' }],
       media: [{ url: `${ATTACH}/abc-123`, type: 'image' }],
     });
   });

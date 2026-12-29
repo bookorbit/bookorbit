@@ -5,7 +5,7 @@ import { ZipArchive } from 'archiver';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { EpubDomService } from './epub-dom.service';
-import { cfiRangeToCollapsed } from './position-converter.core';
+import { cfiRangeToCollapsed, collapsedRangeToCfi } from './position-converter.core';
 import { TextLocatorService } from './text-locator.service';
 
 const CONTAINER_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -161,5 +161,70 @@ describe('TextLocatorService', () => {
     await utimes(epubPath, later, later);
     expect((await locator.locate(1, PAGE_PHOTO)).status).toBe('matched');
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  describe('placeQuotes', () => {
+    async function textAt(epubDom: EpubDomService, place: { cfi: string; chapterIndex: number } | null | undefined): Promise<string | null> {
+      const doc = place && (await epubDom.getChapter(1, place.chapterIndex));
+      const range = doc && cfiRangeToCollapsed(doc, place.cfi);
+      return range ? doc.index.extractCollapsed(range.startCp, range.endCp) : null;
+    }
+
+    it('places each quote in the chapter that holds it, whatever its length, and keeps the order asked', async () => {
+      const { epubDom, locator } = makeService();
+      const places = await locator.placeQuotes(1, [
+        { text: 'easy, unaffected manners' },
+        { text: 'Call me Ishmael. Some years ago, never mind how long precisely.' },
+        { text: 'must be in want of a wife.' },
+      ]);
+
+      expect(places).toHaveLength(3);
+      expect(places![0]).toMatchObject({ chapterIndex: 1, status: 'exact' });
+      expect(await textAt(epubDom, places![0])).toBe('easy, unaffected manners');
+      expect(places![1]).toBeNull();
+      expect(places![2]).toMatchObject({ chapterIndex: 0, status: 'exact' });
+      expect(await textAt(epubDom, places![2])).toBe('must be in want of a wife.');
+    });
+
+    it('takes in quotation marks only when the quote has them', async () => {
+      const { epubDom, locator } = makeService();
+      const places = await locator.placeQuotes(1, [{ text: '"Within a short walk of Longbourn' }, { text: 'Within a short walk of Longbourn' }]);
+      expect(await textAt(epubDom, places![0])).toBe('\u201CWithin a short walk of Longbourn');
+      expect(await textAt(epubDom, places![1])).toBe('Within a short walk of Longbourn');
+    });
+
+    it('leaves a short phrase that occurs twice without a place, unless its recorded place holds it', async () => {
+      const { epubDom, locator } = makeService();
+      const [once] = (await locator.placeQuotes(1, [{ text: 'in possession of a good fortune' }]))!;
+      const chapter = (await epubDom.getChapter(1, 0))!;
+      const at = chapter.index.collapsed.indexOf('a good');
+      const cfi = collapsedRangeToCfi(chapter, 0, at, at + 1)!;
+
+      const places = await locator.placeQuotes(1, [{ text: 'a' }, { text: 'a', cfi }, { text: 'a', cfi: once!.cfi }]);
+      expect(places).toEqual([null, { cfi, chapterIndex: 0, status: 'exact' }, null]);
+    });
+
+    it('looks for the text when a recorded place cannot be read or holds other words', async () => {
+      const { locator } = makeService();
+      const places = await locator.placeQuotes(1, [
+        { text: 'easy, unaffected manners', cfi: 'not a cfi' },
+        { text: 'easy, unaffected manners', cfi: 'epubcfi(/6/2!/4/2,/1:0,/1:7)' },
+      ]);
+      expect(places!.map((place) => place?.chapterIndex)).toEqual([1, 1]);
+    });
+
+    it('marks a passage from another edition as a likely place and covers all of it', async () => {
+      const { epubDom, locator } = makeService();
+      const [place] = (await locator.placeQuotes(1, [
+        { text: 'His friend Mr Darcy soon drew the attention of the room by his fine, tall figure, handsome features, noble mien' },
+      ]))!;
+      expect(place).toMatchObject({ chapterIndex: 1, status: 'repaired' });
+      expect(await textAt(epubDom, place)).toMatch(/^His friend Mr\. Darcy .* noble mien$/);
+    });
+
+    it('answers null for a file with no text to search', async () => {
+      const { locator } = makeService(() => [{ absolutePath: epubPath, format: 'pdf' }]);
+      expect(await locator.placeQuotes(1, [{ text: 'easy, unaffected manners' }])).toBeNull();
+    });
   });
 });

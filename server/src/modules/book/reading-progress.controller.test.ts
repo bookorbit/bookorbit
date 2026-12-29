@@ -34,8 +34,8 @@ describe('ReadingProgressController', () => {
   it('passes the writes and the caller through', async () => {
     const { controller, progress } = makeController();
     const writes = [{ fileId: 64, percentage: 8 }];
-    await controller.save({ writes }, user);
-    expect(progress.save).toHaveBeenCalledWith(writes, user);
+    await controller.save({ writes }, user, 'iPhone');
+    expect(progress.save).toHaveBeenCalledWith(writes, user, 'iPhone');
   });
 
   it('clears one file for the caller', async () => {

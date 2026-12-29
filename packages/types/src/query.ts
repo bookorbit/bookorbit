@@ -29,6 +29,9 @@ import type { CommunityRatingProviderKey } from "./metadata-fetch";
  * - `lockStatus` - derived from `book_metadata.locked_fields` (non-empty array = locked)
  * - `seriesStatus` - `isUpNext` is computed per-user: "up next in series" (next unstarted book whose earlier series entries are all finished);
  *   `hasGaps` matches books in a series the Series page lists under Gaps, judged over the books the query can see
+ * - `cawpileScore`, `cawpileKind`, `cawpileC` ... `cawpileE` (`CAWPILE_RULE_FIELDS`) - the requesting reader's book-level
+ *   CAWPILE rating in `user_book_ratings` (per-user): the score as `cawpile_score_tenths`, the kind as `cawpile_variant`, and
+ *   one slot's score each, matching both kinds; a book without a rating is empty and matches no comparison
  *
  * User-defined custom metadata fields are filterable too, as `CustomRuleField`.
  */
@@ -58,6 +61,15 @@ export type StaticRuleField =
   | "finishedAt"
   | "fileAvailability"
   | "rating"
+  | "cawpileScore"
+  | "cawpileKind"
+  | "cawpileC"
+  | "cawpileA"
+  | "cawpileW"
+  | "cawpileP"
+  | "cawpileI"
+  | "cawpileL"
+  | "cawpileE"
   | "communityRating"
   | "communityRatingCount"
   | "readProgress"
@@ -142,6 +154,15 @@ export const FIELD_OPERATORS: Record<StaticRuleField, RuleOperator[]> = {
   finishedAt: ["before", "after", "between", "withinLast", "moreThanAgo", "isEmpty", "isNotEmpty"],
   fileAvailability: ["isMissing", "isPresent"],
   rating: ["eq", "gt", "gte", "lt", "lte", "isEmpty", "isNotEmpty"],
+  cawpileScore: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
+  cawpileKind: ["eq", "notEq"],
+  cawpileC: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
+  cawpileA: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
+  cawpileW: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
+  cawpileP: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
+  cawpileI: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
+  cawpileL: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
+  cawpileE: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
   communityRating: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
   communityRatingCount: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
   readProgress: ["isUnread", "isInProgress", "isFinished"],
@@ -255,13 +276,16 @@ export type GroupRule = {
  *
  * Most fields map directly to `book_metadata` columns. The exceptions:
  * - `author` - sorts by first author's `sort_name` via `book_authors` → `authors` join
- * - `fileSize` - fetched from `book_files.size_bytes` for the primary file (correlated subquery)
+ * - `fileSize` - sum of `book_files.size_bytes` over every file of the book (correlated subquery); the `fileSize` rule
+ *   field still reads the primary file only
  * - `readProgress` - aggregated from `reading_progress.percentage` (per-user, correlated subquery)
  * - `readStatus` - from `user_book_status.status` (per-user, correlated subquery)
  * - `lastReadAt` - latest session start or saved reading progress across all files (per-user, correlated subquery)
  * - `startedAt` - from `user_book_status.started_at` (per-user, correlated subquery)
  * - `finishedAt` - from `user_book_status.finished_at` (per-user, correlated subquery)
  * - `rating` - from `user_book_ratings.rating` (per-user, correlated subquery)
+ * - `cawpileScore` - from `user_book_ratings.cawpile_score_tenths` (per-user, correlated subquery)
+ * - `cawpileC` ... `cawpileE` - one slot's score, `user_book_ratings.cawpile_c` ... `cawpile_e` (per-user, correlated subquery)
  * - `format` - from `book_files.format` for the primary file (correlated subquery)
  * - `publishedDate` - uses full dates when available and falls back to published year
  * - `random` - pseudorandom, seeded by `BookQuery.randomSeed` so one browsing session
@@ -285,6 +309,14 @@ export type StaticSortField =
   | "originalPublishedYear"
   | "pageCount"
   | "rating"
+  | "cawpileScore"
+  | "cawpileC"
+  | "cawpileA"
+  | "cawpileW"
+  | "cawpileP"
+  | "cawpileI"
+  | "cawpileL"
+  | "cawpileE"
   | "publisher"
   | "fileSize"
   | "readProgress"
@@ -325,6 +357,14 @@ export const SORT_FIELDS: StaticSortField[] = [
   "originalPublishedYear",
   "pageCount",
   "rating",
+  "cawpileScore",
+  "cawpileC",
+  "cawpileA",
+  "cawpileW",
+  "cawpileP",
+  "cawpileI",
+  "cawpileL",
+  "cawpileE",
   "publisher",
   "fileSize",
   "readProgress",
@@ -430,6 +470,21 @@ export type BookQuery = {
    */
   randomSeed?: number;
 };
+
+/**
+ * What names the books of a page that lists its own, so a request can act on everything the page
+ * shows. A library needs none: a `libraryId` beside the query already names it.
+ */
+export type BookListingRef =
+  | { kind: "smartScope"; id: number }
+  | { kind: "collection"; id: number }
+  | { kind: "genre"; id: number; libraryId?: number }
+  | { kind: "tag"; id: number; libraryId?: number }
+  | { kind: "statistics"; lens: string; libraryIds?: number[] };
+
+export type BookListingKind = BookListingRef["kind"];
+
+export const BOOK_LISTING_KINDS = ["smartScope", "collection", "genre", "tag", "statistics"] as const satisfies readonly BookListingKind[];
 
 /** Upper bound for `BookQuery.randomSeed`, chosen so the seed always fits a signed 32-bit int. */
 export const MAX_RANDOM_SORT_SEED = 2_147_483_647;

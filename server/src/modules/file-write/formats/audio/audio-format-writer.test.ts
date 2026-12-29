@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import {
   AudioFormatWriter,
   FlacAudioFormatWriter,
@@ -36,6 +38,24 @@ describe('AudioFormatWriter', () => {
 
     expect(result).toEqual(expect.objectContaining({ status: 'skipped', fieldsWritten: ['title', 'coverBytes'], reason: 'dry-run' }));
     expect(embedder.embedMetadata).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [['publishedYear', 'publishedDate'] as const, 'month' as const, '1928-07'],
+    [['publishedDate'] as const, 'month' as const, '1928-07'],
+    [['publishedYear', 'publishedDate'] as const, 'day' as const, '1928-07-01'],
+  ])('writes the date of %o known to the %s as %s', async (fields, publishedDatePrecision, date) => {
+    const { writer, embedder } = makeWriter('mp3');
+
+    await writer.write(
+      '/books/audio/issue.mp3',
+      { publishedDate: '1928-07-01', publishedDatePrecision, publishedYear: 1928 },
+      { dryRun: false, fieldMask: new Set(fields) },
+    );
+
+    const written = JSON.stringify((embedder.embedMetadata as Mock).mock.calls[0]);
+    expect(written).toContain(`"${date}"`);
+    if (publishedDatePrecision === 'month') expect(written).not.toContain('1928-07-01');
   });
 
   it('embeds modern audiobook tags and returns success', async () => {

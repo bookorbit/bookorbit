@@ -12,12 +12,12 @@ import {
   BookText,
   Check,
   ChevronRight,
-  Eye,
   ExternalLink,
   FolderCog,
   FolderPlus,
   Headphones,
   LibraryBig,
+  Newspaper,
   Loader2,
   FolderInput,
   MoreHorizontal,
@@ -49,10 +49,15 @@ import PersonalRatingStars from './PersonalRatingStars.vue'
 import { savePersonalRating } from '@/features/book/lib/personal-rating'
 import { displayPublishedDate } from '../lib/published-date'
 import { bookFormatEntries, formatKeyCode, formatKeyName, type BookFormatEntry } from '@/features/book/lib/book-formats'
+import { peekableFiles } from '@/features/book/lib/peek-files'
+import BookPeekMenuItem from './BookPeekMenuItem.vue'
+import UpNextMenuItem from '@/features/audio-player/components/UpNextMenuItem.vue'
 import BookCreateMenuItems from './BookCreateMenuItems.vue'
 import { formatChipStyle } from '@/features/book/lib/format-colors'
 import ActivateLink from '@/components/ActivateLink.vue'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
+import { issueCountText, issueOrNumberText } from '@/features/series/lib/magazine-summary'
+import { bookSeriesKind, seriesLocation as seriesPageLocation } from '@/features/series/lib/series-location'
 import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
 
 const COLLAPSED_SERIES_COVER_LIMIT = 3
@@ -89,6 +94,9 @@ const showSendDialog = ref(false)
 
 const collapsedSeries = computed(() => props.book.collapsedSeries ?? null)
 const isCollapsedSeries = computed(() => collapsedSeries.value !== null)
+const seriesKind = computed(() => bookSeriesKind(props.book))
+/** The book is an issue of the series the row names, or the row is that magazine. */
+const inMagazine = computed(() => seriesKind.value === 'periodical')
 const canOpenSeries = computed(() => isCollapsedSeries.value && props.book.seriesId != null)
 const collapsedSeriesName = computed(() => props.book.seriesName?.trim() || props.book.title?.trim() || t('book.collapsedSeries.label'))
 const collapsedBookCount = computed(() => collapsedSeries.value?.bookCount ?? 0)
@@ -104,15 +112,26 @@ const collapsedCoverSurfaceClass = computed(() => [
   'book-cover-surface--spine-fitted relative shrink-0 overflow-hidden rounded-sm shadow-sm',
   collapsedCoverIsStacked.value ? '-ml-8 first:ml-0 w-12 ring-1 ring-background/80' : 'w-16',
 ])
-const collapsedCountLabel = computed(() => t('book.collapsedSeries.bookCount', { count: collapsedBookCount.value }))
+const collapsedKindLabel = computed(() => (inMagazine.value ? t('magazines.card.label') : t('book.collapsedSeries.label')))
+const collapsedCountLabel = computed(() =>
+  inMagazine.value
+    ? issueCountText(t, collapsedBookCount.value, collapsedSeries.value?.firstYear, collapsedSeries.value?.lastYear)
+    : t('book.collapsedSeries.bookCount', { count: collapsedBookCount.value }),
+)
+/** A magazine's covers run newest first, so the first one lies on top. */
+function collapsedCoverLayer(position: number): number | undefined {
+  return inMagazine.value ? COLLAPSED_SERIES_COVER_LIMIT - position : undefined
+}
 const collapsedProgressPercent = computed(() => {
   if (collapsedBookCount.value <= 0) return 0
   return Math.min(100, Math.max(0, (collapsedReadCount.value / collapsedBookCount.value) * 100))
 })
 const authorLine = computed(() => props.book.authors.join(', ') || null)
 const authorQuery = computed(() => props.book.authors[0] ?? null)
+const issueName = computed(() => (inMagazine.value && props.book.seriesName ? issueOrNumberText(t, props.book.issue) : null))
 const seriesLine = computed(() => {
   if (!props.book.seriesName) return null
+  if (inMagazine.value) return props.book.seriesName
   return seriesNameWithPosition(t, props.book.seriesName, props.book.seriesIndex, props.book.seriesUnit, props.book.seriesVolumeIndex)
 })
 
@@ -123,12 +142,15 @@ const isAudiobook = computed(() => mediaProfile.value.primaryMediaKind === 'audi
 const isComic = computed(() => mediaProfile.value.primaryMediaKind === 'comic')
 const formatEntries = computed(() => bookFormatEntries(props.book.files))
 const readableEntries = computed(() => formatEntries.value.filter((entry) => READER_OPENABLE_FORMATS.has(entry.files[0]!.format!.toLowerCase())))
+const peekFiles = computed(() => peekableFiles(readableEntries.value.map((entry) => entry.files[0]!)))
+const readableFiles = computed(() => readableEntries.value.map((entry) => entry.files[0]!))
 const canRead = computed(() => primaryFile.value !== null && !isMissing.value)
 const offersMove = computed(() => props.allowMoveToLibrary === true && canEditMetadata.value)
 
 const metaLine = computed(() => {
   const parts: string[] = []
-  const published = displayPublishedDate(props.book.publishedDate, props.book.publishedYear)
+  // An issue's name above already says its date, as precisely as it is known.
+  const published = inMagazine.value && props.book.issue?.date ? null : displayPublishedDate(props.book.publishedDate, props.book.publishedYear)
   if (published) parts.push(published)
   if (props.book.language) parts.push(props.book.language.toUpperCase())
   return parts.length > 0 ? parts.join(' · ') : null
@@ -170,11 +192,11 @@ const { refreshing, refreshWithFeedback } = useRefreshMetadata()
 const injectedCoverAspectRatio = inject(COVER_ASPECT_RATIO_KEY, ref(DEFAULT_COVER_ASPECT_RATIO))
 const coverAspectRatio = computed(() => props.book.coverAspectRatio ?? injectedCoverAspectRatio.value)
 
-function openFile(file: BookFileRef, mode?: 'peek') {
+function openFile(file: BookFileRef) {
   router.push({
     name: 'reader',
     params: { bookId: props.book.id, fileId: file.id },
-    query: mode === 'peek' ? { format: file.format ?? 'epub', mode } : { format: file.format ?? 'epub' },
+    query: { format: file.format ?? 'epub' },
   })
 }
 
@@ -225,11 +247,6 @@ function formatButtonTooltip(entry: BookFormatEntry): string {
   return entry.readAlong ? t('book.actions.openReadAlong') : t('book.actions.openAs', { format: formatKeyCode(entry.key) })
 }
 
-function peekPrimaryFile() {
-  if (!primaryFile.value || isMissing.value) return
-  openFile(primaryFile.value, 'peek')
-}
-
 function openAuthorBrowse() {
   if (!authorQuery.value) return
   void router.push({ name: 'authors', query: { q: authorQuery.value } })
@@ -237,7 +254,7 @@ function openAuthorBrowse() {
 
 const detailsLocation = computed<RouteLocationRaw>(() => ({ name: 'book-detail', params: { bookId: props.book.id } }))
 const seriesLocation = computed<RouteLocationRaw | null>(() =>
-  props.book.seriesId == null ? null : { name: 'series-detail', params: { seriesId: props.book.seriesId } },
+  props.book.seriesId == null ? null : seriesPageLocation(props.book.seriesId, seriesKind.value),
 )
 const rowLocation = computed<RouteLocationRaw | null>(() => {
   if (props.selectionMode) return null
@@ -304,14 +321,14 @@ function handleRowAuxClick(event: MouseEvent) {
     <div :class="collapsedCoverContainerClass">
       <template v-if="collapsedCoverIds.length > 0">
         <BookCoverSurface
-          v-for="bookId in collapsedCoverIds"
+          v-for="(bookId, i) in collapsedCoverIds"
           :key="bookId"
           data-testid="collapsed-series-cover"
           size="mini"
           :class="collapsedCoverSurfaceClass"
           :disable-spine="isAudiobook"
           :is-comic="isComic"
-          :style="{ aspectRatio: coverAspectRatio }"
+          :style="{ aspectRatio: coverAspectRatio, zIndex: collapsedCoverLayer(i) }"
         >
           <img :src="collapsedCoverSrc(bookId)" class="absolute inset-0 h-full w-full object-cover" loading="lazy" decoding="async" alt="" />
         </BookCoverSurface>
@@ -351,16 +368,16 @@ function handleRowAuxClick(event: MouseEvent) {
         </ActivateLink>
         <span v-else class="truncate text-sm font-semibold leading-snug text-foreground">{{ collapsedSeriesName }}</span>
         <span class="hidden shrink-0 rounded-sm bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary sm:inline-flex">
-          {{ t('book.collapsedSeries.label') }}
+          {{ collapsedKindLabel }}
         </span>
       </div>
       <button v-if="authorLine" class="w-fit max-w-full truncate text-xs text-muted-foreground hover:underline" @click.stop="openAuthorBrowse">
         {{ authorLine }}
       </button>
       <div class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        <LibraryBig class="size-3.5 shrink-0 text-muted-foreground" />
+        <component :is="inMagazine ? Newspaper : LibraryBig" class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span class="truncate">{{ collapsedCountLabel }}</span>
-        <span v-if="collapsedReadCount > 0" class="shrink-0">
+        <span v-if="collapsedReadCount > 0" class="shrink-0" :class="inMagazine ? '-ms-0.5' : undefined">
           &middot; {{ t('book.collapsedSeries.readCount', { count: collapsedReadCount }, collapsedReadCount) }}
         </span>
       </div>
@@ -443,7 +460,12 @@ function handleRowAuxClick(event: MouseEvent) {
       <button v-if="authorLine" class="w-fit max-w-full text-xs text-muted-foreground truncate hover:underline" @click.stop="openAuthorBrowse">
         {{ authorLine }}
       </button>
-      <span v-if="seriesLine" class="text-xs text-muted-foreground truncate italic">{{ seriesLine }}</span>
+      <!-- A narrow row shortens the magazine's name, never the date that tells its issues apart. -->
+      <span v-if="issueName" class="flex min-w-0 text-xs text-muted-foreground italic" data-testid="issue-line">
+        <span class="truncate">{{ book.seriesName }}</span>
+        <span class="max-w-3/4 shrink-0 overflow-hidden text-ellipsis whitespace-pre">{{ ` · ${issueName}` }}</span>
+      </span>
+      <span v-else-if="seriesLine" class="text-xs text-muted-foreground truncate italic">{{ seriesLine }}</span>
       <span v-if="metaLine" class="text-xs text-muted-foreground truncate">{{ metaLine }}</span>
       <div v-if="visibleTags.length > 0" class="flex items-center gap-1 flex-wrap">
         <span v-for="tag in visibleTags" :key="tag" class="text-[11px] px-1.5 py-0 rounded-full bg-muted text-muted-foreground leading-5">{{
@@ -512,13 +534,10 @@ function handleRowAuxClick(event: MouseEvent) {
                   t('book.file.primary')
                 }}</span>
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem @click="peekPrimaryFile">
-                <Eye class="size-4 mr-2" />
-                {{ t('book.actions.peek') }}
-              </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          <BookPeekMenuItem v-if="!isMissing" :book-id="book.id" :files="peekFiles" />
+          <UpNextMenuItem v-if="!isMissing" :book-id="book.id" :files="readableFiles" />
           <DropdownMenuItem @click="openQuickView">
             <PanelRight class="size-4 mr-2" />
             {{ t('book.actions.quickView') }}

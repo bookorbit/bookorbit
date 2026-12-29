@@ -199,7 +199,10 @@ export async function seedCalibreWebAutomatedTargetScenario(
 function seedMetadataDatabase(path: string, books: CalibreWebAutomatedSourceFixture['books']): void {
   const database = new DatabaseSync(path);
   try {
-    database.function('title_sort', { deterministic: true }, (value) => (typeof value === 'string' ? value : ''));
+    database.function('title_sort', { deterministic: true }, (value) => {
+      if (value === 'The Signal Cycle') return 'Signal Cycle, The';
+      return typeof value === 'string' ? value : '';
+    });
     database.function('uuid4', () => randomUUID());
     database.exec('PRAGMA foreign_keys = ON; BEGIN IMMEDIATE');
     runMany(
@@ -209,7 +212,7 @@ function seedMetadataDatabase(path: string, books: CalibreWebAutomatedSourceFixt
         [
           books.cedar.id,
           'The Cedar Signal',
-          'Cedar Signal, The',
+          'Signal, Cedar',
           '2022-01-01T00:00:00Z',
           1,
           'Chen, Maya',
@@ -274,6 +277,7 @@ function seedMetadataDatabase(path: string, books: CalibreWebAutomatedSourceFixt
         ],
       ],
     );
+    database.prepare('UPDATE books SET sort = ? WHERE id = ?').run('Signal, Cedar', books.cedar.id);
     runMany(
       database,
       'INSERT INTO data (id, book, format, uncompressed_size, name) VALUES (?, ?, ?, ?, ?)',
@@ -284,6 +288,11 @@ function seedMetadataDatabase(path: string, books: CalibreWebAutomatedSourceFixt
       [202, 'Theo Brooks', 'Brooks, Theo', ''],
       [203, 'Rina Vale', 'Vale, Rina', ''],
       [204, 'Lina Ortiz', 'Ortiz, Lina', ''],
+    ]);
+    database.prepare('INSERT INTO series (id, name, sort) VALUES (?, ?, ?)').run(301, 'The Signal Cycle', 'Signal Cycle, The');
+    runMany(database, 'INSERT INTO books_series_link (book, series) VALUES (?, ?)', [
+      [books.cedar.id, 301],
+      [books.tides.id, 301],
     ]);
     runMany(database, 'INSERT INTO books_authors_link (id, book, author) VALUES (?, ?, ?)', [
       [301, books.cedar.id, 201],

@@ -6,6 +6,7 @@ import { BookMetadataFetchModule } from '../book-metadata-fetch/book-metadata-fe
 import { FileWriteModule } from '../file-write/file-write.module';
 import { LibraryModule } from '../library/library.module';
 import { MetadataModule } from '../metadata/metadata.module';
+import { NotificationModule } from '../notification/notification.module';
 import { PathModule } from '../path/path.module';
 import { ScannerModule } from '../scanner/scanner.module';
 import { BookFileUploadController } from './book-file-upload.controller';
@@ -28,6 +29,7 @@ import { UploadSessionService } from './upload-session.service';
     MetadataModule,
     BookMetadataFetchModule,
     FileWriteModule,
+    NotificationModule,
     PathModule,
     ScannerModule,
   ],

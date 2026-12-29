@@ -46,9 +46,13 @@ export const ProvisioningMethod = {
 
 export type ProvisioningMethod = (typeof ProvisioningMethod)[keyof typeof ProvisioningMethod];
 
+export const CLOCK_FORMATS = ["12h", "24h"] as const;
+export type ClockFormat = (typeof CLOCK_FORMATS)[number];
+
 export interface UserSettings {
   metadataReminderPreferences?: import("./metadata-reminders").MetadataReminderPreferences;
   showBookRequests?: boolean;
+  discoveryAcknowledged?: boolean;
   syncReaderPreferences?: boolean;
   syncThemePreferences?: boolean;
   statisticsConfig?: import("./statistics").StatisticsSettings;
@@ -69,6 +73,10 @@ export interface UserSettings {
     enabled?: boolean;
   };
   timezone?: string;
+  /** How the web app writes clock times. Absent or null means Automatic: the interface language decides. */
+  clockFormat?: ClockFormat | null;
+  /** Show CAWPILE scoring beside the stars. Absent means off; turning it off keeps saved scores. */
+  cawpileRatings?: boolean;
 }
 
 export interface AuthUser {
@@ -84,6 +92,8 @@ export interface AuthUser {
   provisioningMethod: ProvisioningMethod;
   authenticationMethod?: AuthenticationMethod;
   permissions: string[];
+  /** This session is a public demo visitor: browse, read and listen only. Absent for every other session. */
+  publicDemo?: boolean;
 }
 
 export interface OidcPublicConfig {
@@ -108,6 +118,8 @@ export interface LoginOptionsResponse {
   passwordLoginEnabled: boolean;
   allowRegistration: boolean;
   oidcProviders: OidcProviderPublic[];
+  magicLinkTurnstileSiteKey?: string;
+  publicDemo?: boolean;
 }
 
 export interface OidcProviderConfig {

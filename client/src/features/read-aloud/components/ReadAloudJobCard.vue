@@ -23,6 +23,7 @@ import {
   coverageSummary,
   formatReadAloudDuration,
   isCompletedJob,
+  isSyncOnlyJob,
   jobErrorMessageKey,
   READ_ALOUD_STEPS,
   stageDetailKey,
@@ -83,6 +84,9 @@ const review = computed(() => status.value === 'awaiting_review')
 const complete = computed(() => isCompletedJob(props.job))
 const failed = computed(() => status.value === 'failed')
 const cancelled = computed(() => status.value === 'cancelled')
+const syncOnly = computed(() => isSyncOnlyJob(props.job))
+/** A sync-only job writes nothing to the library, so a read-only one does not hold it back. */
+const blockedByLibrary = computed(() => props.libraryReadOnly && !syncOnly.value)
 const finished = computed(() => complete.value || failed.value || cancelled.value)
 const expired = computed(() => props.job.errorCode === 'review_expired')
 /** Output the user threw away at review, or that expired there, reads as discarded rather than stopped. */
@@ -103,19 +107,35 @@ const startedBy = computed(() => {
     : t('book.detail.files.readAloud.job.startedByUnknown')
 })
 
+/** Copy that names what the job makes, which is a file for one kind and shared progress for the other. */
+type JobCopyKey =
+  | 'heading'
+  | 'live'
+  | 'progress'
+  | 'reviewDescription'
+  | 'reviewDescriptionPlain'
+  | 'completeTitle'
+  | 'completeWarningsTitle'
+  | 'failedTitle'
+  | 'discardedTitle'
+  | 'nothingAdded'
+  | 'expiredDescription'
+
+function jobKey(key: JobCopyKey): string {
+  return syncOnly.value ? `book.detail.files.readAloud.job.syncOnly.${key}` : `book.detail.files.readAloud.job.${key}`
+}
+
 const title = computed(() => {
   if (stopping.value) return t('book.detail.files.readAloud.job.stoppingTitle')
   if (paused.value) return t('book.detail.files.readAloud.job.pausedTitle')
   if (queued.value) return t('book.detail.files.readAloud.job.queuedTitle')
-  if (processing.value) return t(stageLabelKey(props.job.stage))
+  if (processing.value) return t(stageLabelKey(props.job.stage, syncOnly.value))
   if (review.value) return t('book.detail.files.readAloud.job.reviewTitle')
   if (complete.value) {
-    return props.job.status === 'completed_with_warnings'
-      ? t('book.detail.files.readAloud.job.completeWarningsTitle')
-      : t('book.detail.files.readAloud.job.completeTitle')
+    return props.job.status === 'completed_with_warnings' ? t(jobKey('completeWarningsTitle')) : t(jobKey('completeTitle'))
   }
-  if (discarded.value) return t('book.detail.files.readAloud.job.discardedTitle')
-  if (failed.value) return t('book.detail.files.readAloud.job.failedTitle')
+  if (discarded.value) return t(jobKey('discardedTitle'))
+  if (failed.value) return t(jobKey('failedTitle'))
   return t('book.detail.files.readAloud.job.cancelledTitle')
 })
 
@@ -152,19 +172,20 @@ const descriptionParts = computed<string[]>(() => {
   }
   if (review.value) {
     const summary = coverage.value
-    if (!summary || summary.total <= 0) return [t('book.detail.files.readAloud.job.reviewDescriptionPlain')]
-    return [t('book.detail.files.readAloud.job.reviewDescription', { percent: formatPercent(summary.matched / summary.total) })]
+    if (!summary || summary.total <= 0) return [t(jobKey('reviewDescriptionPlain'))]
+    return [t(jobKey('reviewDescription'), { percent: formatPercent(summary.matched / summary.total) })]
   }
   if (complete.value) {
+    if (syncOnly.value) return [t('book.detail.files.readAloud.job.syncOnly.complete')]
     return [
       props.job.input.replaceFileId !== null
         ? t('book.detail.files.readAloud.job.completeReplaced')
         : t('book.detail.files.readAloud.job.completeAdded'),
     ]
   }
-  if (expired.value) return [t('book.detail.files.readAloud.job.expiredDescription')]
-  if (failed.value) return [t(jobErrorMessageKey(props.job.errorCode, te))]
-  return [t('book.detail.files.readAloud.job.nothingAdded')]
+  if (expired.value) return [t(jobKey('expiredDescription'))]
+  if (failed.value) return [t(jobErrorMessageKey(props.job.errorCode, te, syncOnly.value))]
+  return [t(jobKey('nothingAdded'))]
 })
 
 /** Measured on the text the narration covers, so front and back matter never reads as a failed match. */
@@ -225,7 +246,7 @@ const steps = computed(() => {
     text: t('book.detail.files.readAloud.steps.text'),
     align: t('book.detail.files.readAloud.steps.align'),
     check: t('book.detail.files.readAloud.steps.check'),
-    publish: t('book.detail.files.readAloud.steps.publish'),
+    publish: syncOnly.value ? t('book.detail.files.readAloud.steps.save') : t('book.detail.files.readAloud.steps.publish'),
   }
   return READ_ALOUD_STEPS.map((step, index) => {
     const state = current < 0 || index > current ? 'upcoming' : index < current ? 'done' : 'current'
@@ -241,7 +262,7 @@ const steps = computed(() => {
 })
 
 /** Status and stage only: a percentage tick every few seconds would talk over everything else. */
-const liveMessage = computed(() => t('book.detail.files.readAloud.job.live', { status: title.value }))
+const liveMessage = computed(() => t(jobKey('live'), { status: title.value }))
 
 const {
   events,
@@ -341,7 +362,7 @@ function handleReloadEvents(): void {
   <section ref="root" class="flex shrink-0 flex-col rounded-xl border border-border bg-card" :aria-labelledby="headingId" data-read-aloud-card>
     <div class="flex h-[38px] shrink-0 items-center gap-2.5 border-b border-border px-3.5">
       <h3 :id="headingId" class="text-[10.5px] font-bold uppercase leading-none tracking-[0.09em] text-muted-foreground">
-        {{ t('book.detail.files.readAloud.job.heading') }}
+        {{ t(jobKey('heading')) }}
       </h3>
       <span v-if="startedBy" class="ms-auto truncate text-[11.5px] leading-none text-muted-foreground">{{ startedBy }}</span>
       <button
@@ -403,7 +424,7 @@ function handleReloadEvents(): void {
         <div
           class="h-1.5 overflow-hidden rounded-full bg-muted"
           role="progressbar"
-          :aria-label="t('book.detail.files.readAloud.job.progress')"
+          :aria-label="t(jobKey('progress'))"
           :aria-valuenow="Math.round(progressFraction * 100)"
           :aria-valuetext="formatPercent(progressFraction)"
           aria-valuemin="0"
@@ -437,7 +458,7 @@ function handleReloadEvents(): void {
         v-if="review"
         :job="job"
         :action="action"
-        :library-read-only="libraryReadOnly"
+        :library-read-only="blockedByLibrary"
         @resync="handleResync"
         @publish="handlePublish"
         @discard="handleDiscard"
@@ -457,8 +478,8 @@ function handleReloadEvents(): void {
           v-if="paused && job.canManage && !stopping"
           type="button"
           class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-2.5 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-          :disabled="busy || libraryReadOnly"
-          :title="libraryReadOnly ? t('library.readOnly.reason') : undefined"
+          :disabled="busy || blockedByLibrary"
+          :title="blockedByLibrary ? t('library.readOnly.reason') : undefined"
           data-test="read-aloud-resume"
           @click="handleResume"
         >
@@ -500,8 +521,8 @@ function handleReloadEvents(): void {
           v-if="retryable && job.canManage"
           type="button"
           class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-2.5 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-          :disabled="busy || libraryReadOnly"
-          :title="libraryReadOnly ? t('library.readOnly.reason') : undefined"
+          :disabled="busy || blockedByLibrary"
+          :title="blockedByLibrary ? t('library.readOnly.reason') : undefined"
           @click="handleRetry"
         >
           <Loader2 v-if="action === 'retry'" class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -551,7 +572,7 @@ function handleReloadEvents(): void {
           >
             {{ t('book.detail.files.readAloud.job.activityHeading') }}
           </h4>
-          <ReadAloudActivityLog :events="events" :loading="eventsLoading" :failed="eventsFailed" @retry="handleReloadEvents" />
+          <ReadAloudActivityLog :events="events" :loading="eventsLoading" :failed="eventsFailed" :sync-only="syncOnly" @retry="handleReloadEvents" />
         </section>
       </div>
     </div>

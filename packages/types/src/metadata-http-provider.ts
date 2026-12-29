@@ -116,6 +116,8 @@ export interface MetadataProviderDirectoryEntry {
   mediaTypes: MetadataHttpProviderMediaType[];
   /** BCP 47 codes of the languages its books are mostly in; empty when it is not tied to one. */
   languages: string[];
+  /** API key variables the service needs, such as `YES24_API_KEY`. The snippet passes each one through from `.env`. */
+  env?: string[];
 }
 
 export interface MetadataProviderDirectory {

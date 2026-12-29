@@ -6,6 +6,7 @@ import { ReadingAttemptService } from '../user-book-status/reading-attempt.servi
 import {
   CreateReadingAttemptDto,
   ListReadingAttemptsDto,
+  MergeReadingAttemptDto,
   StartRereadDto,
   UpdateReadingAttemptDto,
 } from '../user-book-status/dto/reading-attempt.dto';
@@ -33,7 +34,7 @@ export class ReadingAttemptController {
   }
 
   /**
-   * Takes no permission beyond book access, like every other route here. All five are scoped by
+   * Takes no permission beyond book access, like every other route here. All of them are scoped by
    * `user.id`, so they touch nothing but the caller's own reading history; gating only this one and
    * the delete left the controller contradicting itself, since an attempt could be created and
    * edited without the permission but not started or removed.
@@ -56,6 +57,20 @@ export class ReadingAttemptController {
   ) {
     await this.books.verifyBookAccess(bookId, user);
     return this.attempts.update(user.id, bookId, attemptId, dto);
+  }
+
+  @ResolvesMergedBook({ params: ['bookId'] })
+  @Post(':attemptId/merge')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async merge(
+    @Param('bookId', ParseIntPipe) bookId: number,
+    @Param('attemptId', ParseIntPipe) attemptId: number,
+    @Body() dto: MergeReadingAttemptDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    await this.books.verifyBookAccess(bookId, user);
+    const inherited = await this.attempts.mergeWithPrevious(user.id, bookId, attemptId, dto.previousAttemptId);
+    if (inherited) await this.books.bulkSetRating([bookId], inherited.rating, user, inherited.cawpile);
   }
 
   @ResolvesMergedBook({ params: ['bookId'] })

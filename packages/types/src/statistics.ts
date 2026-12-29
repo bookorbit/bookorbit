@@ -1,43 +1,39 @@
+/** The Library Stats tab's band and cards; `LIBRARY_STATS_CHART_CARDS` names the route each one reads. */
+export type LibraryStatisticsChartId =
+  | "library-overview"
+  | "metadata-health"
+  | "library-formats"
+  | "library-storage"
+  | "library-genres"
+  | "library-series"
+  | "publication-years"
+  | "book-length"
+  | "library-languages"
+  | "library-narrators"
+  | "read-so-far"
+  | "library-authors"
+  | "library-publishers"
+  | "library-growth";
+
 export type StatisticsChartId =
-  | "format-distribution"
-  | "language-distribution"
-  | "books-added-over-time"
-  | "storage-by-format"
-  | "publication-decade"
-  | "top-authors"
-  | "metadata-completeness"
-  | "genre-distribution"
-  | "metadata-score-distribution"
-  | "library-metadata-completeness"
-  | "format-share-over-time"
-  | "page-count-distribution"
-  | "reading-heatmap"
-  | "reading-source-distribution"
-  | "peak-reading-hours"
-  | "favorite-reading-days"
-  | "completion-timeline"
-  | "goal-trajectory"
-  | "progress-funnel"
-  | "completion-latency"
-  | "genre-reading-time"
-  | "reading-pace"
-  | "books-completed"
-  | "reading-clock"
-  | "reading-session-timeline"
-  | "session-archetypes"
-  | "genre-cooccurrence"
-  | "metadata-freshness-gauge"
-  | "library-integrity-gauge"
-  | "acquisition-lag-scatter"
-  | "largest-books"
-  | "top-series"
-  | "publication-year-timeline";
+  | LibraryStatisticsChartId
+  | "reading-year"
+  | "reading-calendar"
+  | "books-finished"
+  | "reading-rhythm"
+  | "nightstand"
+  | "genre-hours"
+  | "finished-shelf"
+  | "time-to-finish"
+  | "where-you-stop"
+  | "session-length"
+  | "how-you-read";
 
 export type StatisticsGranularity = "monthly" | "yearly";
 export type StatisticsDateRange = "last-year" | "last-5-years" | "all-time";
 
 // Stored in users.settings JSONB under key 'statisticsConfig'.
-// Does NOT include 'wide' — that is fixed per chart type in CHART_REGISTRY.
+// Does NOT include 'wide': that is fixed per chart type in CHART_REGISTRY.
 export interface ChartConfigEntry {
   id: StatisticsChartId;
   visible: boolean;
@@ -56,42 +52,34 @@ export interface StatisticsSettings {
 }
 
 export const DEFAULT_LIBRARY_CHART_ORDER: StatisticsChartId[] = [
-  "library-integrity-gauge",
-  "format-distribution",
-  "metadata-score-distribution",
-  "metadata-freshness-gauge",
-  "largest-books",
-  "genre-distribution",
-  "format-share-over-time",
-  "top-authors",
-  "metadata-completeness",
-  "acquisition-lag-scatter",
-  "library-metadata-completeness",
-  "storage-by-format",
-  "language-distribution",
-  "page-count-distribution",
-  "publication-decade",
-  "genre-cooccurrence",
-  "top-series",
-  "books-added-over-time",
-  "publication-year-timeline",
+  "library-overview",
+  "metadata-health",
+  "library-formats",
+  "library-storage",
+  "library-genres",
+  "library-series",
+  "publication-years",
+  "book-length",
+  "library-languages",
+  "library-narrators",
+  "read-so-far",
+  "library-authors",
+  "library-publishers",
+  "library-growth",
 ];
 
 export const DEFAULT_USER_CHART_ORDER: StatisticsChartId[] = [
-  "reading-heatmap",
-  "peak-reading-hours",
-  "favorite-reading-days",
-  "completion-timeline",
-  "goal-trajectory",
-  "progress-funnel",
-  "completion-latency",
-  "genre-reading-time",
-  "reading-pace",
-  "books-completed",
-  "reading-clock",
-  "reading-session-timeline",
-  "session-archetypes",
-  "reading-source-distribution",
+  "reading-year",
+  "reading-calendar",
+  "books-finished",
+  "reading-rhythm",
+  "nightstand",
+  "genre-hours",
+  "finished-shelf",
+  "time-to-finish",
+  "where-you-stop",
+  "session-length",
+  "how-you-read",
 ];
 
 export const DEFAULT_STATISTICS_CHART_ORDER: StatisticsChartId[] = [...DEFAULT_LIBRARY_CHART_ORDER, ...DEFAULT_USER_CHART_ORDER];

@@ -33,13 +33,13 @@ import {
   type FileWriteCapabilityFile,
   type FileWriteCapabilityLibraryConfig,
 } from './file-write-capability';
-import { createBookWriteFieldMask } from './file-write.constants';
+import { CBX_FORMATS, COMIC_FIELDS_SCANS_MISS, createBookWriteFieldMask } from './file-write.constants';
 import { FileLockService, bookOperationLockKey } from './file-lock.service';
 import { FileWriteRepository } from './file-write.repository';
 import { FormatWriterRegistry } from './format-writer.registry';
 import { inspectCoverImage } from './formats/shared/cover-image';
 import { probeAudioDurationMs } from './formats/audio/audio-metadata-embedder';
-import type { BookWritePayload } from './interfaces/book-write-payload.interface';
+import type { BookWritePayload, BookWritePayloadKey } from './interfaces/book-write-payload.interface';
 import type { FormatWriteOptions } from './interfaces/format-write-options.interface';
 import { AUDIO_COVER_UNCHANGED_REASON } from './interfaces/format-writer.interface';
 import { describeWriteFailure } from './write-failure-reason';
@@ -60,12 +60,14 @@ import {
 } from './write-target-selector';
 
 const FILE_WRITE_EVENT = 'file_write.write';
+const FILE_COUNT_BATCH_SIZE = 1000;
 const FILE_WRITE_SCHEDULE_EVENT = 'file_write.schedule';
 const FILE_WRITE_COVER_EVENT = 'file_write.cover_load';
 const FILE_WRITE_SKIP_LOG_EVENT = 'file_write.skip_log';
 const FILE_WRITE_CHAPTERS_EVENT = 'file_write.chapters';
 const FILE_WRITE_AUDIO_COVER_EVENT = 'file_write.audio_cover';
 const CHAPTER_WRITE_FORMAT_SET = new Set<string>(CHAPTER_WRITE_FORMATS);
+const CBX_FORMAT_SET = new Set<string>(CBX_FORMATS);
 const UNKNOWN_FORMAT = 'unknown';
 const DEFAULT_WRITE_DEBOUNCE_MS = 3_000;
 const DEFAULT_MAX_CONCURRENT_WRITES = 2;
@@ -323,6 +325,7 @@ export class FileWriteService implements OnModuleDestroy {
               message: `Updated ${result.fieldsWritten.length} fields`,
               scope: { kind: 'user', userId },
               meta: { bookId, fieldsWritten: result.fieldsWritten },
+              facts: { bookId },
             })
             .catch(() => {});
         }
@@ -693,6 +696,35 @@ export class FileWriteService implements OnModuleDestroy {
     return this.fileWriteRepo.findWriteLog(bookId, limit);
   }
 
+  /**
+   * How many files an automatic write of these books would touch, by the sizes on record. Zero where
+   * write-back is off.
+   */
+  async countWritableFiles(bookIds: readonly number[]): Promise<number> {
+    const configs = new Map<number, Awaited<ReturnType<FileWriteRepository['findLibraryFileWriteConfig']>>>();
+    const unique = [...new Set(bookIds)];
+    let total = 0;
+    for (let offset = 0; offset < unique.length; offset += FILE_COUNT_BATCH_SIZE) {
+      const rows = await this.fileWriteRepo.findFilesOfWritableBooks(unique.slice(offset, offset + FILE_COUNT_BATCH_SIZE));
+      const byBook = new Map<number, typeof rows>();
+      for (const row of rows) {
+        const files = byBook.get(row.bookId);
+        if (files) files.push(row);
+        else byBook.set(row.bookId, [row]);
+      }
+      for (const files of byBook.values()) {
+        const { libraryId, primaryFileId } = files[0]!;
+        if (!configs.has(libraryId)) configs.set(libraryId, await this.fileWriteRepo.findLibraryFileWriteConfig(libraryId));
+        const config = configs.get(libraryId);
+        if (!config || libraryFilePolicy.isReadOnly(libraryId, config.readOnly)) continue;
+        const primaryFile = files.find((file) => file.id === primaryFileId) ?? null;
+        const { targets } = selectWriteTargets({ files, primaryFile, mode: writeTargetModeFor(config), supports: this.supports });
+        total += targets.filter((file) => resolveWriteTargetSkip(file, config, this.supports) === null).length;
+      }
+    }
+    return total;
+  }
+
   resolveBookFileWriteStatus(
     libraryConfig: FileWriteCapabilityLibraryConfig,
     files: readonly FileWriteCapabilityFile[],
@@ -774,8 +806,9 @@ export class FileWriteService implements OnModuleDestroy {
 
     let result: WriteResult;
     try {
+      const fieldMask = await this.resolveFieldMask(file, format, payload, dryRun);
       result = await this.lockService.withLock(file.absolutePath, () =>
-        writer.write(file.absolutePath, payload, { fieldMask: createBookWriteFieldMask(), dryRun, ...audioTrackContext }),
+        writer.write(file.absolutePath, payload, { fieldMask, dryRun, ...audioTrackContext }),
       );
     } catch (error) {
       const reason = describeWriteFailure(error, file.absolutePath);
@@ -808,6 +841,32 @@ export class FileWriteService implements OnModuleDestroy {
     return result;
   }
 
+  /**
+   * Every field, less the ones a write would delete from a comic on no evidence. BookOrbit may never
+   * have stored them, so an empty one only counts as cleared once BookOrbit has written it there.
+   */
+  private async resolveFieldMask(
+    file: FileWriteTarget,
+    format: string,
+    payload: BookWritePayload,
+    dryRun: boolean,
+  ): Promise<Set<BookWritePayloadKey>> {
+    const fieldMask = createBookWriteFieldMask();
+    if (dryRun || !CBX_FORMAT_SET.has(format)) return fieldMask;
+
+    const empty = COMIC_FIELDS_SCANS_MISS.filter((field) => {
+      const value = payload[field];
+      return value == null || value === '' || (Array.isArray(value) && value.length === 0);
+    });
+    if (empty.length === 0) return fieldMask;
+
+    const written = await this.fileWriteRepo.findFieldsEverWritten(file.id, empty);
+    for (const field of empty) {
+      if (!written.has(field)) fieldMask.delete(field);
+    }
+    return fieldMask;
+  }
+
   private notifyTargetWriteFailure(
     bookId: number,
     reason: string,
@@ -823,6 +882,7 @@ export class FileWriteService implements OnModuleDestroy {
         message: reason.slice(0, 200),
         scope: { kind: 'user', userId },
         meta: { bookId },
+        facts: { bookId },
       })
       .catch(() => {});
   }

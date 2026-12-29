@@ -74,6 +74,7 @@ function handleField(field: RuleField) {
   const next = fields.newRule(field)
   context.replaceRule(props.node, next)
   if (fields.kindOf(field) !== 'choice') openValueSoon()
+  else focusSoon()
 }
 
 function openValueSoon() {
@@ -81,6 +82,10 @@ function openValueSoon() {
   setTimeout(() => {
     context.openValueFor.value = props.node.id
   }, 0)
+}
+
+function focusSoon() {
+  setTimeout(() => context.focusRow(props.node.id), 0)
 }
 
 function handleOperator(value: AcceptableValue) {
@@ -121,6 +126,7 @@ function handleRemove() {
   <div
     class="group/rule flex min-h-[42px] items-center gap-0.5 border-b border-border/70 py-1 ps-1 pe-0.5 last:border-b-0 max-sm:flex-wrap max-sm:py-2"
     data-testid="filter-builder-rule"
+    :data-rule-id="node.id"
   >
     <FieldPickerPopover
       :open="fieldOpen"
@@ -139,6 +145,7 @@ function handleRemove() {
           :class="ghostButton"
           class="min-w-[136px] justify-start font-semibold max-sm:min-w-0"
           aria-haspopup="dialog"
+          data-row-focus="field"
           :aria-label="`${t('book.filter.builder.changeField')}: ${label}`"
         >
           <component :is="fields.iconOf(rule.field)" :size="13" class="shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -155,6 +162,7 @@ function handleRemove() {
           :class="ghostButton"
           class="min-w-0 text-muted-foreground hover:text-foreground"
           :aria-label="`${t('book.filter.builder.changeOperator')}: ${operatorLabel(rule.operator)}`"
+          data-row-focus="operator"
         >
           {{ operatorLabel(rule.operator) }}
           <ChevronDown :size="13" class="shrink-0 text-muted-foreground" aria-hidden="true" />

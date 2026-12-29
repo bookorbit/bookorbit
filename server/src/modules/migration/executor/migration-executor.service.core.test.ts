@@ -36,6 +36,23 @@ function makeExecutorService() {
 }
 
 describe('MigrationExecutorService core orchestration', () => {
+  it('tells channels how much of a finished migration was matched', async () => {
+    const { service, repo, notificationService } = makeExecutorService();
+    repo.findRunById.mockResolvedValue({ id: 5, state: 'running', triggeredByUserId: 3, planArtifactId: 8, sourceId: 2 });
+    vi.spyOn(service as never, 'executeStage').mockResolvedValue(undefined);
+    vi.spyOn(service as never, 'assertRunIsRunning').mockResolvedValue(undefined);
+    repo.findPlanArtifactById.mockResolvedValue({
+      id: 8,
+      plan: { matchedBooks: [{ sourceBookId: 'a' }, { sourceBookId: 'b' }], unresolvedBooks: [{ sourceBookId: 'c' }] },
+      sourceData: { books: [] },
+    });
+    repo.findSourceById.mockResolvedValue({ id: 2, type: 'audiobookshelf', connectionConfig: {} });
+
+    await (service as never as { execute(id: number): Promise<void> }).execute(5);
+
+    expect(notificationService.notify).toHaveBeenCalledWith(expect.objectContaining({ facts: { matched: 2, unresolved: 1 } }));
+  });
+
   it('start ignores duplicate run ids already in progress', async () => {
     const { service } = makeExecutorService();
     const executeSpy = vi.spyOn(service as never, 'execute').mockResolvedValue(undefined);

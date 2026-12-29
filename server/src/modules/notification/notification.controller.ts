@@ -5,6 +5,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ForbidPermission } from '../../common/decorators/forbid-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
+import { ClearNotificationsDto } from './dto/clear-notifications.dto';
 import { ListNotificationsDto } from './dto/list-notifications.dto';
 import { NotificationService } from './notification.service';
 
@@ -16,7 +17,7 @@ export class NotificationController {
 
   @Get()
   list(@CurrentUser() user: RequestUser, @Query() dto: ListNotificationsDto) {
-    return this.notificationService.list(user.id, dto.limit ?? 20, dto.offset ?? 0);
+    return this.notificationService.list(user.id, dto.limit ?? 20, dto.offset ?? 0, dto.needsAttention ?? false);
   }
 
   @Get('unread-count')
@@ -47,7 +48,10 @@ export class NotificationController {
 
   @Delete()
   @HttpCode(HttpStatus.NO_CONTENT)
-  async clearAll(@CurrentUser() user: RequestUser) {
-    await this.notificationService.clearAll(user.id);
+  async clearAll(@CurrentUser() user: RequestUser, @Query() dto: ClearNotificationsDto) {
+    await this.notificationService.clearAll(user.id, {
+      readOnly: dto.readOnly,
+      updatedThrough: dto.updatedThrough ? new Date(dto.updatedThrough) : undefined,
+    });
   }
 }

@@ -7,6 +7,7 @@ import { CoverService } from './cover.service';
 import { CoverProviderRegistry } from './provider-registry';
 import { AudiobookCoversCoverProvider } from './providers/audiobookcovers-cover-provider';
 import { DuckDuckGoCoverProvider } from './providers/duckduckgo-cover-provider';
+import { GoogleBooksCoverProvider } from './providers/google-books-cover-provider';
 import { ITunesCoverProvider } from './providers/itunes-cover-provider';
 
 describe('CoverModule', () => {
@@ -17,7 +18,14 @@ describe('CoverModule', () => {
 
     expect(controllers).toEqual([CoverController]);
     expect(providers).toEqual(
-      expect.arrayContaining([DuckDuckGoCoverProvider, ITunesCoverProvider, AudiobookCoversCoverProvider, CoverProviderRegistry, CoverService]),
+      expect.arrayContaining([
+        DuckDuckGoCoverProvider,
+        ITunesCoverProvider,
+        AudiobookCoversCoverProvider,
+        GoogleBooksCoverProvider,
+        CoverProviderRegistry,
+        CoverService,
+      ]),
     );
     expect(exportsList).toEqual([CoverService]);
 
@@ -26,11 +34,12 @@ describe('CoverModule', () => {
     );
 
     expect(providerFactory).toBeDefined();
-    expect(providerFactory?.inject).toEqual([DuckDuckGoCoverProvider, ITunesCoverProvider, AudiobookCoversCoverProvider]);
+    expect(providerFactory?.inject).toEqual([DuckDuckGoCoverProvider, ITunesCoverProvider, AudiobookCoversCoverProvider, GoogleBooksCoverProvider]);
 
     const duck = { key: 'duckduckgo' };
     const itunes = { key: 'itunes' };
     const audiobookcovers = { key: 'audiobookcovers' };
-    expect(providerFactory?.useFactory(duck, itunes, audiobookcovers)).toEqual([duck, itunes, audiobookcovers]);
+    const google = { key: 'google' };
+    expect(providerFactory?.useFactory(duck, itunes, audiobookcovers, google)).toEqual([duck, itunes, audiobookcovers, google]);
   });
 });

@@ -39,7 +39,7 @@ plugin:rememberRemoteProgress("other-digest", nil)
 assert(plugin.last_remote_progress.percentage == 0.2, "failed requests preserve the last known position")
 
 source = read("koreader-plugin/bookorbit.koplugin/bookorbit_book_sheet.lua")
-local action = assert(source:match("(local function onAction.-)\nfunction BookSheet.open"))
+local action = assert(source:match("(local function checkPosition.-)\nfunction BookSheet.open"))
 local refreshes = 0
 local page = {
     plugin = plugin,
@@ -50,13 +50,14 @@ plugin.onBookOrbitSyncBook = function(_, opts) opts.on_done() end
 plugin.syncErrorLabel = function(_, err) return err end
 response = { percentage = 0.6, progress = "/body/section[3]" }
 env = setmetatable({
+    WifiSession = { runWhenConnected = function(callback) callback() end },
     BookSheet = { data = function(p) return { digest = "digest", remote = p.last_remote_progress } end },
 }, { __index = _G })
 chunk = assert(loadstring(action .. "\nreturn onAction"))
 setfenv(chunk, env)
 action = chunk()
 action(page, { kind = "sync" })
-assert(page.sync.done and page.fetch_done and refreshes == 3)
+assert(page.sync.done and page.check == "done" and refreshes == 3)
 assert(page.book_data.remote.percentage == 0.6, "the completed sheet displays the freshly fetched server position")
 local before = calls
 plugin.onBookOrbitSyncBook = function(_, opts) opts.on_done("unavailable") end
@@ -88,7 +89,8 @@ local open = assert(source:match("(function BookSheet.open.-)\nreturn BookSheet"
 local queued = {}
 local live_plugin = {}
 env = setmetatable({
-    BookSheet = { data = function() return { local_pct = live_plugin.percentage, online = false } end },
+    BookSheet = { data = function() return { local_pct = live_plugin.percentage } end },
+    NetworkMgr = { isConnected = function() return false end },
     MenuPage = { new = function(_, value) value.refresh = function(self) self.redraws = (self.redraws or 0) + 1 end; return value end },
     UIManager = { show = function() end, nextTick = function(_, callback) queued[#queued + 1] = callback end },
 }, { __index = _G })

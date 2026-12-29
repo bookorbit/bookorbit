@@ -160,6 +160,87 @@ describe('OpenAiCompatibleProvider', () => {
     });
   });
 
+  describe('a format the provider refuses', () => {
+    const refusal = (status = 400) => mockFetchResponse('{"error":"response_format must be mp3 or pcm"}', false, status);
+
+    function askedFormats(fetchSpy: { mock: { calls: unknown[][] } }): string[] {
+      return fetchSpy.mock.calls.map((call) => JSON.parse((call[1] as RequestInit).body as string).response_format);
+    }
+
+    beforeEach(() => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    });
+
+    it('reports the requested format when the provider takes it', async () => {
+      const provider = makeProvider();
+      vi.spyOn(global, 'fetch').mockResolvedValue(mockFetchResponse(null));
+
+      await expect(provider.synthesize('hello', 'alloy', 1.0, 'aac')).resolves.toMatchObject({ format: 'aac' });
+    });
+
+    it.each([400, 422])('asks again for mp3 after a %i, and says it sent mp3', async (status) => {
+      const provider = makeProvider();
+      const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValueOnce(refusal(status)).mockResolvedValueOnce(mockFetchResponse(null));
+
+      const speech = await provider.synthesize('hello', 'alloy', 1.0, 'aac');
+
+      expect(speech.format).toBe('mp3');
+      expect(speech.audio).toHaveLength(4);
+      expect(askedFormats(fetchSpy)).toEqual(['aac', 'mp3']);
+    });
+
+    it('asks for mp3 straight away once a format has been refused', async () => {
+      const provider = makeProvider();
+      const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValueOnce(refusal()).mockResolvedValue(mockFetchResponse(null));
+
+      await provider.synthesize('one', 'alloy', 1.0, 'aac');
+      const speech = await provider.synthesize('two', 'alloy', 1.0, 'aac');
+
+      expect(speech.format).toBe('mp3');
+      expect(askedFormats(fetchSpy)).toEqual(['aac', 'mp3', 'mp3']);
+    });
+
+    it('remembers nothing when mp3 is refused too', async () => {
+      const provider = makeProvider();
+      const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue(refusal());
+
+      await expect(provider.synthesize('one', 'no-such-voice', 1.0, 'aac')).rejects.toThrow('TTS API error 400');
+      await expect(provider.synthesize('two', 'no-such-voice', 1.0, 'aac')).rejects.toThrow('TTS API error 400');
+
+      expect(askedFormats(fetchSpy)).toEqual(['aac', 'mp3', 'aac', 'mp3']);
+    });
+
+    it('does not ask twice for mp3', async () => {
+      const provider = makeProvider();
+      const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue(refusal());
+
+      await expect(provider.synthesize('hello', 'alloy', 1.0, 'mp3')).rejects.toThrow('TTS API error 400');
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([401, 402, 404, 429, 500, 503])('does not ask again after a %i', async (status) => {
+      const provider = makeProvider();
+      const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue(refusal(status));
+
+      await expect(provider.synthesize('hello', 'alloy', 1.0, 'aac')).rejects.toThrow(`TTS API error ${status}`);
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('cancels the second request with the first one’s signal', async () => {
+      const provider = makeProvider();
+      const controller = new AbortController();
+      const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValueOnce(refusal()).mockResolvedValueOnce(mockFetchResponse(null));
+
+      await provider.synthesize('hello', 'alloy', 1.0, 'aac', controller.signal);
+      controller.abort();
+
+      expect((fetchSpy.mock.calls[1]![1] as RequestInit).signal!.aborted).toBe(true);
+    });
+  });
+
   describe('listVoices', () => {
     it('returns empty array when API returns 404 without static voices', async () => {
       const provider = makeProvider();
@@ -645,6 +726,49 @@ describe('OpenAiCompatibleProvider', () => {
       vi.spyOn(global, 'fetch').mockResolvedValue(mockCaptionedResponse('boom', 500));
 
       await expect(provider.synthesizeCaptioned('hello', 'alloy', 1.0, 'mp3')).rejects.toThrow('Captioned speech API error 500');
+    });
+
+    it('asks the captioned route again for mp3 when it refuses the format, keeping the words', async () => {
+      const provider = makeProvider();
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const fetchSpy = vi
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce(mockFetchResponse('unsupported format', false, 400))
+        .mockResolvedValueOnce(mockCaptionedResponse(CAPTIONED_PAYLOAD));
+
+      const captioned = await provider.synthesizeCaptioned('The fox', 'af_heart', 1.0, 'aac');
+
+      expect(fetchSpy.mock.calls.map((call) => call[0])).toEqual(Array(2).fill('http://localhost:8880/dev/captioned_speech'));
+      expect(captioned?.format).toBe('mp3');
+      expect(captioned?.words).toHaveLength(2);
+    });
+
+    it('fails as before when the captioned route refuses mp3 too', async () => {
+      const provider = makeProvider();
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue(mockFetchResponse('no such voice', false, 400));
+
+      await expect(provider.synthesizeCaptioned('hello', 'nobody', 1.0, 'aac')).rejects.toThrow('Captioned speech API error 400');
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks for and reports mp3 once plain synthesis found the format refused', async () => {
+      const provider = makeProvider();
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const fetchSpy = vi
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce(mockFetchResponse('unsupported format', false, 400))
+        .mockResolvedValueOnce(mockFetchResponse(null))
+        .mockResolvedValueOnce(mockCaptionedResponse(CAPTIONED_PAYLOAD));
+
+      await provider.synthesize('The fox', 'af_heart', 1.0, 'aac');
+      const captioned = await provider.synthesizeCaptioned('The fox', 'af_heart', 1.0, 'aac');
+
+      expect(JSON.parse((fetchSpy.mock.calls[2]![1] as RequestInit).body as string).response_format).toBe('mp3');
+      expect(captioned?.format).toBe('mp3');
+      expect(captioned?.words).toHaveLength(2);
     });
   });
 });

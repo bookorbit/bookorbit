@@ -198,13 +198,13 @@ describe('SeriesMembershipEditor', () => {
       expect(wrapper.get('.radio-group').attributes('data-current')).toBe('none')
     })
 
-    it('offers None, Volume, Chapter and Issue with the note on None', async () => {
+    it('offers None, Volume, Chapter, Issue and Magazine with the note on None', async () => {
       const wrapper = mountHost([{ seriesName: 'Harbor', seriesIndex: '87', expectedBookCount: null, unit: 'chapter' }], { unitEditable: true })
 
       const items = menuItems(wrapper)
-      expect(items.map((item) => item.text())).toEqual(['None', 'Volume', 'Chapter', 'Issue'])
+      expect(items.map((item) => item.text())).toEqual(['None', 'Volume', 'Chapter', 'Issue', 'Magazine'])
       expect(wrapper.get('.radio-group').attributes('data-current')).toBe('chapter')
-      expect(items.map((item) => item.find('svg').exists())).toEqual([false, false, true, false])
+      expect(items.map((item) => item.find('svg').exists())).toEqual([false, false, true, false, false])
       expect(wrapper.text()).toContain('None sorts with volumes.')
     })
 
@@ -284,5 +284,62 @@ describe('SeriesMembershipEditor', () => {
       await input.setValue('')
       expect(membershipsOf(wrapper)[0]?.volumeIndex).toBeNull()
     })
+  })
+
+  it('turns a book into a magazine issue and back', async () => {
+    const wrapper = mountHost([{ seriesName: 'Wired', seriesIndex: '3', expectedBookCount: 12, unit: null }], { unitEditable: true })
+    const pick = (item: number) => wrapper.findAll('.radio-item')[item]!.trigger('click')
+    const current = () => (wrapper.vm as { memberships: EditableSeriesMembership[] }).memberships[0]
+
+    await pick(1)
+    expect(current()).not.toHaveProperty('kind')
+    await pick(4)
+    expect(current()).toMatchObject({ kind: 'periodical', unit: 'issue', expectedBookCount: null, seriesIndex: '3' })
+    expect(wrapper.get('[data-testid="series-unit-menu"]').text()).toBe('Magazine')
+    await pick(0)
+    expect(current()).toMatchObject({ kind: 'books', unit: null })
+  })
+
+  it('takes a double number for a magazine, and nothing else', async () => {
+    const magazine = {
+      seriesName: 'Wired',
+      seriesIndex: '7',
+      seriesIndexEnd: '8',
+      expectedBookCount: null,
+      unit: 'issue',
+      kind: 'periodical',
+    } as const
+    const wrapper = mountHost([{ ...magazine }, { seriesName: 'Dune', seriesIndex: '1', expectedBookCount: null, unit: null }], {
+      unitEditable: true,
+    })
+    const fields = () => wrapper.findAll<HTMLInputElement>('input[aria-label="Position in series"]')
+    const current = () => (wrapper.vm as { memberships: EditableSeriesMembership[] }).memberships
+    expect(fields()[0]!.element.value).toBe('7-8')
+
+    await fields()[0]!.setValue('9')
+    expect(current()[0]).toMatchObject({ seriesIndex: '9', seriesIndexEnd: null })
+    await fields()[0]!.setValue('9-')
+    expect(fields()[0]!.attributes('aria-invalid')).toBe('true')
+    expect(fields()[0]!.element.value).toBe('9-')
+    await fields()[0]!.setValue('9-10')
+    expect(current()[0]).toMatchObject({ seriesIndex: '9', seriesIndexEnd: '10' })
+
+    await fields()[1]!.setValue('1-2')
+    expect(fields()[1]!.attributes('aria-invalid')).toBe('true')
+    expect(current()[1]).not.toHaveProperty('seriesIndexEnd')
+  })
+
+  it('shows a magazine as one, without a total, and keeps the total of the book series beside it', () => {
+    const wrapper = mountHost(
+      [
+        { seriesName: 'Amazing Stories', seriesIndex: '55', expectedBookCount: null, unit: 'issue', volumeIndex: '4', kind: 'periodical' },
+        { seriesName: 'Dune', seriesIndex: '1', expectedBookCount: 6, unit: 'volume' },
+      ],
+      { unitEditable: true },
+    )
+
+    expect(wrapper.findAll('[data-testid="series-unit-menu"]').map((menu) => menu.text())).toEqual(['Magazine', 'Volume'])
+    expect(wrapper.findAll('input[type="number"]')).toHaveLength(1)
+    expect(wrapper.findAll('input').map((input) => input.element.value)).toEqual(expect.arrayContaining(['Amazing Stories', '4', '55']))
   })
 })

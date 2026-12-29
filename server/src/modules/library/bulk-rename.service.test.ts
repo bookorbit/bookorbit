@@ -448,13 +448,20 @@ describe('BulkRenameService', () => {
         expect(result.totalByStatus.will_rename).toBe(0);
       });
 
-      it('keeps a rename into the folder held by the same work in another format', async () => {
+      it('holds back a copy of the work that holds the target folder, and names that book', async () => {
         bulkRenameRepo.findAllBooksForLibrary.mockResolvedValue([looseSeriesBook(2, 'Dune', '1', 'm4b')]);
         fileRenameRepo.findFolderOwners.mockResolvedValue(new Map([[seriesFolder, { bookId: 1, title: 'Dune', primaryAuthor: 'Frank Herbert' }]]));
 
         const result = await service.getPreview(1, 1, 50);
 
-        expect(result.items[0].status).toBe('will_rename');
+        expect(result.items[0]).toEqual(
+          expect.objectContaining({
+            status: 'collision',
+            reason: 'Another copy of this book would use the same folder',
+            copyBookId: 1,
+          }),
+        );
+        expect(result.totalByStatus.will_rename).toBe(0);
       });
 
       it('holds back every book of a series that would share one new folder', async () => {
@@ -466,8 +473,43 @@ describe('BulkRenameService', () => {
         expect(result.items[0].reason).toBe('Multiple books would resolve to the same folder');
       });
 
-      it('keeps two formats of one work that would share a new folder', async () => {
+      it('holds back two formats of one work that would share a new folder, each naming the other', async () => {
         bulkRenameRepo.findAllBooksForLibrary.mockResolvedValue([looseSeriesBook(1, 'Dune', '1'), looseSeriesBook(2, 'Dune', '1', 'm4b')]);
+
+        const result = await service.getPreview(1, 1, 50);
+
+        expect(result.items.map((item) => [item.status, item.copyBookId])).toEqual([
+          ['collision', 2],
+          ['collision', 1],
+        ]);
+      });
+
+      it('names a copy only between copies of one work when another work shares the new folder', async () => {
+        bulkRenameRepo.findAllBooksForLibrary.mockResolvedValue([
+          looseSeriesBook(1, 'Dune', '1'),
+          looseSeriesBook(2, 'Dune', '1', 'm4b'),
+          looseSeriesBook(3, 'Dune Messiah', '2'),
+        ]);
+
+        const result = await service.getPreview(1, 1, 50);
+
+        expect(result.items.map((item) => [item.status, item.copyBookId])).toEqual([
+          ['collision', 2],
+          ['collision', 1],
+          ['collision', undefined],
+        ]);
+      });
+
+      it('lets copies of one work meet at the library root, which is no book folder', async () => {
+        bulkRenameRepo.findLibrarySettings.mockResolvedValue({
+          fileRenameEnabled: true,
+          fileNamingPattern: '{title}',
+          organizationMode: 'book_per_folder',
+          watch: false,
+        });
+        const books = [looseSeriesBook(1, 'Dune', '1'), looseSeriesBook(2, 'Dune', '1', 'm4b')];
+        for (const book of books) book.fileNamingPattern = '{title}';
+        bulkRenameRepo.findAllBooksForLibrary.mockResolvedValue(books);
 
         const result = await service.getPreview(1, 1, 50);
 
@@ -943,6 +985,7 @@ describe('BulkRenameService', () => {
         expect.objectContaining({
           type: 'bulk_rename_completed',
           title: 'Bulk rename completed',
+          facts: { succeeded: 1, failed: 0 },
         }),
       );
     });

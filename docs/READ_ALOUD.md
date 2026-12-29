@@ -1,14 +1,18 @@
 # Read-Aloud EPUB Generation
 
-BookOrbit can combine a plain EPUB with one or more audiobook files and produce an EPUB 3 Media Overlays edition. Generation uses STAlign from `@storyteller/align` with the QuartzNet15x5 CTC model.
+BookOrbit can combine a plain EPUB with one or more audiobook files and produce an EPUB 3 Media Overlays edition. Generation uses STAlign from `@storyteller/align` with the QuartzNet15x5 CTC model, or the MMS model for languages QuartzNet15x5 does not cover.
 
-The API server does not run machine learning work in its own process. It stores and authorizes jobs, validates sources and output, and publishes the generated EPUB. A separate worker performs audio preparation, QuartzNet inference, text alignment, and EPUB generation.
+It can also keep only the timings. The plain EPUB is then highlighted while its separate audiobook plays, and the two share one position, without a second copy of the narration; see [Read-aloud without a new file](#read-aloud-without-a-new-file).
+
+The API server does not run machine learning work in its own process. It stores and authorizes jobs, validates sources and output, and publishes the generated EPUB. A separate worker performs audio preparation, speech model inference, text alignment, and EPUB generation.
 
 ## Supported languages
 
 QuartzNet15x5 models are available for Arabic, Armenian, Catalan, Chinese, English, Faroese, French, German, Icelandic, Italian, Japanese, Kazakh, Maltese, Polish, Portuguese, Russian, and Spanish.
 
-BookOrbit does not silently switch to a different speech model. A user must select one of these languages before starting a job.
+Other languages, such as Dutch, Swedish, Korean and Hindi, use MMS (`mms-300m-1130-forced-aligner`), a single multilingual model. BookOrbit chooses the model from the narration language and names it in the dialog before the job starts. MMS is slower than QuartzNet15x5, most of all on a CPU. Its one-time download is about 600 MB at half precision, the default on a GPU, and 1.2 GB at full precision, which a CPU always uses.
+
+The worker reports in `/health` which models it runs. A worker from before MMS support offers only the QuartzNet15x5 languages; update it to align the others.
 
 ## How the worker runs a job
 
@@ -67,7 +71,7 @@ The worker image runs on the CPU unless an AMD or Intel GPU is passed in; see [G
 - The book library, read-only, at `/books`.
 - `data/app/read-aloud`, at `/data/read-aloud`. This holds job folders (`jobs/`), the speech model cache (`ghost-story/models/`), and temporary files (`tmp/read-aloud-worker/`, emptied when the worker starts). The worker cannot see the rest of BookOrbit's data folder.
 
-The first job for each language downloads its model, about 190 MB for English, from Storyteller's model registry. Every file is checked against the registry before the model is used, and an interrupted download resumes on the next job instead of leaving a broken model behind. The worker therefore needs outbound HTTPS access the first time a language is used. Keep `data/app/read-aloud` persistent so the model is downloaded only once.
+The first job for each language downloads its model from Storyteller's model registry: about 190 MB for each QuartzNet15x5 language, or MMS once for every other language. Every file is checked against the registry before the model is used, and an interrupted download resumes on the next job instead of leaving a broken model behind. The worker therefore needs outbound HTTPS access the first time a language is used. Keep `data/app/read-aloud` persistent so the model is downloaded only once.
 
 ### Libraries in other folders
 
@@ -143,7 +147,7 @@ pnpm --filter @bookorbit/read-aloud-worker start
 
 ## Hardware acceleration
 
-`READ_ALOUD_CTC_DEVICE` controls where QuartzNet runs:
+For local emissions, `READ_ALOUD_CTC_DEVICE` controls where the speech model runs:
 
 | Value    | Runtime                                                                                                                                                          |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -156,6 +160,29 @@ pnpm --filter @bookorbit/read-aloud-worker start
 An explicit setting that cannot run on the host stops the worker at startup instead of silently falling back to the CPU. With `cuda` or `webgpu`, the worker also opens a tiny bundled model on that device at startup and refuses to start, with the reason in its log, if ONNX Runtime cannot use it. The Docker image has no CUDA, so `cuda` always stops it there. It has Mesa's Vulkan drivers for AMD and Intel GPUs but not Mesa's CPU driver, so `webgpu` starts only when a GPU is passed in.
 
 Optional tuning values are `READ_ALOUD_CTC_DTYPE=fp16|fp32` and `READ_ALOUD_CTC_BATCH_SIZE=<1-64>`. Leave both unset or `auto` unless you have measured the target system. CPU always runs float32, and Storyteller chooses a batch size of one for CPU and two for a GPU.
+
+### Remote emissions server
+
+Set `READ_ALOUD_CTC_SERVER_URL` to send processed audio to a [Ghost Story](https://www.npmjs.com/package/@storyteller/ghost-story) server for speech model inference. The BookOrbit worker prepares the audio, marks up the EPUB, downloads the emissions and aligns the book. The inference server needs no access to the library or the job folder.
+
+On the inference host, install `ffmpeg` and start the same Ghost Story version listed in `workers/read-aloud/package.json`. For example, on Apple Silicon:
+
+```bash
+GHOST_STORY_API_KEY='replace-with-server-key' npx '@storyteller/ghost-story@<worker-version>' serve --device mlx
+```
+
+Set these environment variables on the worker. For the bundled Compose deployment, add them to `.env`:
+
+```dotenv
+READ_ALOUD_CTC_SERVER_URL=http://gpu-machine:8765
+READ_ALOUD_CTC_SERVER_API_KEY=replace-with-server-key
+```
+
+The worker sends processed audiobook audio and the bearer key to this host. Use HTTP on a trusted private network or use HTTPS. In Compose, a mounted secret file can replace the inline key. Mount it into the worker at a path readable by `PUID` and set `READ_ALOUD_CTC_SERVER_API_KEY_FILE` to that path. The Ghost Story server requires the key unless a proxy adds it to the requests.
+
+For languages without a QuartzNet15x5 model, the Ghost Story host downloads and runs MMS. Remote mode skips the worker's local model download and device check. Set the inference device and batch size on the Ghost Story host. The worker reports `device: cpu` and `deviceCheck: not_checked` in `/health` in this mode.
+
+If the server is unavailable, the emissions stage fails and the job can be retried. The server can reuse uploads that are still in its cache.
 
 The worker health response reports its version (the release for the Docker image, the package version for a native worker), the configured device, the device in use, whether it was checked at startup, the library folders it can read, and the free space in its data folder.
 
@@ -182,7 +209,7 @@ If the GPU cannot be reached, the worker refuses to start and its log says why; 
 
 ## Disk space
 
-Before each run the worker checks the free space in its data folder and fails the job with `insufficient_storage` if there is not enough. A run needs about four times the size of the selected audio, plus seven times the EPUB, plus the speech model's emissions (about 3 KB per second of audio, roughly 115 MB for a 10 hour book), plus a 512 MB margin. Stages already cached in the job folder do not count again. Publishing the result needs one more copy of the output on the library volume, which BookOrbit checks separately.
+Before each run the worker checks the free space in its data folder and fails the job with `insufficient_storage` if there is not enough. A run needs about four times the size of the selected audio, plus seven times the EPUB, plus the speech model's emissions (about 3 KB per second of audio, roughly 115 MB for a 10 hour book), plus a 512 MB margin. Stages already cached in the job folder do not count again. A run [without a new file](#read-aloud-without-a-new-file) needs about twice the audio instead of four times, because its temporary EPUBs leave the narration out. Publishing the result needs one more copy of the output on the library volume, which BookOrbit checks separately.
 
 ## Logs
 
@@ -196,7 +223,9 @@ Job, stage, cancellation and startup lines carry the job id and durations; STAli
 
 ## Jobs, review and publishing
 
-- The entry point is Book Details, then Files, then Create read-aloud. The button is hidden when no worker is configured or the book can never qualify (no audiobook, or a single-file library). When the book cannot qualify right now, the reason is shown under the toolbar.
+- Choose **Create Read-Aloud** from a book's menu or its Files tab. The book menu opens the setup dialog in place. When a book cannot qualify right now, the Files tab shows the reason under its toolbar.
+- Select up to 50 books and choose **Create read-alouds** to queue them together. A batch uses each book's language and the saved language fallback for missing metadata, plus the saved highlighting setting. The dialog offers a language override and a highlighting choice for the batch. Books that need an EPUB or language choice, already have a read-aloud or an active job, or are missing a required source are skipped with a reason in the batch results.
+- Choose what to make: a read-aloud EPUB (the default), or a [read-aloud without a new file](#read-aloud-without-a-new-file). A batch has the same choice.
 - The dialog picks the plain EPUB, the audio tracks in the book's own order (change it under "Change order"), and the spoken language. One job takes at most 2,000 audio files. Sentence highlighting is the default; word highlighting is under Advanced and is experimental.
 - If the book already has a read-along, the dialog offers to replace it or keep both. Replace is the default when BookOrbit generated the existing one, and Keep both when it was imported, for example from Storyteller. A replacement overwrites the file in place, so reading progress, sessions and highlights tied to it are kept, and it happens only after the new output has been validated. Because the old content is gone for good, replacing needs the Delete books permission, like deleting a file does; without it the new read-along is always added as another file. The permission is checked again when the output is published, and a job whose publisher no longer has it adds a new file instead.
 - Jobs run one at a time in the background and survive page navigation. The job card shows the current step, the track or chapter it is on, elapsed time, the place in the queue, and an activity log.
@@ -214,3 +243,24 @@ Publishing copies the output into the book's folder as `<book>.readaloud.epub` (
 Just before that copy, if the book has an audiobook cover, BookOrbit writes it into the generated EPUB as its square audiobook cover, the way Storyteller does (see [READ_ALOUD_AUDIO_COVER.md](READ_ALOUD_AUDIO_COVER.md)). The EPUB is rewritten in the job folder, which needs one more copy of the output there while it runs. A book with no audiobook cover, an unusable image or a full disk leaves the EPUB as the worker made it, the job still publishes, and the job's activity log says so.
 
 The source EPUB and audiobook are not modified.
+
+## Read-aloud without a new file
+
+A book with a plain EPUB and an audiobook can be read along without gaining a file. Choose **Read-aloud without a new file** in the dialog. The job runs the same steps as a read-aloud, then saves where each sentence, or each word, is spoken in the database (tens of kilobytes for a novel) instead of publishing an EPUB. The temporary EPUB the aligner writes has no narration in it and is removed with the job folder.
+
+- With the EPUB open in the web reader, **Listen** plays the audiobook in BookOrbit's own player. The page highlights what is spoken and turns along. Opening the EPUB while its audiobook already plays follows it at once, and closing the reader leaves the audiobook playing.
+- Pages can be turned by hand while the voice plays. The page then stays where it is, and **Back to the voice** returns to the sentence being read. Turning a page while the audiobook is paused moves the audiobook along instead.
+- Listening starts from the sentence it stopped at when that is on the page, and otherwise from the top of the page.
+- Listening moves the place in the EPUB, and reading moves the place in the audiobook, to the sentence. Web reader, Kobo and KOReader positions take part as they do with a read-aloud EPUB.
+- There is one set of timings for each EPUB, shared by everyone who can open the book. Each reader keeps their own position and can turn syncing off for the book.
+- Nothing is written to the library, so it also works in a read-only library and in one that does not accept EPUB files. Libraries that keep one file per book cannot use it, as they cannot hold both files.
+- An audiobook split into several files works the same as a single file.
+- Generating a read-aloud EPUB saves the same timings. If that EPUB is deleted later, the plain EPUB and the audiobook stay in sync.
+- When BookOrbit writes metadata into the EPUB or the audio, the timings stay valid. When the audio changes in any other way, a track goes missing or the EPUB's text changes, syncing stops, positions stay where they are, and the book page says to set it up again.
+- The highlighting needs a connection to the server. An EPUB with narration of its own plays that narration instead.
+
+A worker from before this option still completes these jobs, with the disk space of a read-aloud run. A worker too old to report where its tracks came from fails them with a message to update it.
+
+## Credits
+
+Thanks to the Storyteller team for the libraries and models behind BookOrbit's EPUB 3 read-alongs. The worker uses `@storyteller/align` to align ebook text with audiobook narration and build the EPUB. It uses `@storyteller/ghost-story` to load the QuartzNet15x5 and MMS alignment models from Storyteller's model registry. [Storyteller project](https://gitlab.com/storyteller-platform/storyteller)

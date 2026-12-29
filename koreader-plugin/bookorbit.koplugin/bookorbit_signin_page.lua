@@ -197,6 +197,10 @@ local function ready(s)
     return BookOrbitApi.normalizeServerUrl(s.server) and (s.username or "") ~= "" and (s.password or "") ~= ""
 end
 
+local function isAuthorized(body)
+    return type(body) == "table" and body.authorized == "OK"
+end
+
 local function firstMissing(s)
     if not BookOrbitApi.normalizeServerUrl(s.server) then return "server" end
     if (s.username or "") == "" then return "username" end
@@ -261,9 +265,26 @@ end
 -- Shows a loading pill while fn runs; the request cannot be stopped.
 local function busy(label, fn)
     local pill = Toast.loading(label, { dismissable = false })
-    local a, b = fn()
+    local a, b, c = fn()
     pill:close()
-    return a, b
+    return a, b, c
+end
+
+-- BookOrbit answers a refused login with its JSON error: statusCode matching
+-- the HTTP status, plus path and timestamp. A 401 or 403 without that came
+-- from something in front of it, such as an access gateway rejecting the
+-- custom headers.
+local function refusedBy(err, errbody)
+    if err ~= 401 and err ~= 403 then return nil end
+    if type(errbody) == "table" and errbody.statusCode == err
+            and type(errbody.path) == "string" and type(errbody.timestamp) == "string" then
+        return "bookorbit"
+    end
+    return "gateway"
+end
+
+local function gatewayRefused()
+    return _("Something in front of BookOrbit refused the request, such as Cloudflare Access. Check your custom headers.")
 end
 
 -- A BookOrbit server answers the login endpoint even without a login; a wrong
@@ -281,9 +302,23 @@ local function test(page, then_fn)
     NetworkMgr:runWhenConnected(function()
         local opts = page.plugin:apiOpts(false)
         opts.server_url, opts.username, opts.userkey = normalized, nil, nil
-        local body, err = busy(_("Looking for BookOrbit…"), function() return BookOrbitApi.new(opts):auth() end)
-        if body or err == 401 or err == 403 then
+        if page.plugin.headersForSignIn then
+            opts.custom_headers = page.plugin:headersForSignIn(normalized)
+        elseif page.plugin.headersForServer then
+            opts.custom_headers = page.plugin:headersForServer(normalized)
+        elseif normalized ~= page.plugin.settings.server_url then
+            opts.custom_headers = nil
+        end
+        local body, err, errbody = busy(_("Looking for BookOrbit…"), function() return BookOrbitApi.new(opts):auth() end)
+        local refused = refusedBy(err, errbody)
+        if isAuthorized(body) or refused == "bookorbit" then
             s.test, s.test_message = "found", nil
+        elseif refused == "gateway" then
+            s.test = "failed"
+            s.test_message = gatewayRefused()
+        elseif body then
+            s.test = "failed"
+            s.test_message = _("That address is not a BookOrbit server")
         else
             s.test = "failed"
             s.test_message = err == 404 and _("That address is not a BookOrbit server") or T(_("Could not reach it: %1"), page.plugin:errorLabel(err))
@@ -305,15 +340,27 @@ signIn = function(page)
     NetworkMgr:runWhenConnected(function()
         local opts = plugin:apiOpts(false)
         opts.server_url, opts.username, opts.userkey = normalized, s.username, md5(s.password)
+        if plugin.headersForSignIn then
+            opts.custom_headers = plugin:headersForSignIn(normalized)
+        elseif plugin.headersForServer then
+            opts.custom_headers = plugin:headersForServer(normalized)
+        elseif normalized ~= plugin.settings.server_url then
+            opts.custom_headers = nil
+        end
         Device:setIgnoreInput(true)
-        local body, err = busy(_("Signing in…"), function() return BookOrbitApi.new(opts):auth() end)
+        local body, err, errbody = busy(_("Signing in…"), function() return BookOrbitApi.new(opts):auth() end)
+        local refused = refusedBy(err, errbody)
         Device:setIgnoreInput(false)
-        if body then
+        if isAuthorized(body) then
             plugin:completeSignIn(normalized, s.username, opts.userkey)
             page:close()
             if page.on_signed_in then page.on_signed_in() end
             return
-        elseif err == 401 or err == 403 then
+        elseif body then
+            s.error = _("That address is not a BookOrbit server")
+        elseif refused == "gateway" then
+            s.error = gatewayRefused()
+        elseif refused == "bookorbit" then
             s.error = _("That username and password were not accepted. Check your KOReader login in BookOrbit on the web: Settings, KOReader.")
         else
             s.error = T(_("Could not reach the BookOrbit server: %1"), plugin:errorLabel(err))

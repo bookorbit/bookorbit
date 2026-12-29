@@ -4,7 +4,10 @@ import {
   type ReadingHistoryItem,
   type ReadingSessionSourceBucket,
 } from '@bookorbit/types'
+import { seriesPlaceLabel } from '@/features/series/lib/series-place-label'
 import { SOURCE_BUCKET_COLOR_TOKENS } from '@/features/statistics/lib/source-bucket-colors'
+
+type Translate = (key: string, values?: Record<string, unknown>) => string
 
 export interface SourceBadge {
   bucket: ReadingSessionSourceBucket
@@ -24,6 +27,16 @@ export function sourceBadges(sources: ReadingHistoryItem['sources']): SourceBadg
 
 export function sourceBucketColor(bucket: ReadingSessionSourceBucket): string {
   return `var(${SOURCE_BUCKET_COLOR_TOKENS[bucket]})`
+}
+
+/** The book's place in its series: "Dune #2", or "Wired · March 2026" for an issue of a magazine. Empty for a book in none. */
+export function readSeriesLine(
+  t: Translate,
+  { seriesName, seriesIndex, issue }: Pick<ReadingHistoryItem, 'seriesName' | 'seriesIndex' | 'issue'>,
+): string {
+  if (!seriesName) return ''
+  if (issue) return seriesPlaceLabel(t, { seriesName, seriesIndex, kind: 'periodical', issue })
+  return seriesIndex ? `${seriesName} #${seriesIndex}` : seriesName
 }
 
 /** A reread is any completed read after a book's first. */

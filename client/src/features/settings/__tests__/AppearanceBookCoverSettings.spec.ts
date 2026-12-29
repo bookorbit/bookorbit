@@ -16,6 +16,12 @@ vi.mock('@/features/book/composables/useCoverSearchPreferences', () => ({
   useCoverSearchPreferences: () => coverSearchPreferenceMock,
 }))
 
+const demoState = vi.hoisted(() => ({ publicDemo: false }))
+vi.mock('@/composables/usePublicDemo', async () => {
+  const { computed } = await import('vue')
+  return { usePublicDemo: () => ({ publicDemo: computed(() => demoState.publicDemo) }) }
+})
+
 import AppearanceBookCoverSettings from '../AppearanceBookCoverSettings.vue'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 
@@ -46,6 +52,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  demoState.publicDemo = false
   showSpineOnComics.value = false
   bookDetailCoverTint.value = 'off'
 })
@@ -59,6 +66,14 @@ describe('AppearanceBookCoverSettings', () => {
     await wrapper.find('#default-cover-search-provider').setValue('itunes')
 
     expect(coverSearchPreferenceMock.update).toHaveBeenCalledWith('itunes')
+  })
+
+  it('neither shows nor loads the cover search provider for a public demo visitor', () => {
+    demoState.publicDemo = true
+    const wrapper = mountSettings()
+
+    expect(wrapper.find('#default-cover-search-provider').exists()).toBe(false)
+    expect(coverSearchPreferenceMock.load).not.toHaveBeenCalled()
   })
 
   it('reflects and toggles showSpineOnComics from the dedicated switch', async () => {

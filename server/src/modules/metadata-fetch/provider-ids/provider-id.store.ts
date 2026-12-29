@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { isExternalMetadataProviderKeySyntax, isKnownMetadataProviderKey, type MetadataProviderKey } from '@bookorbit/types';
 
+import { normalizeExternalProviderLink } from '../../../common/utils/provider-id.utils';
 import { ProviderIdRepository, type StoredExternalProviderId } from './provider-id.repository';
 
 const MAX_ID_LENGTH = 512;
-const MAX_URL_LENGTH = 2048;
 
 export type ProviderIdMap = Partial<Record<MetadataProviderKey, string>>;
 
@@ -59,19 +59,9 @@ export class ProviderIdStore {
       // An id too long for any provider is a different kind of value, not a long id; storing a
       // truncated one would point at the wrong record.
       if (externalId.length > MAX_ID_LENGTH) continue;
-      upserts.push({ bookId, provider, externalId, sourceUrl: httpUrl(sources[provider]) });
+      upserts.push({ bookId, provider, externalId, sourceUrl: normalizeExternalProviderLink(sources[provider]) });
     }
     await this.repository.upsert(upserts);
     await this.repository.delete(bookId, deletes);
-  }
-}
-
-function httpUrl(value: string | null | undefined): string | null {
-  if (!value || value.length > MAX_URL_LENGTH) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null;
-  } catch {
-    return null;
   }
 }

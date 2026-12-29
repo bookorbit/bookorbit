@@ -24,6 +24,8 @@ describe('User DTO validation', () => {
       { dashboardConfig: { readingGoal: 12 } },
       { dashboardShelfConfig: { syncAcrossSessions: true, shelfLayout: 'two-columns', scrollers: [] } },
       { dashboardShelfConfig: { syncAcrossSessions: false } },
+      { clockFormat: '24h' },
+      { clockFormat: null },
     ]) {
       const result = await pipe.transform({ settings }, { type: 'body', metatype: UpdateMeSettingsDto });
       expect(result.settings).toEqual(settings);

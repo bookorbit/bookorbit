@@ -49,6 +49,7 @@ export const BOOK_FILE_WRITE_FIELDS = [
   ...CORE_BOOK_FILE_WRITE_FIELDS,
   ...COMMON_PROVIDER_BOOK_FILE_WRITE_FIELDS,
   ...COMIC_BOOK_FILE_WRITE_FIELDS,
+  "sortTitle",
   "itunesId",
   "audibleId",
   "librofmId",
@@ -60,6 +61,7 @@ export type BookFileWriteField = (typeof BOOK_FILE_WRITE_FIELDS)[number];
 
 export const BOOK_FILE_WRITE_FIELD_LABELS = {
   title: "Title",
+  sortTitle: "Sort title",
   subtitle: "Subtitle",
   description: "Description",
   publisher: "Publisher",
@@ -104,9 +106,12 @@ export const BOOK_FILE_WRITE_FIELD_LABELS = {
   coverBytes: "Cover",
 } as const satisfies Record<BookFileWriteField, string>;
 
+// Only EPUB carries a Sort Title (a `file-as` refinement and Calibre's `calibre:title_sort`); every
+// other format has no slot for one, so it stays out of the core list the other formats share.
 export const EPUB_BOOK_FILE_WRITE_FIELDS = [
   ...CORE_BOOK_FILE_WRITE_FIELDS,
   ...COMMON_PROVIDER_BOOK_FILE_WRITE_FIELDS,
+  "sortTitle",
   "itunesId",
   "coverBytes",
 ] as const satisfies readonly BookFileWriteField[];
@@ -246,6 +251,8 @@ export type WriteLogEntry = {
 export interface FileRenameResult {
   status: "success" | "skipped" | "failed";
   reason?: string;
+  /** Names a skip the client words itself; `reason` stays readable for clients that do not know it. */
+  code?: "target_folder_has_copy";
   oldPath?: string;
   newPath?: string;
   durationMs: number;
@@ -269,6 +276,8 @@ export interface BulkRenamePreviewItem {
   newPath: string | null;
   status: BulkRenameStatus;
   reason?: string;
+  /** Set on a conflict where another copy of this book holds, or would share, the target folder. */
+  copyBookId?: number;
 }
 
 export interface BulkRenamePreviewPage {

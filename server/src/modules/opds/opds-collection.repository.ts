@@ -46,6 +46,24 @@ export class OpdsCollectionRepository {
     return Number(row?.total ?? 0);
   }
 
+  findVisibleNames(userId: number) {
+    return this.db
+      .select({ id: collections.id, name: collections.name })
+      .from(collections)
+      .where(this.visibleForUser(userId))
+      .orderBy(collections.name);
+  }
+
+  /** Which of the given books are in which collections this user can see. */
+  findVisibleMemberships(userId: number, bookIds: number[]) {
+    return this.db
+      .select({ bookId: collectionBooks.bookId, collectionId: collectionBooks.collectionId })
+      .from(collectionBooks)
+      .innerJoin(collections, eq(collections.id, collectionBooks.collectionId))
+      .where(and(inArray(collectionBooks.bookId, bookIds), this.visibleForUser(userId)))
+      .orderBy(collectionBooks.bookId, collectionBooks.collectionId);
+  }
+
   private visibleForUser(userId: number) {
     return or(eq(collections.userId, userId), eq(collections.isPublic, true))!;
   }

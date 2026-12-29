@@ -204,6 +204,7 @@ export class FakeAiClient implements AiClientPort {
 
   async complete(request: AiRequest): Promise<AiResult> {
     if (request.signal?.aborted) throw new AiError('cancelled');
+    await request.beforeSend?.();
     this.calls.push(request);
     return await this.handler(request);
   }
@@ -255,7 +256,7 @@ export interface FakePortsState {
 
 export function createFakePorts(client: FakeAiClient = new FakeAiClient()): { ports: AiJobsPorts; state: FakePortsState; client: FakeAiClient } {
   const state: FakePortsState = {
-    settings: { enabled: true, buildsAtOnce: 1 },
+    settings: { enabled: true, buildsAtOnce: 1, allowedHours: null },
     models: { fast: { connectionId: 1, model: 'fast-model' }, careful: { connectionId: 1, model: 'careful-model' } },
     missing: [],
     health: null,

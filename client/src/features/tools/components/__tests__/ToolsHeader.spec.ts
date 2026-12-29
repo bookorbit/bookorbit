@@ -33,6 +33,15 @@ describe('ToolsHeader', () => {
     expect(sectionLabels()).toEqual([t('tools.header.duplicateBooks')])
   })
 
+  it('offers Names only to a user who may both manage libraries and edit metadata', () => {
+    const names = i18n.global.t('tools.header.nameCleanup')
+    granted.add(Permission.ManageLibraries)
+    expect(sectionLabels()).not.toContain(names)
+
+    granted.add(Permission.LibraryEditMetadata)
+    expect(sectionLabels()[0]).toBe(names)
+  })
+
   it('offers Duplicate Books and Missing Resources to a user who may delete books', () => {
     granted.add(Permission.LibraryDeleteBooks)
     const t = i18n.global.t

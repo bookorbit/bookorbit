@@ -255,7 +255,7 @@ function toggleProvider(row: ProviderRowDef) {
   provider.enabled = !provider.enabled
 }
 
-function updateField(row: ProviderRowDef, payload: { key: string; value: string }) {
+function updateField(row: ProviderRowDef, payload: { key: string; value: string | boolean }) {
   const provider = draft.value?.[row.key] as unknown as Record<string, unknown> | undefined
   if (!provider) return
   provider[payload.key] = payload.value

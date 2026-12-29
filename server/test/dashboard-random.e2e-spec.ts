@@ -1,5 +1,7 @@
 import { randomUUID } from 'crypto';
 
+import type { SeriesUnit } from '@bookorbit/types';
+
 import * as schema from '../src/db/schema';
 import { DashboardRepository } from '../src/modules/dashboard/dashboard.repository';
 import {
@@ -87,7 +89,7 @@ describe('Dashboard random scroller (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
       };
       const seedBook = async (
         library: { libraryId: number; libraryFolderId: number },
-        options: { seriesId?: number; seriesIndex?: string; status?: 'present' | 'missing' } = {},
+        options: { seriesId?: number; seriesIndex?: string; seriesUnit?: SeriesUnit; status?: 'present' | 'missing' } = {},
       ): Promise<number> => {
         const [book] = await ctx.db
           .insert(schema.books)
@@ -103,6 +105,7 @@ describe('Dashboard random scroller (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
           title: 'Series volume',
           seriesId: options.seriesId ?? null,
           seriesIndex: options.seriesIndex ?? null,
+          seriesUnit: options.seriesUnit ?? null,
         });
         return book!.id;
       };
@@ -136,6 +139,11 @@ describe('Dashboard random scroller (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
       const unnumberedFirst = await seedBook(main, { seriesId: unnumbered, seriesIndex: '1' });
       const unnumberedLoose = await seedBook(main, { seriesId: unnumbered });
 
+      const issues = await createSeries();
+      await seedBook(main, { seriesId: issues });
+      const firstIssue = await seedBook(main, { seriesId: issues, seriesIndex: '1', seriesUnit: 'issue' });
+      await seedBook(main, { seriesId: issues, seriesIndex: '2', seriesUnit: 'issue' });
+
       const split = await createSeries();
       const splitOtherFirst = await seedBook(other, { seriesId: split, seriesIndex: '1' });
       await seedBook(other, { seriesId: split, seriesIndex: '2' });
@@ -150,6 +158,7 @@ describe('Dashboard random scroller (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
         firstPresent,
         unnumberedFirst,
         unnumberedLoose,
+        firstIssue,
         splitOtherFirst,
         splitMainFirst,
       ].sort((left, right) => left - right);

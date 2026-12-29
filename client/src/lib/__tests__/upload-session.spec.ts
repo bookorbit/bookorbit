@@ -18,7 +18,8 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('@/lib/api', () => ({ api: mocks.api, getValidToken: mocks.getValidToken, NetworkError: mocks.NetworkError }))
 
-import { cancelUploadSession, needsUploadSession, parseUploadFailure, uploadWithSession } from '../upload-session'
+import { cancelUploadSession, explainUploadFailure, needsUploadSession, parseUploadFailure, uploadWithSession } from '../upload-session'
+import { unreadableFile } from './helpers/epub-folder'
 
 type ChunkFault = 'drop' | 'dropAfterStoring' | { status: number; body: unknown }
 
@@ -369,5 +370,34 @@ describe('parseUploadFailure', () => {
       fromBookOrbit: false,
     })
     expect(parseUploadFailure(0, '')).toEqual({ kind: 'network' })
+  })
+})
+
+describe('a file the browser cannot read', () => {
+  it('is told apart from a lost connection, which reports the same nothing', async () => {
+    const lost = { kind: 'network' as const }
+
+    expect(await explainUploadFailure(lost, new File(['book'], 'a.epub'))).toEqual({ kind: 'network' })
+    expect(await explainUploadFailure(lost, new File([], 'empty.epub'))).toEqual({ kind: 'network' })
+    expect(await explainUploadFailure(lost, unreadableFile('a.epub'))).toEqual({ kind: 'unreadable' })
+    expect(await explainUploadFailure(lost, unreadableFile('gone.epub', 0))).toEqual({ kind: 'unreadable' })
+  })
+
+  it('never second-guesses an answer the server gave', async () => {
+    const refused = { kind: 'server' as const, status: 500, errorCode: null, message: null, fromBookOrbit: true }
+
+    expect(await explainUploadFailure(refused, unreadableFile('a.epub'))).toBe(refused)
+  })
+
+  it('is reported by a session once its retries run out, with the session to cancel', async () => {
+    server.chunkFaults = ['drop', 'drop', 'drop', 'drop']
+    const pending = uploadWithSession({
+      file: unreadableFile('big.m4b', 10),
+      target: { kind: 'book_dock' },
+      resumeKey: 'item-key-1',
+      onProgress: () => undefined,
+    })
+
+    expect(await settled(pending)).toEqual({ ok: false, failure: { kind: 'unreadable' }, sessionId: server.state.id })
   })
 })

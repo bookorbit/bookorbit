@@ -23,6 +23,7 @@ export function jobRow(overrides: Partial<ReadAloudJobRow> = {}): ReadAloudJobRo
     bookId: 12,
     requestedByUserId: OWNER.id,
     outputFileId: null,
+    audioSourceMap: null,
     replaceFileId: null,
     status: 'queued',
     stage: 'queued',

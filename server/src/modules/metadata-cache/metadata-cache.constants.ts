@@ -4,7 +4,7 @@ export const METADATA_CACHE_CONFIG_KEY = 'metadata_cache_config';
 export const METADATA_CACHE_CLEAR_MARKERS_KEY = 'metadata_cache_clear_markers';
 
 /** Bumped on a breaking change to the stored candidate shape of a namespace. */
-export const CACHE_SCHEMA_VERSION: Record<MetadataCacheNamespace, number> = { book: 1, author: 1 };
+export const CACHE_SCHEMA_VERSION: Record<MetadataCacheNamespace, number> = { book: 1, author: 1, discover: 1 };
 
 export const MAX_ENTRY_BYTES = 512 * 1024;
 

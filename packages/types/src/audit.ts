@@ -65,6 +65,9 @@ export enum AuditAction {
   BookBulkSetMetadataLock = "book.bulk.set_metadata_lock",
   BookBulkEditMetadata = "book.bulk.edit_metadata",
   BookBulkMoveLibrary = "book.bulk.move_library",
+  BookBulkReadAloud = "book.bulk.read_aloud",
+  BookBulkStoryGuide = "book.bulk.story_guide",
+  BookBulkResetSortTitle = "book.bulk.reset_sort_title",
   BulkRunCancel = "book.bulk.run_cancel",
   BookMerge = "book.merge",
   BookLink = "book.link",
@@ -100,6 +103,10 @@ export enum AuditAction {
   AiJobPause = "ai_job.pause",
   AiJobPrioritize = "ai_job.prioritize",
   AiJobOutputDelete = "ai_job.output.delete",
+
+  StoryGuideExport = "story_guide.export",
+  StoryGuideImport = "story_guide.import",
+  StoryGuideRestore = "story_guide.restore",
 
   BookRequestCreate = "book_request.create",
   BookRequestApprove = "book_request.approve",
@@ -152,8 +159,18 @@ export enum AuditAction {
   EntityManagerSplit = "entity_manager.split",
   EntityManagerDismiss = "entity_manager.dismiss",
   EntityManagerUndismiss = "entity_manager.undismiss",
+  EntityManagerUndo = "entity_manager.undo",
+  EntityManagerSortName = "entity_manager.sort_name",
+  EntityManagerRuleChange = "entity_manager.rule_change",
+  EntityManagerGenreBlock = "entity_manager.genre_block",
 
   AppSettingsUpdate = "app_settings.update",
+
+  NotificationChannelCreate = "notification_channel.create",
+  NotificationChannelUpdate = "notification_channel.update",
+  NotificationChannelDelete = "notification_channel.delete",
+  NotificationChannelOpenToReaders = "notification_channel.open_to_readers",
+  NotificationChannelCloseToReaders = "notification_channel.close_to_readers",
 
   KoboDeviceRegister = "kobo.device.register",
   KoboDeviceRename = "kobo.device.rename",
@@ -202,6 +219,7 @@ export enum AuditResource {
   AiSettings = "ai_settings",
   Author = "author",
   AppSettings = "app_settings",
+  NotificationChannel = "notification_channel",
   Genre = "genre",
   Tag = "tag",
   KoboDevice = "kobo_device",
@@ -273,11 +291,20 @@ export const AUDIT_CATEGORY_PREFIXES: Record<Exclude<AuditCategory, "other">, re
   access: ["auth.", "magic_link."],
   users: ["user.", "reading_insights."],
   libraries: ["library."],
-  books: ["book.", "book_dock.", "ai_job."],
+  books: ["book.", "book_dock.", "ai_job.", "story_guide."],
   requests: ["book_request.", "download_client.", "request_indexer."],
   collections: ["collection.", "smart_scope."],
   devices: ["kobo.", "email."],
-  settings: ["app_settings.", "entity_manager.", "author.", "maintenance.", "metadata_http_provider.", "ai.", "library_dock."],
+  settings: [
+    "app_settings.",
+    "entity_manager.",
+    "author.",
+    "maintenance.",
+    "metadata_http_provider.",
+    "ai.",
+    "library_dock.",
+    "notification_channel.",
+  ],
 };
 
 export function getAuditCategory(action: string): AuditCategory {

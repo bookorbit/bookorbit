@@ -1,10 +1,21 @@
-import type { GroupRule, Rule, RuleField, RuleOperator, SortField } from '@bookorbit/types'
-import { isReadAlongFormatKey, parseCustomRuleFieldId, parseCustomSortFieldId, PLAIN_EPUB_FILTER_FORMAT } from '@bookorbit/types'
+import type { CawpileRuleField, GroupRule, Rule, RuleField, RuleOperator, SortField } from '@bookorbit/types'
+import {
+  CAWPILE_SORT_FIELDS,
+  cawpileSlotOfField,
+  isCawpileRuleField,
+  isCawpileVariant,
+  isReadAlongFormatKey,
+  parseCustomRuleFieldId,
+  parseCustomSortFieldId,
+  PLAIN_EPUB_FILTER_FORMAT,
+} from '@bookorbit/types'
 import { i18n } from '@/i18n'
+import { formatNumber } from '@/i18n/formatters'
 import { activeCustomFieldLabel } from '@/features/book/composables/useActiveCustomFields'
 import { providerShortLabel } from '@/lib/provider-colors'
 import { formatBytes } from '@/lib/formatting'
 import { formatKeyName } from './book-formats'
+import { formatCawpileScore } from './cawpile'
 import { readStatusLabel } from './read-status-label'
 
 // Resolved through the global composer rather than useI18n() because these helpers also run
@@ -20,13 +31,27 @@ export function sortFieldLabel(field: SortField): string {
 }
 
 // Fields both catalogs name read the same everywhere, so the filter takes the sort catalog's label for these.
-const SHARED_SORT_LABEL_FIELDS: ReadonlySet<RuleField> = new Set<RuleField>(['seriesIndex', 'fileSize', 'addedAt', 'readProgress'])
+const SHARED_SORT_LABEL_FIELDS: ReadonlySet<RuleField> = new Set<RuleField>([
+  'seriesIndex',
+  'fileSize',
+  'addedAt',
+  'readProgress',
+  ...CAWPILE_SORT_FIELDS,
+])
 
 export function fieldLabel(field: RuleField): string {
   const customFieldId = parseCustomRuleFieldId(field)
   if (customFieldId === null) return t(SHARED_SORT_LABEL_FIELDS.has(field) ? `book.sort.fields.${field}` : `book.filter.fields.${field}`)
   // Custom field labels are user-authored, so they are shown as-is rather than translated.
   return activeCustomFieldLabel(customFieldId) ?? t('book.filter.customFieldFallback')
+}
+
+/**
+ * A CAWPILE field's name in the Filter and Sort pickers, under a CAWPILE heading that names the
+ * method, so "Writing" rather than the "CAWPILE Writing" every other place reads.
+ */
+export function cawpilePickerLabel(field: CawpileRuleField): string {
+  return t(`cawpile.fields.${field}`)
 }
 
 export function operatorLabel(operator: RuleOperator): string {
@@ -70,6 +95,10 @@ export function ruleToParts(rule: Rule): { field: string; operator: string; valu
     const valueTo = typeof rule.valueTo === 'number' ? formatBytes(rule.valueTo) : null
     return { field, operator, value: valueTo === null ? value : `${value} - ${valueTo}` }
   }
+  if (isCawpileRuleField(rule.field)) {
+    const value = cawpileValueLabel(rule.field, rule.value)
+    return { field, operator, value: rule.valueTo === undefined ? value : `${value} - ${cawpileValueLabel(rule.field, rule.valueTo)}` }
+  }
   const values = Array.isArray(rule.value) ? (rule.value as string[]) : null
   const val = values
     ? values.map((value) => (rule.field === 'authorGender' || rule.field === 'readStatus' ? filterValueLabel(rule.field, value) : value)).join(', ')
@@ -82,7 +111,15 @@ export function filterValueLabel(field: Rule['field'], value: string): string {
   if (field === 'authorGender') return t(`author.gender.${value}`)
   if (field === 'readStatus') return readStatusLabel(value) ?? value
   if (field === 'format') return formatFilterValueLabel(value)
+  if (field === 'cawpileKind' && isCawpileVariant(value)) return t(`cawpile.kind.${value}`)
   return value
+}
+
+/** A CAWPILE rule's value as it reads: the kind by name, the score with its one decimal ("7.0"), a slot as a number. */
+function cawpileValueLabel(field: CawpileRuleField, value: unknown): string {
+  if (field === 'cawpileKind') return typeof value === 'string' ? filterValueLabel(field, value) : String(value ?? '')
+  if (typeof value !== 'number' || !Number.isFinite(value)) return String(value ?? '')
+  return cawpileSlotOfField(field) ? formatNumber(value) : formatCawpileScore(value)
 }
 
 export function formatFilterValueLabel(value: string): string {

@@ -22,6 +22,8 @@ export type AuthorSummary = {
    * before it falls back to a monogram. Null when none of their books has a cover.
    */
   coverBookId?: number | null;
+  /** Cover version of `coverBookId`, as a book card's `coverVersion`. Absent from servers without `cover-versions`. */
+  coverVersion?: string | null;
 };
 
 /** One bucket of the authors A-Z rail. `letter` is "#" for anything non-alphabetic. */

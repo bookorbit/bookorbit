@@ -1,3 +1,4 @@
+import type { BookFileTextRow } from '../../../db/schema';
 import { AiUnitSkipped } from '../../ai-jobs/ai-feature';
 import { laterNames, linesUnits } from './lines-step';
 import { mergeNames } from './merge-step';
@@ -129,7 +130,21 @@ describe('writeSummary', () => {
     });
   });
 
-  it('leaves the summary out when the rewrite fails too, and writes none of its own', async () => {
+  it('rewrites a second time, told the first did not fix it, before giving up', async () => {
+    const ctx = fakeStepContext({}, (_, index) => reply(index === 2 ? 'A man drives a cab.' : 'Jefferson Hope drives a cab.'));
+    expect(await writeSummary(ctx, through, chapter, null, later)).toEqual({
+      through,
+      text: 'A man drives a cab.',
+      dropped: null,
+      rewritten: true,
+    });
+    expect(ctx.requests).toHaveLength(3);
+    expect(ctx.requests[2].user).toBe(
+      '"Jefferson Hope drives a cab." (names Jefferson Hope, not introduced yet; the last rewrite did not fix this, so leave it out)',
+    );
+  });
+
+  it('leaves the summary out when both rewrites fail too, and writes none of its own', async () => {
     const ctx = fakeStepContext({}, () => reply('Jefferson Hope drives a cab.'));
     expect(await writeSummary(ctx, through, chapter, null, later)).toEqual({
       through,
@@ -137,7 +152,7 @@ describe('writeSummary', () => {
       dropped: { text: 'Jefferson Hope drives a cab.', reason: 'names-later-entity' },
       rewritten: true,
     });
-    expect(ctx.requests).toHaveLength(2);
+    expect(ctx.requests).toHaveLength(3);
   });
 
   it('keeps the first summary as the dropped one when the rewrite comes back unusable', async () => {
@@ -191,7 +206,7 @@ describe('summariesAiStep', () => {
   const step = summariesAiStep();
 
   it('chains the lines units in order on the fast slot, reading the merge only for names', () => {
-    expect(step).toMatchObject({ id: 'summaries', version: 1, slot: 'fast', sequential: true, dependsOn: ['text', 'merge'] });
+    expect(step).toMatchObject({ id: 'summaries', version: 2, slot: 'fast', sequential: true, dependsOn: ['text', 'merge'] });
   });
 
   it('has exactly the units of the lines step', () => {
@@ -232,4 +247,22 @@ describe('summariesAiStep', () => {
     expect(await step.run(ctx(), { id: 'c1' })).toMatchObject({ text: null, dropped: { reason: 'names-later-entity' } });
     expect(await step.run(ctx(), { id: 'c3' })).toMatchObject({ text: 'Jefferson Hope tells Holmes the truth.', dropped: null });
   });
+});
+
+it('repairs a French summary containing a decomposed spelling of a name that appears later', async () => {
+  const text = syntheticText([['Zoé attend au quai.'], ['Églantine arrive avec le courrier.']]);
+  const names = syntheticNames(text, { c1p1: [['Zoé']], c2p1: [['Églantine']] });
+  const merge = mergeNames(text.passages, names);
+  const step = summariesAiStep();
+  const reply = (_request: unknown, index: number) =>
+    JSON.stringify({ summary: index === 0 ? 'Zoé attend E\u0301glantine.' : 'Zoé attend au quai.' });
+  const ctx = (language: string) =>
+    fakeStepContext({ text: { book: text }, merge: { book: merge } }, reply, { text: { language } as BookFileTextRow });
+  const unit = { id: 'c1' };
+  const french = ctx('fr');
+  expect(await step.run(french, unit)).toMatchObject({ text: 'Zoé attend au quai.', dropped: null });
+  expect(french.requests).toHaveLength(2);
+  expect(french.requests.every((request) => request.system.includes(' in French.'))).toBe(true);
+  const fingerprints = ['en', 'es', 'hu', 'fr'].map((language) => step.fingerprint(ctx(language), unit));
+  expect(new Set(fingerprints).size).toBe(4);
 });

@@ -1,6 +1,6 @@
 import { effectScope } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FOLDER_SERIES_REGEX_METADATA } from '@bookorbit/types'
+import { FOLDER_SERIES_REGEX_METADATA, MAGAZINES_REGEX_METADATA } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { useRegexMetadataEditor } from '../useRegexMetadataEditor'
 
@@ -166,6 +166,15 @@ describe('useRegexMetadataEditor', () => {
     expect(state.enabled.value).toBe(true)
     expect(state.value()).toEqual(FOLDER_SERIES_REGEX_METADATA)
     expect(state.value()!.rules[0]).not.toBe(FOLDER_SERIES_REGEX_METADATA.rules[0])
+  })
+
+  it('replaces the draft with the magazines rule and keeps it marked as that preset', () => {
+    const state = editor()
+
+    state.applyMagazinesPreset()
+
+    expect(state.value()).toEqual(MAGAZINES_REGEX_METADATA)
+    expect(state.value()!.preset).toBe('magazines')
   })
 
   it('opens a preset saved with older rules on its current rules and keeps it marked', () => {

@@ -77,15 +77,17 @@ export function rectsIntersect(a: AnnotationRect, b: AnnotationRect): boolean {
 }
 
 /**
- * Finds an existing highlight on the same page whose bounds intersect the new
- * selection, so re-highlighting near it edits that highlight instead of stacking
- * a duplicate. Mirrors the EPUB reader's overlapping-annotation behaviour.
+ * Finds the existing highlight on the same page that the selection lies on, so re-selecting
+ * it edits that highlight instead of stacking a duplicate. Every selected line rect must
+ * intersect one of the highlight's own line rects: a selection that only shares a line with
+ * a highlight, as when the next sentence starts where the previous one ended, is new text.
  */
-export function findOverlappingAnnotation(annotations: AnnotationItem[], page: number, selection: AnnotationRect): AnnotationItem | null {
+export function findOverlappingAnnotation(annotations: AnnotationItem[], page: number, selection: AnnotationRect[]): AnnotationItem | null {
+  if (selection.length === 0) return null
   for (const annotation of annotations) {
     if (!annotation.pdf || annotation.pdf.page !== page) continue
     const segments = annotation.pdf.rects.length > 0 ? annotation.pdf.rects : [annotation.pdf.rect]
-    if (segments.some((segment) => rectsIntersect(segment, selection))) return annotation
+    if (selection.every((rect) => segments.some((segment) => rectsIntersect(segment, rect)))) return annotation
   }
   return null
 }

@@ -18,6 +18,7 @@ import BookTableMetadataScoreCell from './BookTableMetadataScoreCell.vue'
 import BookTableLockableCell from './BookTableLockableCell.vue'
 import BookTableBooleanCell from './BookTableBooleanCell.vue'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { issueDateText } from '@/features/series/lib/issue-label'
 import type { CellType } from '@/features/book/composables/tableColumnSchema'
 
 type NavigationDirection = 'next' | 'prev' | 'rowUp' | 'rowDown'
@@ -59,6 +60,9 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+/** An issue of December 1930 was not published on the 1st, which is how its date is stored. */
+const issueDate = computed(() => (props.colId === 'publishedDate' && props.book.issue ? issueDateText(props.book.issue) : null))
 
 function asString(v: unknown): string | null {
   return v as string | null
@@ -220,7 +224,7 @@ const isComic = computed(() => primaryFile.value?.format != null && isComicForma
 
   <BookTableFormatCell v-else-if="cellType === 'format'" :files="book.files" />
   <BookTableReadButtonCell v-else-if="cellType === 'read'" :book="book" />
-  <BookTableDateCell v-else-if="cellType === 'date'" :value="asString(value)" />
+  <BookTableDateCell v-else-if="cellType === 'date'" :value="asString(value)" :text="issueDate" />
 
   <BookTableBooleanCell v-else-if="cellType === 'customBoolean'" :value="asBoolean(value)" :is-read-only="isReadOnly" @save="emit('save', $event)" />
 

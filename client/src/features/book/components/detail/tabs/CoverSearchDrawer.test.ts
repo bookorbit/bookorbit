@@ -8,6 +8,7 @@ const coverSearchPreferenceMock = await vi.hoisted(async () => {
     defaultProvider: ref<'duckduckgo' | 'itunes' | 'all'>('duckduckgo'),
     isLoading: ref(false),
     load: vi.fn<() => Promise<boolean>>(),
+    loadAvailableProviders: vi.fn<() => Promise<string[]>>(),
   }
 })
 
@@ -93,6 +94,7 @@ describe('CoverSearchDrawer', () => {
     coverSearchPreferenceMock.defaultProvider.value = 'duckduckgo'
     coverSearchPreferenceMock.isLoading.value = false
     coverSearchPreferenceMock.load.mockResolvedValue(true)
+    coverSearchPreferenceMock.loadAvailableProviders.mockResolvedValue([])
   })
 
   afterEach(() => {
@@ -228,6 +230,26 @@ describe('CoverSearchDrawer', () => {
 
       const select = wrapper.find('select').element as HTMLSelectElement
       expect(select.value).toBe('duckduckgo')
+    })
+  })
+
+  describe('Google Books source option', () => {
+    it('offers Google Books only for book searches when the server enables it', async () => {
+      const wrapper = mountDrawer({ open: false })
+      await wrapper.setProps({ open: true })
+      await flushPromises()
+      expect(wrapper.find('option[value="google"]').exists()).toBe(false)
+
+      coverSearchPreferenceMock.loadAvailableProviders.mockResolvedValue(['google'])
+      await wrapper.setProps({ open: false })
+      await wrapper.setProps({ open: true })
+      await flushPromises()
+      expect(wrapper.find('option[value="google"]').exists()).toBe(true)
+
+      await wrapper.find('select').setValue('google')
+      await wrapper.find('input[type="checkbox"]').trigger('change')
+      expect(wrapper.find('option[value="google"]').exists()).toBe(false)
+      expect(wrapper.find('select').element.value).toBe('duckduckgo')
     })
   })
 

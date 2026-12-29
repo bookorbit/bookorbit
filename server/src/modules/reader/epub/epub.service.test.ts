@@ -30,6 +30,7 @@ function zipEntry(spec: ZipEntrySpec) {
   const streamContent = typeof spec.streamContent === 'string' ? Buffer.from(spec.streamContent) : (spec.streamContent ?? content);
   return {
     path: spec.path,
+    type: 'File',
     uncompressedSize: spec.uncompressedSize ?? content.length,
     buffer: spec.bufferError ? vi.fn().mockRejectedValue(spec.bufferError) : vi.fn().mockResolvedValue(content),
     stream: vi.fn(() => Readable.from(streamContent)),
@@ -187,12 +188,12 @@ function makeNamedAudioArchive(href: string, audioEntries: ZipEntrySpec[]) {
   return archive;
 }
 
-function makeEpubArchive(options?: { navBufferError?: boolean; omitChapterFile?: boolean; lowerCasePaths?: boolean; opf?: string }) {
+function makeEpubArchive(options?: { navBufferError?: boolean; omitChapterFile?: boolean; lowerCasePaths?: boolean; opf?: string; nav?: string }) {
   const lower = options?.lowerCasePaths === true;
   const ops = lower ? 'ops' : 'OPS';
   const navSpec: ZipEntrySpec = options?.navBufferError
     ? { path: `${ops}/nav.xhtml`, content: NAV_XHTML, bufferError: new Error('bad nav') }
-    : { path: `${ops}/nav.xhtml`, content: NAV_XHTML };
+    : { path: `${ops}/nav.xhtml`, content: options?.nav ?? NAV_XHTML };
 
   return makeArchive([
     { path: 'META-INF/container.xml', content: CONTAINER_XML },
@@ -215,6 +216,7 @@ describe('EpubService', () => {
     findLibraryIdByBookId: vi.fn(),
     findFileById: vi.fn(),
     findPrimaryFilesByBookIds: vi.fn(),
+    checkBookPassesContentFilters: vi.fn(),
   };
   const libraryService = {
     verifyAccess: vi.fn(),
@@ -349,6 +351,26 @@ describe('EpubService', () => {
         ],
       }),
     );
+  });
+
+  it('finds the wrapped EPUB3 TOC and keeps descendant links under a linkless ruby heading', async () => {
+    const nav = `<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
+      <nav epub:type="landmarks"><ol><li><a href="text/ch2.xhtml">Landmark</a></li></ol></nav>
+      <section><div><nav epub:type="toc"><ol>
+        <li><span><ruby>第一部<rp>（</rp><rt>だいいちぶ</rt><rp>）</rp></ruby></span><ol>
+          <li><a href="text/ch1.xhtml#start">第<em>一</em><ruby>章<rtc><rt>しょう</rt></rtc></ruby> &amp; おまけ</a></li>
+        </ol></li>
+        <li><a href="text/ch2.xhtml"><ruby>第二章<rt>だいにしょう</rt></ruby></a></li>
+      </ol></nav></div></section>
+    </body></html>`;
+    mockOpenFile.mockResolvedValueOnce(makeEpubArchive({ nav }) as any);
+
+    const info = await service.getBookInfo(99, undefined, user);
+
+    expect(info.toc?.children).toEqual([
+      { label: '第一部', children: [{ label: '第一章 & おまけ', href: 'OPS/text/ch1.xhtml#start' }] },
+      { label: '第二章', href: 'OPS/text/ch2.xhtml' },
+    ]);
   });
 
   it('handles nav/text edge cases and malformed percent-encoded href values', async () => {
@@ -642,6 +664,51 @@ describe('EpubService', () => {
 
     expect(mockStat).toHaveBeenCalledWith('/books/alt.epub');
     expect(mockOpenFile).toHaveBeenCalledWith('/books/alt.epub');
+  });
+
+  describe('content filters', () => {
+    const filters = { includeTagIds: [], excludeTagIds: [9], includeGenreIds: [], excludeGenreIds: [] };
+    const restricted = { ...user, contentFilters: filters } as any;
+    const routes: Array<[string, () => Promise<unknown>]> = [
+      ['getBookInfo', () => service.getBookInfo(5, undefined, restricted)],
+      ['getMediaOverlayPlaylist', () => service.getMediaOverlayPlaylist(5, undefined, restricted)],
+      ['streamFile', () => service.streamFile(5, 'OPS/text/ch1.xhtml', undefined, restricted)],
+      ['streamMediaOverlayFile', () => service.streamMediaOverlayFile(5, 'OPS/audio/a.mp3', undefined, undefined, restricted)],
+    ];
+
+    it.each(routes)('%s treats a book the filters hide as not found, before touching the file', async (_name, call) => {
+      bookReadService.checkBookPassesContentFilters.mockResolvedValue(false);
+
+      await expect(call()).rejects.toThrow(new NotFoundException('Book 5 not found'));
+
+      expect(bookReadService.checkBookPassesContentFilters).toHaveBeenCalledWith(5, filters);
+      expect(bookReadService.findPrimaryFilesByBookIds).not.toHaveBeenCalled();
+      expect(mockOpenFile).not.toHaveBeenCalled();
+    });
+
+    it('refuses a hidden book when a file id names the file, too', async () => {
+      bookReadService.checkBookPassesContentFilters.mockResolvedValue(false);
+      bookReadService.findFileById.mockResolvedValue({ bookId: 5, format: 'epub', absolutePath: '/books/alt.epub' });
+
+      await expect(service.getBookInfo(5, 88, restricted)).rejects.toThrow(new NotFoundException('Book 5 not found'));
+
+      expect(bookReadService.findFileById).not.toHaveBeenCalled();
+    });
+
+    it('opens a book the filters allow', async () => {
+      bookReadService.checkBookPassesContentFilters.mockResolvedValue(true);
+      mockOpenFile.mockResolvedValueOnce(makeEpubArchive() as any);
+
+      await expect(service.getBookInfo(5, undefined, restricted)).resolves.toMatchObject({ metadata: { title: 'Reader Test' } });
+    });
+
+    it('does not apply content filters to a superuser', async () => {
+      mockOpenFile.mockResolvedValueOnce(makeEpubArchive() as any);
+
+      await service.getBookInfo(5, undefined, { ...restricted, isSuperuser: true });
+
+      expect(bookReadService.checkBookPassesContentFilters).not.toHaveBeenCalled();
+    });
   });
 
   it('evicts oldest cache entry when capacity is reached', () => {

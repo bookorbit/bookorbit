@@ -6,7 +6,7 @@ import { registerAuthGuard } from '../guards/auth.guard'
 
 const { authState, statusState, sessionGate, openChangePasswordMock } = vi.hoisted(() => ({
   authState: { user: null as Record<string, unknown> | null },
-  statusState: { needsSetup: false, allowRegistration: false, passwordLoginEnabled: true },
+  statusState: { publicDemo: false, needsSetup: false, allowRegistration: false, passwordLoginEnabled: true },
   sessionGate: { resolved: Promise.resolve() },
   openChangePasswordMock: vi.fn<(force: boolean) => void>(),
 }))
@@ -29,6 +29,7 @@ vi.mock('@/features/auth/composables/useSetupStatus', () => ({
 vi.mock('@/features/auth/composables/useLoginOptions', () => ({
   useLoginOptions: () => {
     const options = {
+      publicDemo: statusState.publicDemo,
       passwordLoginEnabled: statusState.passwordLoginEnabled,
       allowRegistration: statusState.passwordLoginEnabled && statusState.allowRegistration,
       oidcProviders: [],
@@ -50,6 +51,8 @@ function makeRouter() {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/read/:bookId/:fileId', name: 'reader', component: blank },
+      { path: '/book/:bookId', name: 'book-detail', component: blank },
       { path: '/', name: 'home', component: blank },
       { path: '/login', name: 'login', component: blank, meta: { public: true } },
       { path: '/register', name: 'register', component: blank, meta: { public: true } },
@@ -60,6 +63,10 @@ function makeRouter() {
       { path: '/requests/:id', name: 'book-request-detail', component: blank },
       { path: '/settings/admin/requests', name: 'settings-admin-requests', component: blank },
       { path: '/settings/appearance/behavior', name: 'settings-appearance-behavior', component: blank },
+      { path: '/annotations', name: 'annotations', component: blank },
+      { path: '/timeline', name: 'reading-timeline', component: blank },
+      { path: '/statistics', name: 'statistics', component: blank },
+      { path: '/settings/reader/ebook', name: 'settings-reader-ebook', component: blank },
     ],
   })
   registerAuthGuard(router)
@@ -69,6 +76,7 @@ function makeRouter() {
 beforeEach(() => {
   vi.clearAllMocks()
   authState.user = null
+  statusState.publicDemo = false
   statusState.needsSetup = false
   statusState.allowRegistration = false
   statusState.passwordLoginEnabled = true
@@ -76,6 +84,36 @@ beforeEach(() => {
 })
 
 describe('auth guard: unreachable server at boot', () => {
+  it('lets a public demo visitor read but keeps them on demo pages and book tabs', async () => {
+    statusState.publicDemo = true
+    authState.user = { permissions: [], settings: {}, publicDemo: true }
+    const router = makeRouter()
+    await router.push('/read/12/5')
+    expect(router.currentRoute.value.fullPath).toBe('/read/12/5')
+    await router.push('/book/42?tab=files')
+    expect(router.currentRoute.value.fullPath).toBe('/book/42?tab=details')
+    await router.push('/book/42?tab=highlights')
+    expect(router.currentRoute.value.fullPath).toBe('/book/42?tab=highlights')
+    for (const path of ['/annotations', '/timeline?order=oldest', '/statistics?tab=user', '/settings/reader/ebook']) {
+      await router.push(path)
+      expect(router.currentRoute.value.fullPath).toBe(path)
+    }
+    await router.push('/settings/appearance/behavior')
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    await router.push('/requests')
+    expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  it('leaves an admin on a public demo server the whole app', async () => {
+    statusState.publicDemo = true
+    authState.user = { isSuperuser: true, isDefaultPassword: false, permissions: ['*'], settings: {} }
+    const router = makeRouter()
+    await router.push('/requests')
+    expect(router.currentRoute.value.fullPath).toBe('/requests')
+    await router.push('/book/42?tab=files')
+    expect(router.currentRoute.value.fullPath).toBe('/book/42?tab=files')
+  })
+
   it('waits for the session instead of reading "no answer yet" as signed out', async () => {
     let release!: () => void
     sessionGate.resolved = new Promise((resolve) => {

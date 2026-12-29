@@ -82,7 +82,7 @@ const CBX_SETTINGS_SCHEMA = z
 
 const AUDIO_SETTINGS_SCHEMA = z
   .object({
-    playbackSpeed: z.number().min(0.5).max(3),
+    playbackSpeed: z.number().min(0.5).max(4),
     volume: z.number().min(0).max(1),
     skipBackSeconds: z.number().int().min(0),
     skipForwardSeconds: z.number().int().min(0),

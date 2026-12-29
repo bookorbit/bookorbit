@@ -40,14 +40,17 @@ export class KoreaderReadingAttemptService {
 
       sessions.sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
       const change = await this.applyRereads(tx, scope, sessions);
-      const linksChanged = await this.repo.linkDatedStats(
+      const linked = await this.repo.linkDatedStats(
         tx,
         userId,
         bookId,
         sessions.map((s) => s.sessionId),
         scope.timeZone,
       );
-      return { result, change, linksChanged };
+      // A read the device reported finished before its sessions arrived has no start until they do.
+      const inferred = await this.repo.inferStarts(tx, userId, bookId, linked, scope.timeZone);
+      await this.repo.projectInferredStart(tx, userId, bookId, inferred);
+      return { result, change, linksChanged: linked.length > 0 };
     });
     if (change || linksChanged) this.events.notifyChanged(userId);
     if (change && change.previousStatus !== change.newStatus) {
@@ -90,7 +93,13 @@ export class KoreaderReadingAttemptService {
         if (attempt.outcome !== 'completed' || !attempt.endedOn || startedOn <= attempt.endedOn) continue;
         const read = await this.identifyReread(tx, scope, session, attempt.endedOn, finishThreshold, finished);
         if (!read) continue;
-        attempt = await this.repo.createActive(tx, { userId, bookId, startedOn: toDateKeyInTimeZone(read.start, timeZone), origin: 'koreader' });
+        attempt = await this.repo.createActive(tx, {
+          userId,
+          bookId,
+          startedOn: toDateKeyInTimeZone(read.start, timeZone),
+          startInferred: true,
+          origin: 'koreader',
+        });
         changed = true;
         await this.repo.attachPendingStats(tx, userId, bookId, attempt.id, read.start, read.finish?.startedAt ?? session.startedAt);
         end = read.finish?.endedAt ?? end;
@@ -157,6 +166,6 @@ export class KoreaderReadingAttemptService {
       return null;
     }
     await this.repo.attachPendingStats(tx, userId, bookId, attempt.id, session.startedAt, first.startedAt);
-    return this.repo.update(tx, userId, bookId, attempt.id, { startedOn });
+    return this.repo.update(tx, userId, bookId, attempt.id, { startedOn, startInferred: true });
   }
 }

@@ -67,10 +67,10 @@ const EDITION_FIELDS = `
 const EDITION_LOOKUP_LIMIT = 50;
 
 const SEARCH_BY_ISBN_QUERY = `
-  query BookSearchByIsbn($isbn: String!, $releasedBy: date!) {
+  query BookSearchByIsbn($isbn: String!, $releasedBy: date!, $pinnedEditionIds: [Int!]!) {
     books(where: { editions: { _or: [{ isbn_13: { _eq: $isbn } }, { isbn_10: { _eq: $isbn } }] } }) {
       ${BOOK_FIELDS}
-      editions(where: { _or: [{ isbn_13: { _eq: $isbn } }, { isbn_10: { _eq: $isbn } }] }) {
+      editions(where: { _or: [{ isbn_13: { _eq: $isbn } }, { isbn_10: { _eq: $isbn } }, { id: { _in: $pinnedEditionIds } }] }) {
         ${EDITION_FIELDS}
       }
     }
@@ -96,11 +96,15 @@ const SEARCH_BOOKS_BY_AUTHOR_QUERY = `
   }
 `;
 
+// A saved edition can fall outside the capped list on works with many editions.
 const LOOKUP_BY_SLUG_QUERY = `
-  query BookBySlug($slug: String!, $releasedBy: date!) {
+  query BookBySlug($slug: String!, $releasedBy: date!, $pinnedEditionIds: [Int!]!) {
     books(where: { slug: { _eq: $slug } }) {
       ${BOOK_FIELDS}
       editions(limit: ${EDITION_LOOKUP_LIMIT}) {
+        ${EDITION_FIELDS}
+      }
+      pinned_editions: editions(where: { id: { _in: $pinnedEditionIds } }, limit: 1) {
         ${EDITION_FIELDS}
       }
     }
@@ -140,8 +144,9 @@ export class HardcoverClient {
   private readonly logger = new Logger(HardcoverClient.name);
   private readonly rateLimiter = new RateLimiter();
 
-  async searchByIsbn(isbn: string, apiKey: string, signal?: AbortSignal): Promise<HardcoverBookWithEditions[]> {
-    const body = await this.post<HardcoverBooksResponse>('search-by-isbn', SEARCH_BY_ISBN_QUERY, { isbn, releasedBy: releasedBy() }, apiKey, signal);
+  async searchByIsbn(isbn: string, apiKey: string, signal?: AbortSignal, pinnedEditionId?: number): Promise<HardcoverBookWithEditions[]> {
+    const variables = { isbn, releasedBy: releasedBy(), pinnedEditionIds: pinnedEditionId === undefined ? [] : [pinnedEditionId] };
+    const body = await this.post<HardcoverBooksResponse>('search-by-isbn', SEARCH_BY_ISBN_QUERY, variables, apiKey, signal);
     if (body && !Array.isArray(body.data?.books)) markProviderFailed('hardcover.search-by-isbn: response without books');
     return body?.data?.books ?? [];
   }
@@ -165,10 +170,18 @@ export class HardcoverClient {
     return this.search('search-by-author', SEARCH_BOOKS_BY_AUTHOR_QUERY, author, apiKey, signal, limit);
   }
 
-  async lookupBySlug(slug: string, apiKey: string, signal?: AbortSignal): Promise<HardcoverBookWithEditions | null> {
-    const body = await this.post<HardcoverBooksResponse>('lookup', LOOKUP_BY_SLUG_QUERY, { slug, releasedBy: releasedBy() }, apiKey, signal);
+  async lookupBySlug(slug: string, apiKey: string, signal?: AbortSignal, pinnedEditionId?: number): Promise<HardcoverBookWithEditions | null> {
+    const variables = { slug, releasedBy: releasedBy(), pinnedEditionIds: pinnedEditionId === undefined ? [] : [pinnedEditionId] };
+    const body = await this.post<HardcoverBooksResponse>('lookup', LOOKUP_BY_SLUG_QUERY, variables, apiKey, signal);
     if (body && !Array.isArray(body.data?.books)) markProviderFailed('hardcover.lookup: response without books');
-    return body?.data?.books?.[0] ?? null;
+    const book = body?.data?.books?.[0];
+    if (!book) return null;
+    const { pinned_editions, ...result } = book;
+    const pinned = pinned_editions?.[0];
+    if (pinned && !result.editions?.some((edition) => edition.id === pinned.id)) {
+      result.editions = [...(result.editions ?? []), pinned];
+    }
+    return result;
   }
 
   private async search(

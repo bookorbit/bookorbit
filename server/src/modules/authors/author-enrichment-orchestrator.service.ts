@@ -279,6 +279,7 @@ export class AuthorEnrichmentOrchestratorService implements OnApplicationBootstr
         message: `Processed ${snapshot.sessionDone} of ${snapshot.sessionTotal} authors` + (hasFailed ? `, ${snapshot.sessionFailed} failed` : ''),
         scope: { kind: 'permission', permission: Permission.ManageMetadataConfig },
         meta: { sessionTotal: snapshot.sessionTotal, sessionDone: snapshot.sessionDone, failed: snapshot.sessionFailed },
+        facts: { done: snapshot.sessionDone, total: snapshot.sessionTotal, failed: snapshot.sessionFailed },
       })
       .catch(() => {});
   }

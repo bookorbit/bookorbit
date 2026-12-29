@@ -70,7 +70,7 @@ describe('ProviderConfigService', () => {
     const config = await service.getConfig();
 
     expect(config).toEqual({
-      google: { enabled: false, apiKey: '' },
+      google: { enabled: false, apiKey: '', coverSearchEnabled: false },
       amazon: { enabled: true, domain: 'amazon.com', cookie: '' },
       goodreads: { enabled: true },
       hardcover: { enabled: false, apiKey: '' },
@@ -119,7 +119,7 @@ describe('ProviderConfigService', () => {
 
     const config = await service.getConfig();
 
-    expect(config.google).toEqual({ enabled: false, apiKey: 'key-1' });
+    expect(config.google).toEqual({ enabled: false, apiKey: 'key-1', coverSearchEnabled: false });
     expect(config.amazon).toEqual({ enabled: true, domain: 'amazon.com', cookie: '' });
     expect(config.hardcover).toEqual({ enabled: true, apiKey: 'hardcover-key' });
     expect(config.itunes).toEqual({ enabled: false, coverResolution: 'high' });
@@ -136,7 +136,7 @@ describe('ProviderConfigService', () => {
 
     const config = await service.getConfig();
 
-    expect(config.google).toEqual({ enabled: false, apiKey: 'g-key' });
+    expect(config.google).toEqual({ enabled: false, apiKey: 'g-key', coverSearchEnabled: false });
     expect(config.amazon).toEqual({ enabled: true, domain: 'amazon.com', cookie: '' });
     expect(config.goodreads).toEqual({ enabled: true });
   });
@@ -150,7 +150,7 @@ describe('ProviderConfigService', () => {
 
     const config = await service.getConfig();
 
-    expect(config.google).toEqual({ enabled: false, apiKey: '' });
+    expect(config.google).toEqual({ enabled: false, apiKey: '', coverSearchEnabled: false });
   });
 
   it('drops unsupported properties from stored provider sections', async () => {
@@ -163,7 +163,7 @@ describe('ProviderConfigService', () => {
 
     const config = await service.getConfig();
 
-    expect(config.google).toEqual({ enabled: true, apiKey: 'g-key' });
+    expect(config.google).toEqual({ enabled: true, apiKey: 'g-key', coverSearchEnabled: false });
     expect(config.audible).toEqual({ enabled: true, domain: 'audible.com' });
     expect((config.audible as Record<string, unknown>).cookie).toBeUndefined();
   });
@@ -215,7 +215,7 @@ describe('ProviderConfigService', () => {
       itunes: { coverResolution: 'standard' },
     });
 
-    expect(updated.google).toEqual({ enabled: false, apiKey: 'old' });
+    expect(updated.google).toEqual({ enabled: false, apiKey: 'old', coverSearchEnabled: false });
     expect(updated.amazon).toEqual({ enabled: true, domain: 'amazon.com', cookie: 'session-cookie' });
     expect(updated.hardcover).toEqual({ enabled: true, apiKey: 'h-key' });
     expect(updated.itunes).toEqual({ enabled: true, coverResolution: 'standard' });
@@ -237,9 +237,22 @@ describe('ProviderConfigService', () => {
       }),
     });
 
-    const updated = await service.updateConfig({ google: { enabled: true } });
-    expect(updated.google).toEqual({ enabled: false, apiKey: '' });
+    const updated = await service.updateConfig({ google: { enabled: true, coverSearchEnabled: true } });
+    expect(updated.google).toEqual({ enabled: false, apiKey: '', coverSearchEnabled: false });
     expect(db.__tx.insert).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts a cover search opt-in with the existing key and preserves it during a legacy update', async () => {
+    db.__tx.query.appSettings.findFirst.mockResolvedValue({
+      value: JSON.stringify({ google: { enabled: true, apiKey: 'existing-key' } }),
+    });
+
+    const updated = await service.updateConfig({ google: { coverSearchEnabled: true } });
+    expect(updated.google).toEqual({ enabled: true, apiKey: 'existing-key', coverSearchEnabled: true });
+
+    db.__tx.query.appSettings.findFirst.mockResolvedValue({ value: JSON.stringify(updated) });
+    const rotated = await service.updateConfig({ google: { apiKey: 'rotated-key' } });
+    expect(rotated.google.coverSearchEnabled).toBe(true);
   });
 
   it('rejects enabling Hardcover without an API key', async () => {
@@ -321,7 +334,7 @@ describe('ProviderConfigService', () => {
 
     const updated = await service.updateConfig({ amazon: { cookie: 'session-cookie' } });
 
-    expect(updated.google).toEqual({ enabled: false, apiKey: '' });
+    expect(updated.google).toEqual({ enabled: false, apiKey: '', coverSearchEnabled: false });
     expect(updated.amazon.cookie).toBe('session-cookie');
   });
 

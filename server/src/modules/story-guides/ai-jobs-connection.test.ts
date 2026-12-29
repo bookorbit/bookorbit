@@ -147,4 +147,20 @@ describe('AiJobsConnection', () => {
     events.emit(AI_EVENTS.QUOTA_CLEARED, { connectionId: 1, model: 'm' });
     await vi.waitFor(() => expect(resumePaused).toHaveBeenCalledTimes(1));
   });
+
+  it("looks for jobs to start once a feature's settings change", () => {
+    const events = new AiEventsService();
+    const wake = vi.fn();
+    const connection = new AiJobsConnection(
+      { register: vi.fn() } as unknown as AiJobsBridge,
+      events,
+      { wake } as unknown as AiJobsService,
+      { resumePaused: vi.fn(() => Promise.resolve()) } as unknown as AiJobLifecycle,
+    );
+    connection.onModuleInit();
+    events.emit(AI_EVENTS.QUOTA_CLEARED, { connectionId: 1, model: 'm' });
+    expect(wake).not.toHaveBeenCalled();
+    events.emit(AI_EVENTS.FEATURE_CHANGED, { feature: 'story-guides', enabled: true });
+    expect(wake).toHaveBeenCalledOnce();
+  });
 });

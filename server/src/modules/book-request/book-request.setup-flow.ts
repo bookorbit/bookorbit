@@ -140,7 +140,7 @@ export class BookRequestSetupFlow implements SetupFlowContributor, OnModuleInit 
       links: [
         { label: t('links.indexers'), icon: 'search', url: REQUESTS_SETTINGS },
         { label: t('links.clients'), icon: 'download', url: REQUESTS_SETTINGS },
-        { label: t('links.requests'), icon: 'sliders-horizontal', url: '/requests' },
+        { label: t('links.radar'), icon: 'sliders-horizontal', url: '/requests' },
       ],
     };
   }

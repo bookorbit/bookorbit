@@ -192,15 +192,6 @@ export class AuthorMetadataFetchService {
     return { candidates, failures, cacheServed, outboundRequests };
   }
 
-  async lookupById(
-    key: AuthorMetadataProviderKey,
-    providerId: string,
-    region?: string,
-    options?: LookupOptions,
-  ): Promise<AuthorMetadataSearchCandidateEvent | null> {
-    return (await this.lookupByIdDetailed(key, providerId, region, options)).candidate;
-  }
-
   async lookupByIdDetailed(
     key: AuthorMetadataProviderKey,
     providerId: string,

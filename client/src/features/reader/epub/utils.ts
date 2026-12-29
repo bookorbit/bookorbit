@@ -73,24 +73,26 @@ export function findNearestCfi<T extends { cfi: string | null | undefined }>(ite
 
 interface CfiRange {
   spineStep: number
-  startKey: bigint
-  endKey: bigint
+  start: number[]
+  end: number[]
 }
 
-function pathToSortKey(path: string): bigint {
-  const nums =
+// Every step and the character offset count: a deep text node must not lose its offset.
+function pathToSteps(path: string): number[] {
+  return (
     path
       .replace(/\[[^\]]*\]/g, '')
       .match(/\d+/g)
-      ?.map(Number)
-      .filter(Number.isFinite) ?? []
-  if (!nums.length) return 0n
-  return BigInt(
-    nums
-      .slice(0, 8)
-      .map((n) => Math.max(0, Math.floor(n)).toString().padStart(6, '0'))
-      .join(''),
+      ?.map(Number) ?? []
   )
+}
+
+function comparePaths(a: number[], b: number[]): number {
+  const shared = Math.min(a.length, b.length)
+  for (let i = 0; i < shared; i++) {
+    if (a[i] !== b[i]) return a[i]! < b[i]! ? -1 : 1
+  }
+  return a.length - b.length
 }
 
 function parseCfiRange(cfi: string): CfiRange | null {
@@ -114,8 +116,8 @@ function parseCfiRange(cfi: string): CfiRange | null {
 
   return {
     spineStep,
-    startKey: pathToSortKey(contentBase + startRel),
-    endKey: pathToSortKey(contentBase + endRel),
+    start: pathToSteps(contentBase + startRel),
+    end: pathToSteps(contentBase + endRel),
   }
 }
 
@@ -124,14 +126,14 @@ export function cfiRangesOverlap(a: string, b: string): boolean {
   const rb = parseCfiRange(b)
   if (!ra || !rb) return false
   if (ra.spineStep !== rb.spineStep) return false
-  return ra.startKey <= rb.endKey && ra.endKey >= rb.startKey
+  return comparePaths(ra.start, rb.end) <= 0 && comparePaths(ra.end, rb.start) >= 0
 }
 
 export function cfiRangesMatch(a: string, b: string): boolean {
   const ra = parseCfiRange(a)
   const rb = parseCfiRange(b)
   if (!ra || !rb) return false
-  return ra.spineStep === rb.spineStep && ra.startKey === rb.startKey && ra.endKey === rb.endKey
+  return ra.spineStep === rb.spineStep && comparePaths(ra.start, rb.start) === 0 && comparePaths(ra.end, rb.end) === 0
 }
 
 export function findMatchingCfiRange<T extends { cfi: string | null | undefined }>(items: T[], selectedCfi: string | null | undefined): T | null {

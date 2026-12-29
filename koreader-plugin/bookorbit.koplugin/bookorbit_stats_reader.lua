@@ -381,30 +381,26 @@ function Session:sessionRecords(since)
     }
 end
 
--- How fast one book is being read: seconds per page from its own events, the
--- page count it was last read at, and seconds read over the last `days` days.
-function Session:bookPace(ids, days)
+-- One book's page speed, page count, first reading event, and time read recently.
+function Session:bookPace(ids, days, now)
     if not ids or #ids == 0 then return nil end
-    local marks = {}
-    for _ = 1, #ids do table.insert(marks, "?") end
-    local id_list = table.concat(marks, ",")
-    local totals = self:select(
-        "SELECT COALESCE(SUM(MIN(duration, 600)), 0), COUNT(DISTINCT page), MAX(total_pages)"
-            .. " FROM page_stat_data WHERE id_book IN (" .. id_list .. ");", ids)
+    local marks, params = {}, { (now or os.time()) - (days or 14) * 86400 }
+    for _, id in ipairs(ids) do
+        table.insert(marks, "?")
+        table.insert(params, id)
+    end
+    local totals = self:select([[
+        SELECT COALESCE(SUM(MIN(duration, 600)), 0), COUNT(DISTINCT page), MAX(total_pages), MIN(start_time),
+            COALESCE(SUM(CASE WHEN start_time >= ? THEN MIN(duration, 600) ELSE 0 END), 0)
+        FROM page_stat_data WHERE id_book IN (]] .. table.concat(marks, ",") .. ");", params)
     if not totals then return nil end
     local seconds = tonumber(totals[1][1]) or 0
     local pages = tonumber(totals[2][1]) or 0
-    local total_pages = tonumber(totals[3][1]) or 0
-    local params = {}
-    for _, id in ipairs(ids) do table.insert(params, id) end
-    table.insert(params, os.time() - (days or 14) * 86400)
-    local recent = self:select(
-        "SELECT COALESCE(SUM(MIN(duration, 600)), 0) FROM page_stat_data WHERE id_book IN ("
-            .. id_list .. ") AND start_time >= ?;", params)
     return {
         seconds_per_page = pages > 0 and seconds / pages or nil,
-        total_pages = total_pages,
-        recent_seconds = recent and tonumber(recent[1][1]) or 0,
+        total_pages = tonumber(totals[3][1]) or 0,
+        first_read = tonumber(totals[4][1]),
+        recent_seconds = tonumber(totals[5][1]) or 0,
     }
 end
 
@@ -556,9 +552,9 @@ function BookOrbitStatsReader.getSessionRecords(since)
     end)
 end
 
-function BookOrbitStatsReader.getBookPace(md5, days)
+function BookOrbitStatsReader.getBookPace(md5, days, now)
     return withSession(function(session)
-        return session:bookPace(session:bookIds(md5), days)
+        return session:bookPace(session:bookIds(md5), days, now)
     end)
 end
 

@@ -485,9 +485,7 @@
           "hint": "Skupiny knih ve stejné sérii do jedné karty v zobrazeních knihovny a sbírky"
         },
         "bookRequests": {
-          "label": "Zobrazit žádosti o knihy",
-          "hint": "Zobrazit stránky s žádostmi, výzvami a nastaveními v tomto účtu. Stávající žádosti dál běží i po skrytí.",
-          "saveFailed": "Nelze aktualizovat viditelnost Žádostí o knihy"
+          "hint": "Zobrazit stránky s žádostmi, výzvami a nastaveními v tomto účtu. Stávající žádosti dál běží i po skrytí."
         }
       },
       "icons": {
@@ -4743,9 +4741,7 @@
     "common": {
       "failedToLoad": "Nepodařilo se načíst",
       "retry": "Opakovat",
-      "untitled": "Bez názvu",
-      "cover": "Kryt",
-      "bookCover": "Obal knihy"
+      "untitled": "Bez názvu"
     },
     "scroller": {
       "failedToLoad": "Nepodařilo se načíst.",
@@ -4760,24 +4756,12 @@
       }
     },
     "settings": {
-      "title": "Přizpůsobit nástěnku",
-      "tabs": {
-        "widgets": "Widgety",
-        "shelves": "Škroby"
-      },
       "widgetNames": {
         "readingStreak": "Čtení série",
         "currentlyReading": "Momentálně čtu",
         "readingGoal": "Cíl čtení",
-        "readingDna": "Čtení DNA",
         "monthlyChallenge": "Měsíční výzva",
-        "highlightOfTheDay": "Zvýraznění dne",
-        "neglectedGems": "Zanedbávané Gemy",
-        "readingRhythm": "Čtení Rytmu",
-        "diversityScore": "Skóre rozmanitosti",
-        "libraryOverview": "Přehled knihovny",
-        "yearProjection": "Rok výkresy",
-        "longWait": "Dlouhé čekání"
+        "highlightOfTheDay": "Zvýraznění dne"
       },
       "shelfNames": {
         "recentlyAdded": "Nedávno přidané",
@@ -4787,13 +4771,7 @@
         "upNextInSeries": "Další v řadě",
         "random": "Objevte něco nového",
         "smartScope": "Chytrý rozsah"
-      },
-      "reorderHintWidget": "Přetažením změníte pořadí. Přepnout zobrazení nebo skrytí widgetu.",
-      "reorderHintShelf": "Přetažením přeřadíte. Přepnout pro zobrazení nebo skrytí šelfu.",
-      "smartScope": "Chytrý rozsah",
-      "noSmartScopes": "Zatím žádné Smart Scope. Vytvořte jej z postranního panelu.",
-      "addShelf": "Přidat poličku",
-      "resetToDefaults": "Obnovit výchozí hodnoty"
+      }
     },
     "welcome": {
       "emptyTitle": "Vaše knihovna je prázdná",
@@ -4805,97 +4783,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Momentálně čtu",
-        "empty": "Neprobíhají žádné knihy. Začněte číst jednu a uvidíte ji zde.",
-        "continueReading": "Pokračovat ve čtení"
-      },
-      "diversityScore": {
-        "title": "Skóre rozmanitosti",
-        "notEnoughData": "Přečtěte si alespoň 3 knihy, abyste viděli vaše skóre rozmanitosti",
-        "booksAnalyzed": "{count, plural, =0 {Žádné knihy neanalyzovaly} one {Analyzovala # kniha} few {# knih analyzováno} many {# knih analyzováno} other {# knih analyzováno}}",
-        "subScores": {
-          "genre": "Žánr",
-          "author": "Autor",
-          "era": "Era",
-          "language": "Lang"
-        }
+        "empty": "Neprobíhají žádné knihy. Začněte číst jednu a uvidíte ji zde."
       },
       "highlightOfTheDay": {
         "title": "Zvýraznění dne",
         "empty": "Zvýraznit pasáže při čtení, abyste je zde viděli"
       },
-      "libraryOverview": {
-        "title": "Přehled knihovny",
-        "empty": "Vaše knihovna je prázdná. Pro začátek přidejte nějaké knihy.",
-        "addedThisYear": "+{count} přidáno letos",
-        "stats": {
-          "books": "Knihy",
-          "authors": "Autoři",
-          "series": "Série",
-          "storage": "Úložiště"
-        }
-      },
-      "longWait": {
-        "title": "Dlouhé čekání",
-        "empty": "Žádné knihy nečekají. Začali jste vše!",
-        "daysWaiting": "dny čekání",
-        "pages": "{count, plural, =0 {žádné stránky} one {# stránka} few {# stránek} many {# stránek} other {# stránek}}",
-        "startReading": "Začít číst"
-      },
-      "monthlyChallenge": {
-        "title": "Měsíční výzva",
-        "complete": "Complete!"
-      },
-      "neglectedGems": {
-        "title": "Zanedbávané Gemy",
-        "empty": "Všechny tvé knihy s nejvyšším hodnocením byly přečteny!",
-        "rating": "{rating}/5",
-        "queued": "Ve frontě",
-        "addToQueue": "Přidat do fronty",
-        "shuffle": "Zamíchat"
-      },
-      "readingDna": {
-        "title": "Čtení DNA",
-        "notEnoughData": "Přečtěte si alespoň 5 knih pro odemknutí DNA ve čtení",
-        "basedOn": "{count, plural, =0 {Založeno na žádných knihách} one {Založeno na # knihách} few {Založeno na # knihách} many {Založeno na # knihách} other {Založeno na # knihách}}",
-        "traits": {
-          "length": "Délka",
-          "variety": "Odrůda",
-          "rhythm": "Rytmus",
-          "time": "Čas",
-          "speed": "Rychlost"
-        }
-      },
       "readingGoal": {
-        "title": "Čtení cíle {year}",
-        "setGoalPrompt": "Nastavte si cíl čtení pro sledování vašeho postupu",
         "setGoal": "Nastavit cíl",
         "booksPerYear": "Knihy za rok",
-        "ofGoal": "z {goal}",
-        "percentComplete": "{percentage}% complete",
         "editGoal": "Upravit cíl"
-      },
-      "readingRhythm": {
-        "title": "Čtení Rytmu",
-        "empty": "Začni číst a uvidíš tvar rytmu",
-        "activeDays": "{count, plural, =0 {žádné aktivní dny} one {# aktivní den} few {# aktivních dní} many {# aktivních dní} other {# aktivních dní}}",
-        "consistency": "{activeDays} · {percent}% konzistence",
-        "avgPerDay": "Průměr {time}/den"
-      },
-      "readingStreak": {
-        "title": "Čtení série",
-        "empty": "Přečtěte si dnes, abyste mohli začít se sledováním",
-        "streakLabel": "{count, plural, =0 {denní série} one {denní série} few {denní série} many {denní série} other {denní série}}",
-        "best": "{count, plural, =0 {Nejlepší: # den} one {Nejlepší: # den} few {Nejlepší: # dní} many {Nejlepší: # dní} other {Nejlepší: # dní}}",
-        "lastSevenDays": "Posledních 7 dní"
-      },
-      "yearProjection": {
-        "title": "Rok výkresy",
-        "books": "knihy",
-        "trendUp": "Právě populární",
-        "trendDown": "Populární dolů",
-        "trendSteady": "Ustálené tempo",
-        "pages": "stránky",
-        "hours": "hodiny"
       }
     }
   },
@@ -6436,7 +6333,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Správce entit",
       "bulkRename": "Hromadné přejmenování",
       "duplicateBooks": "Duplikovat knihy"
     },
@@ -6538,73 +6434,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Neznámý",
       "bookCount": "{count, plural, =0 {Žádné knihy} one {# kniha} few {# knih} many {# knih} other {# knih}}",
-      "sortPrefix": "· řazení: {sortName}",
       "selectTargetToKeep": "Vyberte cíl pro zachování",
-      "writeToFiles": "Zapsat do souborů",
       "writeChangesToFiles": "Zapsat změny souborů",
-      "mergeIntoTarget": "Sloučit {count} do cíle",
-      "modes": {
-        "browse": "Procházet a spravovat",
-        "duplicates": "Najít duplikáty"
-      },
       "actions": {
-        "rename": "Přejmenovat",
-        "split": "Rozdělit"
-      },
-      "duplicates": {
-        "similarity": "Podobnost:",
-        "scan": "Skenovat",
-        "scanning": "Skenování...",
-        "computing": "Vypočítávání kandidátů...",
-        "computedAt": "Kandidáti vypočítali {date}",
-        "recompute": "Přepočítat",
-        "noneComputed": "Zatím nepočítali žádní kandidáti.",
-        "computeNow": "Vypočítat nyní",
-        "emptyTitle": "Najít duplicitní entity",
-        "emptyDescription": "Upravte práh podobnosti a klepněte na tlačítko Scan pro detekci potenciálních duplicit.",
-        "noneFoundTitle": "Nebyly nalezeny žádné duplikáty",
-        "noneFoundDescription": "V aktuálním nastavení nebyly zjištěny žádné potenciální duplicity.",
-        "clustersFound": "{count, plural, =0 {nenalezeny žádné clustery} one {Nalezen # cluster} few {# clusterů} many {# clusterů} other {# clusterů}}",
-        "plusOthers": "{count, plural, =0 {+ # other} one {+ # other} few {+ # další} many {+ # další} other {+ # další}}",
-        "percentSimilar": "{percent}% podobné",
-        "pairDetails": "Detaily párování",
-        "dismissEntityTitle": "Zrušit všechny páry pro tuto entitu",
-        "dismissPairTitle": "Zrušit tento pár"
-      },
-      "dismissed": {
-        "loading": "Načítání zamítnutých párů...",
-        "empty": "Žádné odmítnuté páry",
-        "restore": "Obnovit",
-        "restoreTitle": "Obnovit tento pár",
-        "hidePairs": "Skrýt zamítnuté páry",
-        "showPairs": "Zobrazit zrušené páry"
-      },
-      "browse": {
-        "searchPlaceholder": "Hledat...",
-        "emptyOnly": "Pouze prázdné",
-        "clear": "Vyčistit",
-        "noEntities": "Nebyly nalezeny žádné entity",
-        "mergeCount": "Sloučit ({count})",
-        "deleteCount": "Odstranit ({count})",
-        "totalCount": "{count} celkem",
-        "sortLabel": "Seřadit: {sortName}",
-        "sort": {
-          "nameAsc": "Název A-Z",
-          "nameDesc": "Jméno Z-A",
-          "fewestBooks": "Nejvíce knih",
-          "mostBooks": "Nejvíce knih"
-        }
+        "rename": "Přejmenovat"
       },
       "deleteMode": {
         "label": "Režim mazání",
         "softTitle": "Měkké smazání",
         "softDescription": "Odpojit od všech knih, ale uchovávat entitu",
-        "softDescriptionPlural": "Odpojit od všech knih, ale uchovávat záznamy entity",
         "hardTitle": "Těžké smazání",
-        "hardDescription": "Trvale odstranit entitu a všechny sdružení",
-        "hardDescriptionPlural": "Trvale odstranit entity a všechna sdružení"
+        "hardDescription": "Trvale odstranit entitu a všechny sdružení"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -6614,22 +6455,6 @@
       "deleteModal": {
         "title": "Odstranit entitu",
         "confirm": "Jste si jisti, že chcete odstranit {name}?"
-      },
-      "splitModal": {
-        "title": "Rozdělení entity",
-        "splitting": "Rozdělení",
-        "newNames": "Nová jména (min 2)",
-        "namePlaceholder": "Zadejte název...",
-        "addAnother": "Přidat další"
-      },
-      "bulkDeleteModal": {
-        "title": "Hromadné odstranění",
-        "confirm": "{count, plural, =0 {Are you sure you want to delete # selected entity?} one {Are you sure you want to delete # selected entity?} few {Are you sure you want to delete # selected entities?} many {Are you sure you want to delete # selected entities?} other {Are you sure you want to delete # selected entities?}}",
-        "deleteButton": "Odstranit {count}"
-      },
-      "mergeModal": {
-        "title": "Sloučit entity",
-        "description": "Vyberte, která entita má být zachována. Ostatní budou sloučeny a odstraněny."
       }
     }
   },
@@ -6665,7 +6490,6 @@
     },
     "dashboard": {
       "customize": "Přizpůsobit nástěnku",
-      "allShelvesHidden": "Všechny polštáře jsou skryté.",
       "greeting": {
         "night": "Dobrá noc,",
         "morning": "Dobré ráno,",
@@ -6833,7 +6657,6 @@
     "statistics": "Statistiky",
     "authors": "Autoři",
     "series": "Série",
-    "entityManager": "Správce entit",
     "bulkRename": "Hromadné přejmenování",
     "duplicateBooks": "Duplikovat knihy",
     "notFound": "Nenalezeno",

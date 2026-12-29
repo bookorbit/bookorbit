@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  isOriginalPublishedYear,
   isPublishedDateKey,
+  isPublishedYear,
   normalizePublishedDate,
   parseCompactPublishedDate,
   parsePublishedDateFromEpochMillis,
@@ -11,6 +13,18 @@ import {
 } from './published-date.utils';
 
 describe('published-date utils', () => {
+  it('accepts a first published year as far back as year 1 and rejects everything outside 1 to 2200', () => {
+    for (const year of [1, 54, 200, 999, 1000, 1965, 2200]) expect(isOriginalPublishedYear(year)).toBe(true);
+    for (const year of [0, -300, 2201, 1965.5, Number.NaN]) expect(isOriginalPublishedYear(year)).toBe(false);
+  });
+
+  it('keeps the stricter 1000 floor for years read from files and providers', () => {
+    expect(isPublishedYear(999)).toBe(false);
+    expect(isPublishedYear(54)).toBe(false);
+    expect(parsePublishedYear(54)).toBeUndefined();
+    expect(parsePublishedYear('0101')).toBeUndefined();
+  });
+
   it('accepts valid calendar date keys within the supported publication year range', () => {
     expect(isPublishedDateKey('1965-08-01')).toBe(true);
     expect(isPublishedDateKey('1000-01-01')).toBe(true);

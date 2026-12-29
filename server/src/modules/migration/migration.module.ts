@@ -1,6 +1,7 @@
 import { ReadingAttemptEventsModule } from '../user-book-status/reading-attempt-events.module';
 import { Module, forwardRef } from '@nestjs/common';
 
+import { AppSettingsModule } from '../app-settings/app-settings.module';
 import { AuthModule } from '../auth/auth.module';
 import { NotificationModule } from '../notification/notification.module';
 import { ScannerModule } from '../scanner/scanner.module';
@@ -27,6 +28,7 @@ import { MatchingService } from './planner/matching.service';
 import { MigrationPlannerService } from './planner/planner.service';
 import { PathMappingValidationService } from './planner/path-mapping-validation.service';
 import { MigrationImportRepository } from './executor/migration-import.repository';
+import { AudiobookshelfSessionTypeRepairService } from './executor/audiobookshelf-session-type-repair.service';
 import { SharedOverlaysImporter } from './executor/shared-overlays.importer';
 import { CoverImporter } from './executor/cover.importer';
 import { UserStateImporter } from './executor/user-state.importer';
@@ -34,11 +36,12 @@ import { MigrationExecutorService } from './executor/migration-executor.service'
 import { MigrationReportingService } from './reporting/migration-reporting.service';
 
 @Module({
-  imports: [ReadingAttemptEventsModule, AuthModule, forwardRef(() => NotificationModule), ScannerModule, BookCoverStoreModule],
+  imports: [ReadingAttemptEventsModule, AppSettingsModule, AuthModule, forwardRef(() => NotificationModule), ScannerModule, BookCoverStoreModule],
   controllers: [MigrationController],
   providers: [
     MigrationRepository,
     MigrationImportRepository,
+    AudiobookshelfSessionTypeRepairService,
     MigrationEncryptionService,
     BookloreConnector,
     BookloreSourceAdapter,

@@ -11,6 +11,7 @@ import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
 import type { SmartScope } from '../../db/schema/smart-scopes';
 import { BookService } from '../book/book.service';
+import type { BookListingQuery, ResolvedBookListing } from '../book/book-listing.registry';
 import { BookQueryBuilder } from '../book/book-query-builder.service';
 import { BookReadService } from '../book/book-read.service';
 import { validateGroupRule } from '../book/utils/group-rule.validator';
@@ -305,7 +306,13 @@ export class SmartScopeService {
     });
   }
 
-  private async prepareBooksQuery<T extends BookQuery>(
+  /** The books the scope's page lists, for a request that acts on all of them. */
+  async resolveListing(id: number, user: RequestUser, query: BookListingQuery): Promise<ResolvedBookListing | null> {
+    const prepared = await this.prepareBooksQuery(id, user, query);
+    return prepared?.where ? { where: prepared.where, sort: prepared.effectiveQuery.sort } : null;
+  }
+
+  private async prepareBooksQuery<T extends BookListingQuery>(
     id: number,
     user: RequestUser,
     query: T,

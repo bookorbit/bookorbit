@@ -410,6 +410,7 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
       message: achievement.name,
       actionUrl: '/statistics?tab=achievements',
       meta: { achievementKey, achievementName: achievement.name, rarity: achievement.rarity, iconName: achievement.iconName },
+      facts: { key: achievementKey, name: achievement.name },
       scope: { kind: 'user', userId },
     });
   }

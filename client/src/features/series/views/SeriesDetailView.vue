@@ -1,54 +1,50 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatNumber } from '@/i18n/formatters'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronLeft, Pencil } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 
-import type { BookCard, BookDetail, SeriesIndex, SeriesUnit, SeriesUnitClass } from '@bookorbit/types'
+import {
+  SERIES_BOOK_SORTS,
+  type BookCard,
+  type BookDetail,
+  type SeriesBookSort,
+  type SeriesIndex,
+  type SeriesUnit,
+  type SeriesUnitClass,
+} from '@bookorbit/types'
 import VirtualBookGrid from '@/features/book/components/VirtualBookGrid.vue'
 import SingleSortControl from '@/features/book/components/sort-filter/SingleSortControl.vue'
 import LibraryMenuButton from '@/components/browse-header/LibraryMenuButton.vue'
-import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
-import { bookCoverStyle } from '@/features/book/lib/book-cover'
-import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 import { useScrollRestoreOnActivate } from '@/features/book/composables/useScrollRestoreOnActivate'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 import { useBookNavigation } from '@/features/book/composables/useBookNavigation'
 import { useLibraries } from '@/features/library/composables/useLibraries'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
+import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { useLibraryQueryParam } from '@/composables/useLibraryQueryParam'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useSafeHtml } from '@/features/book/composables/useSafeHtml'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { api } from '@/lib/api'
 import EntityNotFound from '@/components/EntityNotFound.vue'
-import AddToCollectionSheet from '@/features/collection/components/AddToCollectionSheet.vue'
-import BookQuickView from '@/features/book/components/BookQuickView.vue'
-import DeleteBookDialog from '@/features/book/components/DeleteBookDialog.vue'
-import { useDeleteBook } from '@/features/book/composables/useDeleteBook'
+import SeriesBookDialogs from '../components/SeriesBookDialogs.vue'
+import SeriesCoverFan from '../components/SeriesCoverFan.vue'
 import SeriesCompletionBar from '../components/SeriesCompletionBar.vue'
 import SeriesOwnershipBar from '../components/SeriesOwnershipBar.vue'
 import SeriesGapBanner from '../components/SeriesGapBanner.vue'
 import SeriesUnitTabs from '../components/SeriesUnitTabs.vue'
+import SeriesSortNameEditor from '../components/SeriesSortNameEditor.vue'
 import { fetchSeriesBooks } from '../api/series'
 import { groupSeriesBooksByMedia } from '../composables/useSeriesBookMediaGroups'
 import { useSeriesDetail } from '../composables/useSeriesDetail'
 import { seriesPositionToken, seriesUnitCountsLabel, titleContainsPositionToken } from '../lib/series-unit-label'
 import { seriesUnitProgress } from '../lib/series-summary'
-import type { SeriesBookSort, SortDirection } from '../types/series'
-import { useCoverStack, MAX_VISIBLE as MAX_STACK_VISIBLE } from '../composables/useCoverStack'
-import {
-  PORTRAIT_STACK_FRAME_ASPECT_RATIO,
-  centeredBottomScaleTransform,
-  centeredScaleShiftPercent,
-  resolveCoverStackAspectRatio,
-  resolveCoverStackDisplayMode,
-  resolveCoverStackFrameAspectRatio,
-  resolveSquareCoverScale,
-  shouldPersistCoverRatio,
-} from '../lib/cover-scale'
+import type { SortDirection } from '../types/series'
+import { MAX_VISIBLE as MAX_STACK_VISIBLE } from '../composables/useCoverStack'
+import { seriesLocation } from '../lib/series-location'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -56,10 +52,10 @@ const router = useRouter()
 const mainRef = ref<HTMLElement | null>(null)
 useScrollRestoreOnActivate(mainRef)
 const { setBookContext } = useBookNavigation()
-const { coverUrl } = useCoverVersions()
 
 const { portraitCoverSize, gridGap } = useDisplaySettings()
 const { libraries, fetchLibraries } = useLibraries()
+const { ensureAppInfo, supportsFeature } = useAppInfo()
 
 function parseSeriesId(raw: unknown): number | null {
   const value = typeof raw === 'string' ? Number(raw) : NaN
@@ -85,8 +81,27 @@ const {
   unitCounts,
   hasUnitTabs,
   load: loadBooks,
+  applySortName,
 } = useSeriesDetail(seriesId)
 useLibraryQueryParam(libraryId)
+
+const isMagazine = computed(() => seriesInfo.value?.kind === 'periodical')
+let active = true
+
+// A magazine has a page of its own. Each answer decides, never what an earlier visit loaded, so two
+// kept-alive pages cannot send the reader back and forth on old news.
+watch(seriesInfo, (info) => {
+  if (active && info?.kind === 'periodical') void router.replace(seriesLocation(info.id, info.kind, route.query))
+})
+
+onActivated(() => {
+  active = true
+  if (isMagazine.value) void loadBooks({ reset: true })
+})
+
+onDeactivated(() => {
+  active = false
+})
 
 const pageTitle = computed(() => {
   if (seriesInfo.value?.name) return t('series.detail.pageTitleNamed', { name: seriesInfo.value.name })
@@ -100,9 +115,7 @@ const loadingLeadBook = ref(false)
 const leadBookError = ref<string | null>(null)
 const leadDescriptionExpanded = ref(false)
 const leadGenresExpanded = ref(false)
-const leadCoverBookIds = ref<number[]>([])
-const failedLeadCovers = ref(new Set<number>())
-const leadCoverRatios = ref(new Map<number, number>())
+const leadCovers = ref<{ bookId: number; version: string | null }[]>([])
 const leadBook = ref<{
   id: number
   title: string | null
@@ -143,15 +156,6 @@ const hasGaps = computed(
     (seriesInfo.value?.chapterGaps?.length ?? 0) > 0 ||
     (seriesInfo.value?.chapterGapPositions?.length ?? 0) > 0,
 )
-const addToCollectionOpen = ref(false)
-const addToCollectionBookId = ref<number | null>(null)
-const leadFallbackStyle = computed(() => {
-  const name = seriesInfo.value?.name ?? pageTitle.value
-  return bookCoverStyle(name || 'Series')
-})
-const leadInitial = computed(() => (seriesInfo.value?.name ?? 'Series').trim().charAt(0).toUpperCase() || '?')
-const activeCoverIds = computed(() => leadCoverBookIds.value.filter((id) => !failedLeadCovers.value.has(id)))
-const { visibleCovers: visibleLeadCoverBookIds, baseStyles: leadCoverStyles } = useCoverStack(activeCoverIds)
 const displayedLeadGenres = computed(() => {
   const genres = leadBook.value?.genres ?? []
   if (leadGenresExpanded.value || genres.length <= 8) return genres
@@ -206,44 +210,14 @@ function saveGroupByMediaPreference(value: boolean) {
 const groupByMedia = ref(loadGroupByMediaPreference())
 const booksToolbarJustify = computed(() => (groupByMedia.value && !hasUnitTabs.value ? 'md:justify-end' : 'md:justify-between'))
 const nonEmptyMediaGroups = computed(() => groupSeriesBooksByMedia(books.value).filter((group) => group.books.length > 0))
-const quickViewBookId = ref<number | null>(null)
-const quickViewOpen = ref(false)
-
-const {
-  pendingId: deleteBookId,
-  deleting: deletingBook,
-  editions: deleteEditions,
-  promptDelete,
-  cancelDelete,
-  confirmDelete,
-} = useDeleteBook((id) => {
-  books.value = books.value.filter((b) => b.id !== id)
-})
+const dialogs = useTemplateRef<InstanceType<typeof SeriesBookDialogs>>('dialogs')
 
 function handleBookAction(book: BookCard, action: BookActionType) {
-  if (action === 'quick-view') {
-    addToCollectionOpen.value = false
-    addToCollectionBookId.value = null
-    quickViewBookId.value = book.id
-    quickViewOpen.value = true
-    return
-  }
-
-  if (action === 'add-to-collection') {
-    addToCollectionBookId.value = book.id
-    addToCollectionOpen.value = true
-    return
-  }
-
-  if (action === 'delete') {
-    promptDelete(book.id, book)
-    return
-  }
+  dialogs.value?.run(book, action)
 }
 
-function handleAddToCollectionOpenChange(open: boolean) {
-  addToCollectionOpen.value = open
-  if (!open) addToCollectionBookId.value = null
+function handleBookDeleted(bookId: number) {
+  books.value = books.value.filter((b) => b.id !== bookId)
 }
 
 function handleBookUpdate(updated: BookCard) {
@@ -264,9 +238,10 @@ function goBack() {
   void router.push({ name: 'series' })
 }
 
-const BOOK_SORT_FIELDS: SeriesBookSort[] = ['seriesIndex', 'title', 'addedAt']
+const canSortByPublicationDate = computed(() => supportsFeature('series-publication-date-sort'))
+const bookSortFields = computed(() => SERIES_BOOK_SORTS.filter((field) => field !== 'publishedDate' || canSortByPublicationDate.value))
 
-const bookSortLabels = computed<Record<SeriesBookSort, string>>(() => ({
+const bookSortLabels = computed(() => ({
   seriesIndex: t('series.detail.sort.seriesOrder'),
   title: t('series.detail.sort.title'),
   addedAt: t('series.detail.sort.recentlyAdded'),
@@ -277,58 +252,14 @@ function handleLibraryChange(value: number | null) {
 }
 
 function handleBookSort(field: SeriesBookSort, dir: SortDirection) {
+  if (!bookSortFields.value.includes(field)) return
+  order.value = field === 'publishedDate' && sort.value !== field ? 'asc' : dir
   sort.value = field
-  order.value = dir
 }
 
 function handleUnitSelect(value: SeriesUnitClass | null) {
   unit.value = value
 }
-
-function handleLeadCoverError(bookId: number) {
-  failedLeadCovers.value = new Set([...failedLeadCovers.value, bookId])
-  if (leadCoverRatios.value.has(bookId)) {
-    const nextRatios = new Map(leadCoverRatios.value)
-    nextRatios.delete(bookId)
-    leadCoverRatios.value = nextRatios
-  }
-}
-
-function handleLeadCoverLoad(bookId: number, ratio: number | null) {
-  const prev = leadCoverRatios.value.get(bookId)
-  if (!shouldPersistCoverRatio(prev, ratio)) return
-  leadCoverRatios.value = new Map(leadCoverRatios.value).set(bookId, ratio)
-}
-
-function leadCoverRatioAt(index: number): number | null {
-  const bookId = visibleLeadCoverBookIds.value[index]
-  return bookId == null ? null : (leadCoverRatios.value.get(bookId) ?? null)
-}
-
-const leadCoverFrameAspectRatios = computed(() =>
-  visibleLeadCoverBookIds.value.map((_, index) => resolveCoverStackFrameAspectRatio(leadCoverRatioAt(index))),
-)
-const leadCoverDisplayModes = computed(() => visibleLeadCoverBookIds.value.map((_, index) => resolveCoverStackDisplayMode(leadCoverRatioAt(index))))
-
-const scaledLeadCoverStyles = computed(() =>
-  leadCoverStyles.value.map((base, index) => {
-    const ratio = leadCoverRatioAt(index)
-    const squareScale = resolveSquareCoverScale(ratio, SERIES_SQUARE_COVER_SCALE)
-    const squareTransform = centeredBottomScaleTransform(squareScale)
-    const centerShiftPercent = centeredScaleShiftPercent(squareScale)
-    const baseForRatio = {
-      ...base,
-      aspectRatio: resolveCoverStackAspectRatio(ratio),
-      '--lead-cover-hover-translate-y': `calc(-12px - ${centerShiftPercent}%)`,
-      '--lead-cover-hover-scale': String(1.03 * squareScale),
-    }
-    if (!squareTransform) return baseForRatio
-    return {
-      ...baseForRatio,
-      ...squareTransform,
-    }
-  }),
-)
 
 async function loadLeadBookPreview(preserveCurrent = false) {
   const token = ++leadBookRequestToken
@@ -336,8 +267,7 @@ async function loadLeadBookPreview(preserveCurrent = false) {
     leadBook.value = null
     leadBookError.value = null
     loadingLeadBook.value = false
-    leadCoverBookIds.value = []
-    leadCoverRatios.value = new Map<number, number>()
+    leadCovers.value = []
     return
   }
 
@@ -345,9 +275,7 @@ async function loadLeadBookPreview(preserveCurrent = false) {
   leadBookError.value = null
   if (!preserveCurrent) {
     leadBook.value = null
-    leadCoverBookIds.value = []
-    failedLeadCovers.value = new Set<number>()
-    leadCoverRatios.value = new Map<number, number>()
+    leadCovers.value = []
   }
   leadDescriptionExpanded.value = false
   leadGenresExpanded.value = false
@@ -363,10 +291,10 @@ async function loadLeadBookPreview(preserveCurrent = false) {
     })
 
     if (token !== leadBookRequestToken) return
-    leadCoverBookIds.value = firstPage.items
+    leadCovers.value = firstPage.items
       .filter((book) => book.hasCover)
-      .map((book) => book.id)
       .slice(0, MAX_STACK_VISIBLE)
+      .map((book) => ({ bookId: book.id, version: book.coverVersion }))
     const firstBook = firstPage.items[0]
 
     if (!firstBook) {
@@ -457,6 +385,7 @@ async function editSeriesMetadata() {
 }
 
 onMounted(async () => {
+  void ensureAppInfo()
   await fetchLibraries()
   await loadBooks({ reset: true })
 
@@ -491,7 +420,7 @@ watch(
 watch(
   [books, total],
   ([newBooks, newTotal]) => {
-    if (seriesId.value === null) return
+    if (seriesId.value === null || isMagazine.value) return
     setBookContext(
       newBooks.map((book) => book.id),
       newTotal,
@@ -499,6 +428,10 @@ watch(
   },
   { immediate: true },
 )
+
+watch(canSortByPublicationDate, (supported) => {
+  if (!supported && sort.value === 'publishedDate') handleBookSort('seriesIndex', 'asc')
+})
 
 watch([sort, order, libraryId, unit], () => {
   void loadBooks({ reset: true, keepPreviousData: true })
@@ -550,60 +483,17 @@ defineOptions({ name: 'SeriesDetailView' })
         </div>
 
         <!-- Series header -->
-        <div v-if="seriesInfo" class="mb-4 rounded-lg border border-border/70 bg-card/60 p-4">
+        <div v-if="seriesInfo && !isMagazine" class="mb-4 rounded-lg border border-border/70 bg-card/60 p-4">
           <div class="flex flex-col gap-4 md:flex-row md:items-start">
             <div class="mx-auto w-full max-w-[360px] md:mx-0 md:w-[340px] md:shrink-0 lg:w-[360px]">
-              <div
-                class="series-cover-stack-container relative isolate rounded-lg border border-border/60 bg-linear-to-b from-white/[0.035] via-background/5 to-black/[0.07]"
-                style="aspect-ratio: 11 / 8; transform-style: preserve-3d; perspective: 1000px"
-              >
-                <!-- Contained background decorative effects -->
-                <div class="absolute inset-0 overflow-hidden rounded-lg pointer-events-none z-0">
-                  <div class="absolute -right-8 -top-12 h-36 w-36 rounded-full bg-primary/10 blur-3xl" />
-                  <div class="absolute -bottom-12 -left-10 h-32 w-32 rounded-full bg-primary/8 blur-3xl" />
-                  <div class="absolute inset-x-[21%] bottom-[5%] h-4 rounded-full bg-black/10 blur-2xl opacity-38" />
-                </div>
-
-                <div
-                  v-for="(bookId, i) in visibleLeadCoverBookIds"
-                  :key="bookId"
-                  class="series-cover-stack-item absolute overflow-hidden rounded-lg"
-                  :style="{
-                    ...(scaledLeadCoverStyles[i] ?? {}),
-                    '--offset': i - (visibleLeadCoverBookIds.length - 1) / 2,
-                    '--abs-offset': Math.abs(i - (visibleLeadCoverBookIds.length - 1) / 2),
-                  }"
-                >
-                  <BookCoverArtwork
-                    :src="coverUrl(bookId)"
-                    :has-cover="true"
-                    :title="seriesInfo.name"
-                    :seed="`${seriesInfo.name}-${bookId}`"
-                    alt=""
-                    :mode="leadCoverDisplayModes[i]"
-                    :frame-aspect-ratio="leadCoverFrameAspectRatios[i] ?? PORTRAIT_STACK_FRAME_ASPECT_RATIO"
-                    loading="lazy"
-                    decoding="async"
-                    :spine="true"
-                    @load="handleLeadCoverLoad(bookId, $event)"
-                    @error="handleLeadCoverError(bookId)"
-                  />
-                </div>
-
-                <div
-                  v-if="visibleLeadCoverBookIds.length === 0"
-                  class="absolute inset-x-[28.5%] bottom-[5.5%] top-[5.5%] flex select-none items-center justify-center rounded-[14px] text-4xl font-bold shadow-[0_12px_28px_-18px_rgba(15,23,42,0.7)]"
-                  :style="{ background: leadFallbackStyle.background, color: leadFallbackStyle.color }"
-                >
-                  {{ leadInitial }}
-                </div>
-              </div>
+              <SeriesCoverFan :name="seriesInfo.name" :covers="leadCovers" />
             </div>
 
             <div class="min-w-0 flex-1 md:border-l md:border-border/60 md:pl-6">
               <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div class="min-w-0">
                   <h1 class="text-xl font-bold text-foreground">{{ seriesInfo.name }}</h1>
+                  <SeriesSortNameEditor :info="seriesInfo" @saved="applySortName" />
                   <div class="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                     <span data-testid="series-unit-count">{{ seriesCountLabel }}</span>
                     <span v-if="visibleSeriesAuthors.length > 0">
@@ -703,12 +593,15 @@ defineOptions({ name: 'SeriesDetailView' })
         </div>
 
         <!-- Loading state -->
-        <div v-if="loadingBooks && !seriesInfo" class="mb-4 rounded-lg border border-border/70 bg-card/60 p-4 text-sm text-muted-foreground">
+        <div
+          v-if="isMagazine || (loadingBooks && !seriesInfo)"
+          class="mb-4 rounded-lg border border-border/70 bg-card/60 p-4 text-sm text-muted-foreground"
+        >
           {{ t('series.detail.loadingSeries') }}
         </div>
 
         <!-- Books section -->
-        <section v-if="seriesInfo" class="rounded-lg border border-border/70 bg-card/60 p-3">
+        <section v-if="seriesInfo && !isMagazine" class="rounded-lg border border-border/70 bg-card/60 p-3">
           <div
             class="sticky top-0 z-20 -mx-3 mb-3 border-b border-border/60 bg-card/92 px-3 pb-3 pt-1 backdrop-blur supports-backdrop-filter:bg-card/78"
           >
@@ -724,7 +617,7 @@ defineOptions({ name: 'SeriesDetailView' })
                   <SingleSortControl
                     :field="sort"
                     :dir="order"
-                    :fields="BOOK_SORT_FIELDS"
+                    :fields="bookSortFields"
                     :labels="bookSortLabels"
                     default-field="seriesIndex"
                     default-dir="asc"
@@ -798,56 +691,6 @@ defineOptions({ name: 'SeriesDetailView' })
       </template>
     </main>
 
-    <AddToCollectionSheet
-      :open="addToCollectionOpen"
-      :selection-payload="{ bookIds: addToCollectionBookId ? [addToCollectionBookId] : [] }"
-      :selected-count="addToCollectionBookId ? 1 : 0"
-      @update:open="handleAddToCollectionOpenChange"
-    />
-
-    <BookQuickView
-      :book-id="quickViewBookId"
-      :open="quickViewOpen"
-      @update:open="quickViewOpen = $event"
-      @action="quickViewBookId !== null && handleBookAction({ id: quickViewBookId } as BookCard, $event)"
-    />
-
-    <DeleteBookDialog
-      :open="deleteBookId !== null"
-      :deleting="deletingBook"
-      :editions="deleteEditions"
-      @confirm="confirmDelete"
-      @cancel="cancelDelete"
-    />
+    <SeriesBookDialogs ref="dialogs" @deleted="handleBookDeleted" />
   </div>
 </template>
-
-<style scoped>
-.series-cover-stack-container {
-  transition: padding 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.series-cover-stack-item {
-  transition:
-    transform 0.4s cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 0.4s ease;
-  transform: perspective(1000px) rotateY(calc(var(--offset) * -8deg)) translateZ(calc(var(--abs-offset) * -18px))
-    scale(calc(1 - var(--abs-offset) * 0.035));
-  transform-style: preserve-3d;
-  will-change: transform, box-shadow;
-}
-
-.series-cover-stack-container:hover .series-cover-stack-item {
-  transform: perspective(1000px) rotateY(calc(var(--offset) * -3deg)) translateX(calc(var(--offset) * 14px))
-    translateZ(calc(var(--abs-offset) * -10px)) scale(calc(1 - var(--abs-offset) * 0.015));
-}
-
-.series-cover-stack-item:hover {
-  transform: perspective(1000px) rotateY(0deg) translateY(var(--lead-cover-hover-translate-y, -12px)) translateZ(40px)
-    scale(var(--lead-cover-hover-scale, 1.03)) !important;
-  z-index: 50 !important;
-  box-shadow:
-    0 20px 25px -5px rgba(0, 0, 0, 0.4),
-    0 10px 10px -5px rgba(0, 0, 0, 0.3) !important;
-}
-</style>

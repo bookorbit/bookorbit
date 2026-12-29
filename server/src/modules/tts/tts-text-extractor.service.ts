@@ -28,10 +28,59 @@ export function normalizePath(p: string): string {
   return resolved.join('/');
 }
 
+// The chapter HTML is untrusted and uncapped. The `<tag ...>` + lazy-body regexes these helpers
+// replaced rescan to the end of the input from every unterminated opener, which is quadratic:
+// ~140 KB of `<script` blocked the event loop for seconds. Each helper below makes one forward pass.
+function openTag(name: string): RegExp {
+  return new RegExp(`<${name}(?=[\\s/>])`, 'gi');
+}
+
+function closeTag(name: string): RegExp {
+  return new RegExp(`</${name}(?=[\\s/>])`, 'gi');
+}
+
+/** The end index (exclusive) of the tag that starts at `from`, or -1 when it never closes. */
+function endOfTag(html: string, from: number): number {
+  const gt = html.indexOf('>', from);
+  return gt === -1 ? -1 : gt + 1;
+}
+
+function extractBody(html: string): string {
+  const open = openTag('body').exec(html);
+  if (!open) return html;
+  const contentStart = endOfTag(html, open.index + open[0].length);
+  if (contentStart === -1) return html;
+  const close = closeTag('body');
+  close.lastIndex = contentStart;
+  const closing = close.exec(html);
+  return closing ? html.slice(contentStart, closing.index) : html;
+}
+
+/** Drops every complete `<name>...</name>` element, leaving an unterminated one untouched. */
+function stripElements(html: string, name: string): string {
+  const open = openTag(name);
+  const close = closeTag(name);
+  let kept = '';
+  let cursor = 0;
+  for (;;) {
+    open.lastIndex = cursor;
+    const start = open.exec(html);
+    if (!start) break;
+    const contentStart = endOfTag(html, start.index + start[0].length);
+    if (contentStart === -1) break;
+    close.lastIndex = contentStart;
+    const closing = close.exec(html);
+    if (!closing) break;
+    const end = endOfTag(html, closing.index + closing[0].length);
+    if (end === -1) break;
+    kept += html.slice(cursor, start.index);
+    cursor = end;
+  }
+  return kept + html.slice(cursor);
+}
+
 export function htmlToBlocks(html: string): string[] {
-  const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html);
-  const bodyHtml = bodyMatch?.[1] ?? html;
-  const cleanedHtml = bodyHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
+  const cleanedHtml = stripElements(stripElements(extractBody(html), 'script'), 'style');
 
   // Keep this block list aligned with Foliate's TTS block segmentation so
   // server-side audio blocks and client-side highlight blocks stay in sync.
@@ -46,14 +95,20 @@ export function htmlToBlocks(html: string): string[] {
   // point; otherwise leading content (bare text, an inline drop-cap/span, etc.)
   // becomes an extra server-only block 0, shifting every audio block index by
   // one so playback runs a paragraph behind the highlight.
-  const firstBlockIdx = cleanedHtml.search(BLOCK_SPLIT_RE);
-  const fromFirstBlock = firstBlockIdx >= 0 ? cleanedHtml.slice(firstBlockIdx) : cleanedHtml;
+  //
+  // Text after the last `>` cannot hold a complete tag, so it is kept out of the scan: an opener
+  // with no `>` left would otherwise make `[^>]*` run to the end of the input once per opener.
+  const lastGt = cleanedHtml.lastIndexOf('>');
+  const scannable = cleanedHtml.slice(0, lastGt + 1);
+  const firstBlockIdx = scannable.search(BLOCK_SPLIT_RE);
+  const fromFirstBlock = firstBlockIdx >= 0 ? scannable.slice(firstBlockIdx) : scannable;
 
   // Split on the block-element opening tags themselves (split consumes them).
   // Splitting on the tags - rather than on inserted newlines - means a newline
   // inside a paragraph (common in pretty-printed EPUB HTML) never splits one
   // paragraph into several blocks and desyncs the indices.
   const chunks = fromFirstBlock.split(BLOCK_SPLIT_RE);
+  chunks[chunks.length - 1] += cleanedHtml.slice(lastGt + 1);
 
   // Only the text conversion below changed: the split above still decides block
   // boundaries, so block indices stay aligned with Foliate's highlight blocks.

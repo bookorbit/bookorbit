@@ -22,6 +22,15 @@ export type KepubContextResult =
   | { ok: true; ctx: KepubContext; file: KepubReaderFile; settings: KoboSettings; release?: () => Promise<void> }
   | { ok: false; reason: string; settings: KoboSettings | null };
 
+function deliveredContext(record: KoboDeliveryRecord, kepubPath: string): KepubContext {
+  return {
+    kepubPath,
+    fileHash: record.metadata.sha256,
+    hyphenate: record.options.hyphenate,
+    kepubifyVersion: record.options.converterVersion ?? 'native-kepub',
+  };
+}
+
 /**
  * Resolves the kepub artifact context for a book: the primary reader file, the
  * user's conversion settings, and the cached (or regenerated) kepub path. Every
@@ -58,13 +67,7 @@ export class KoboKepubContextService {
         await artifact.release();
         return { ok: false, reason: 'historical_source_unavailable', settings };
       }
-      const ctx = {
-        kepubPath: artifact.path,
-        fileHash: artifact.sha256,
-        hyphenate: record.options.hyphenate,
-        kepubifyVersion: record.options.converterVersion ?? 'native-kepub',
-      };
-      return { ok: true, file, settings, ctx, release: artifact.release };
+      return { ok: true, file, settings, ctx: deliveredContext(record, artifact.path), release: artifact.release };
     } catch {
       return { ok: false, reason: 'historical_artifact_unavailable', settings };
     }
@@ -116,13 +119,7 @@ export class KoboKepubContextService {
           await artifact.release();
           return { ok: false, reason: 'historical_source_unavailable', settings };
         }
-        const ctx = {
-          kepubPath: artifact.path,
-          fileHash: artifact.sha256,
-          hyphenate: record.options.hyphenate,
-          kepubifyVersion: record.options.converterVersion ?? 'native-kepub',
-        };
-        return { ok: true, file, settings, ctx, release: artifact.release };
+        return { ok: true, file, settings, ctx: deliveredContext(record, artifact.path), release: artifact.release };
       } catch {
         return (await this.cachedDeliveredContext(bookId, record, settings)) ?? { ok: false, reason: 'historical_artifact_unavailable', settings };
       }
@@ -197,12 +194,6 @@ export class KoboKepubContextService {
     this.logger.log(
       `[kobo.kepub_context] [end] bookId=${bookId} deliveryId=${record.id} source=cached_delivered_artifact - source changed after delivery; using the copy the device holds`,
     );
-    const ctx = {
-      kepubPath: cached.path,
-      fileHash: record.metadata.sha256,
-      hyphenate: record.options.hyphenate,
-      kepubifyVersion: record.options.converterVersion ?? 'native-kepub',
-    };
-    return { ok: true, file, settings, ctx, release: cached.release };
+    return { ok: true, file, settings, ctx: deliveredContext(record, cached.path), release: cached.release };
   }
 }

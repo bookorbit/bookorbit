@@ -1,14 +1,10 @@
 vi.mock('fs/promises');
-vi.mock('node-unrar-js');
-vi.mock('../../../common/sevenzip');
 
 import { open, readFile } from 'fs/promises';
-import { getSevenZip } from '../../../common/sevenzip';
-import { extractCb7Metadata, extractCbzMetadata } from './cbz-metadata';
+import { extractCbzMetadata } from './cbz-metadata';
 
 const mockOpen = open as MockedFunction<typeof open>;
 const mockReadFile = readFile as MockedFunction<typeof readFile>;
-const mockGetSevenZip = getSevenZip as MockedFunction<typeof getSevenZip>;
 
 // ── ZIP buffer builder ────────────────────────────────────────────────────────
 // Builds a ZIP buffer with local file headers + central directory + EOCD.
@@ -226,20 +222,35 @@ describe('extractCbzMetadata', () => {
       expect(r?.description).toBe('Watchmen summary.');
     });
 
-    it('maps CommunityRating from 0-5 scale into 0-10 scale', async () => {
-      const xml = `<ComicInfo><CommunityRating>4.5</CommunityRating></ComicInfo>`;
-      mockZipFile(buildZipWithComicInfo(xml));
+    it.each([
+      ['4.5', 4.5],
+      ['8', 5],
+      ['-1', 0],
+    ])('reads a CommunityRating of %s as %d of five stars', async (value, rating) => {
+      mockZipFile(buildZipWithComicInfo(`<ComicInfo><CommunityRating>${value}</CommunityRating></ComicInfo>`));
 
       const r = await extractCbzMetadata('/book.cbz');
-      expect(r?.rating).toBe(9);
+      expect(r?.rating).toBe(rating);
     });
 
-    it('clamps CommunityRating to a maximum of 10 after scaling', async () => {
-      const xml = `<ComicInfo><CommunityRating>8</CommunityRating></ComicInfo>`;
-      mockZipFile(buildZipWithComicInfo(xml));
+    it('reads every provider id when Web holds several links', async () => {
+      const links = 'https://www.goodreads.com/book/show/111 https://metron.cloud/issue/1/ https://comicvine.gamespot.com/a/4000-222/';
+      mockZipFile(buildZipWithComicInfo(`<ComicInfo><Web>${links}</Web></ComicInfo>`));
 
-      const r = await extractCbzMetadata('/book.cbz');
-      expect(r?.rating).toBe(10);
+      expect(await extractCbzMetadata('/book.cbz')).toMatchObject({ goodreadsId: '111', comicvineId: '222' });
+    });
+
+    it.each([
+      ['a year and month', '<Year>1928</Year><Month>7</Month>', null, 7],
+      ['a full date, which needs no month of its own', '<Year>1928</Year><Month>7</Month><Day>15</Day>', '1928-07-15', null],
+      ['a day that does not exist', '<Year>1928</Year><Month>2</Month><Day>31</Day>', null, 2],
+      ['a month that does not exist', '<Year>1928</Year><Month>13</Month>', null, null],
+      ['a month without a year', '<Month>7</Month>', null, null],
+      ['a year alone', '<Year>1928</Year>', null, null],
+    ])('reads the date from %s', async (_case, elements, publishedDate, publishedMonth) => {
+      mockZipFile(buildZipWithComicInfo(`<ComicInfo>${elements}</ComicInfo>`));
+
+      expect(await extractCbzMetadata('/book.cbz')).toMatchObject({ publishedDate, publishedMonth });
     });
 
     it('truncates fractional year to integer', async () => {
@@ -396,6 +407,17 @@ describe('extractCbzMetadata', () => {
       expect(r?.publisher).toBe('Image');
     });
 
+    it.each([
+      [{ publicationYear: 1928, publicationMonth: 7 }, null, 7],
+      [{ publicationYear: 1928, publicationMonth: 7, publicationDay: 15 }, '1928-07-15', null],
+      [{ publicationYear: 1928 }, null, null],
+      [{ publicationMonth: 7 }, null, null],
+    ])('reads a date known to the month from %o', async (date, publishedDate, publishedMonth) => {
+      mockZipFile(buildZipCommentOnly(JSON.stringify({ 'ComicBookInfo/1.0': { series: 'JSON Series', credits: [], tags: [], ...date } })));
+
+      expect(await extractCbzMetadata('/book.cbz')).toMatchObject({ publishedDate, publishedMonth });
+    });
+
     it('extracts the series length from numberOfIssues', async () => {
       const comment = JSON.stringify({
         'ComicBookInfo/1.0': { series: 'JSON Series', issue: 3, numberOfIssues: 24, credits: [], tags: [] },
@@ -495,55 +517,5 @@ describe('extractCbzMetadata', () => {
       mockZipFile(buildZipWithComicInfo(xml));
       expect(await extractCbzMetadata('/bad.cbz')).toBeNull();
     });
-  });
-});
-
-describe('extractCb7Metadata', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    mockReadFile.mockResolvedValue(Buffer.from('7z') as unknown as Buffer);
-  });
-
-  it('parses ComicInfo.xml and cleans up wasm VFS artifacts', async () => {
-    const fsApi = {
-      open: vi.fn().mockReturnValue(1),
-      write: vi.fn(),
-      close: vi.fn(),
-      mkdir: vi.fn(),
-      readFile: vi.fn().mockReturnValue(Uint8Array.from(Buffer.from('<ComicInfo><Title>CB7 Comic</Title></ComicInfo>'))),
-      readdir: vi.fn().mockReturnValue(['.', '..', 'ComicInfo.xml']),
-      unlink: vi.fn(),
-      rmdir: vi.fn(),
-    };
-
-    mockGetSevenZip.mockResolvedValue({ FS: fsApi, callMain: vi.fn() } as any);
-
-    const result = await extractCb7Metadata('/book.cb7');
-
-    expect(result?.title).toBe('CB7 Comic');
-    expect(fsApi.rmdir).toHaveBeenCalled();
-    expect(fsApi.unlink).toHaveBeenCalled();
-  });
-
-  it('cleans up artifacts even when extraction command throws', async () => {
-    const fsApi = {
-      open: vi.fn().mockReturnValue(1),
-      write: vi.fn(),
-      close: vi.fn(),
-      mkdir: vi.fn(),
-      readFile: vi.fn(),
-      readdir: vi.fn().mockReturnValue(['.', '..']),
-      unlink: vi.fn(),
-      rmdir: vi.fn(),
-    };
-    const callMain = vi.fn().mockImplementation(() => {
-      throw new Error('extract failed');
-    });
-
-    mockGetSevenZip.mockResolvedValue({ FS: fsApi, callMain } as any);
-
-    await expect(extractCb7Metadata('/book.cb7')).resolves.toBeNull();
-    expect(fsApi.rmdir).toHaveBeenCalled();
-    expect(fsApi.unlink).toHaveBeenCalled();
   });
 });

@@ -39,7 +39,7 @@ function makeGateway() {
   const appConfiguration = { appUrl: 'http://localhost:6263' };
 
   const gateway = new MigrationProgressGateway(
-    new AuthenticatorService(jwtService as never, authService as never) as never,
+    new AuthenticatorService(jwtService as never, authService as never, {} as never, { publicDemo: false }) as never,
     repo as never,
     appConfiguration as never,
   );

@@ -1,9 +1,11 @@
 import { computed, ref } from 'vue'
 import { getValidToken } from '@/lib/api'
-import { cancelUploadSession, needsUploadSession, uploadWithSession, type UploadFailure } from '@/lib/upload-session'
+import { isSamePick, PackagedEpub, PackagedEpubError, packForUpload } from '@/lib/packaged-epub'
+import { cancelUploadSession, explainUploadFailure, needsUploadSession, uploadWithSession, type UploadFailure } from '@/lib/upload-session'
 import { createUuid } from '@/lib/uuid'
 import { UPLOAD_SUPPORTED_FORMATS, type BookDockFile, type UploadResult, type UploadTarget } from '@bookorbit/types'
 import { useAppInfo } from '@/features/settings/composables/useAppInfo'
+import { i18n } from '@/i18n'
 
 export const SUPPORTED_FORMATS: readonly string[] = UPLOAD_SUPPORTED_FORMATS
 export const SUPPORTED_FORMATS_ACCEPT = SUPPORTED_FORMATS.map((f) => `.${f}`).join(',')
@@ -14,6 +16,8 @@ export type FileUploadStatus = 'pending' | 'uploading' | 'done' | 'error'
 export interface FileUploadItem {
   id: string
   file: File
+  /** The one file made of an EPUB folder, which is what gets sent. */
+  packed?: File
   status: FileUploadStatus
   progress: number
   error?: string
@@ -35,29 +39,42 @@ function fileFormat(name: string): string {
 
 const UPLOAD_CONCURRENCY = 3
 
+function uploadLimitBytes(): number {
+  return useAppInfo().maxUploadSizeMb.value * 1024 * 1024
+}
+
+function tooLargeMessage(): string {
+  return `File exceeds the ${useAppInfo().maxUploadSizeMb.value} MB limit`
+}
+
 function validateFile(file: File): string | null {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
   if (!SUPPORTED_FORMATS.includes(ext)) {
     return `Unsupported type .${ext}. Allowed: ${SUPPORTED_FORMATS.join(', ')}`
   }
-  const { maxUploadSizeMb } = useAppInfo()
-  const limitBytes = maxUploadSizeMb.value * 1024 * 1024
-  if (file.size > limitBytes) {
-    return `File exceeds the ${maxUploadSizeMb.value} MB limit`
-  }
+  if (file.size > uploadLimitBytes()) return tooLargeMessage()
   return null
 }
 
 function failureMessage(failure: UploadFailure): string {
   if (failure.kind === 'network') return 'Network error'
+  if (failure.kind === 'unreadable') return i18n.global.t('common.uploadErrors.unreadable')
   return failure.message ?? `Upload failed (${failure.status})`
 }
 
-async function uploadInSession(item: FileUploadItem, target: UploadTarget): Promise<void> {
+/** Why an EPUB folder could not be made into one file. */
+function packingMessage(error: unknown): string {
+  const problem = error instanceof PackagedEpubError ? error.problem : 'unreadable'
+  if (problem === 'tooLarge') return tooLargeMessage()
+  if (problem === 'incomplete') return i18n.global.t('common.uploadErrors.incompleteEpub')
+  return failureMessage({ kind: problem })
+}
+
+async function uploadInSession(item: FileUploadItem, file: File, target: UploadTarget): Promise<void> {
   item.status = 'uploading'
   item.progress = 0
   const outcome = await uploadWithSession({
-    file: item.file,
+    file,
     target,
     resumeKey: item.resumeKey,
     onProgress: (fraction) => {
@@ -84,11 +101,24 @@ function releaseSessions(items: FileUploadItem[]) {
 }
 
 async function uploadSingle(item: FileUploadItem, url: string, target: UploadTarget): Promise<void> {
-  if (needsUploadSession(item.file)) return uploadInSession(item, target)
+  let file = item.file
+  if (file instanceof PackagedEpub) {
+    item.status = 'uploading'
+    item.progress = 0
+    try {
+      file = await packForUpload(item, uploadLimitBytes())
+    } catch (error) {
+      item.status = 'error'
+      item.error = packingMessage(error)
+      item.validationError = error instanceof PackagedEpubError && (error.problem === 'tooLarge' || error.problem === 'incomplete')
+      return
+    }
+  }
+  if (needsUploadSession(file)) return uploadInSession(item, file, target)
   const token = await getValidToken()
   return new Promise((resolve) => {
     const formData = new FormData()
-    formData.append('file', item.file)
+    formData.append('file', file)
 
     const xhr = new XMLHttpRequest()
     xhr.open('POST', url)
@@ -121,9 +151,11 @@ async function uploadSingle(item: FileUploadItem, url: string, target: UploadTar
     }
 
     xhr.onerror = () => {
-      item.status = 'error'
-      item.error = 'Network error'
-      resolve()
+      void explainUploadFailure({ kind: 'network' }, file).then((failure) => {
+        item.status = 'error'
+        item.error = failureMessage(failure)
+        resolve()
+      })
     }
 
     item.status = 'uploading'
@@ -143,11 +175,11 @@ export function useBookUpload() {
   function addFiles(incoming: File[]) {
     for (const file of incoming) {
       // Skip duplicates already in the queue
-      if (files.value.some((f) => f.file.name === file.name && f.file.size === file.size)) continue
+      if (files.value.some((f) => isSamePick(f.file, file))) continue
 
       const error = validateFile(file) ?? undefined
       files.value.push({
-        id: `${file.name}-${file.size}-${file.lastModified}`,
+        id: createUuid(),
         file,
         status: error ? 'error' : 'pending',
         progress: 0,

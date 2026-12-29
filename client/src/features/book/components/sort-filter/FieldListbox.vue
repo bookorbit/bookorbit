@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Check, Search } from '@lucide/vue'
 import { ListboxContent, ListboxFilter, ListboxGroup, ListboxGroupLabel, ListboxItem, ListboxRoot, type ListboxItemSelectEvent } from 'reka-ui'
 import { cn } from '@/lib/utils'
-import { filterFieldGroups, splitMatch, type FieldOptionGroup } from './field-listbox'
+import { filterFieldGroups, searchedLabel, splitMatch, type FieldOption, type FieldOptionGroup } from './field-listbox'
 
 /**
  * A searchable, sectioned list of fields: the sort panel, the filter picker and the builder's field
@@ -51,8 +51,8 @@ function handleSelect(event: ListboxItemSelectEvent<T>) {
   emit('pick', event.detail.value as T)
 }
 
-function parts(label: string) {
-  return splitMatch(label, query.value)
+function parts(option: FieldOption<T>) {
+  return splitMatch(searchedLabel(option), query.value)
 }
 
 defineExpose({ clearQuery: () => (query.value = '') })
@@ -100,9 +100,8 @@ defineExpose({ clearQuery: () => (query.value = '') })
             />
             <span class="min-w-0 flex-1 truncate">
               <template v-if="searching">
-                {{ parts(option.label)[0]
-                }}<mark v-if="parts(option.label)[1]" class="rounded-[2px] bg-primary/25 text-inherit">{{ parts(option.label)[1] }}</mark
-                >{{ parts(option.label)[2] }}
+                {{ parts(option)[0] }}<mark v-if="parts(option)[1]" class="rounded-[2px] bg-primary/25 text-inherit">{{ parts(option)[1] }}</mark
+                >{{ parts(option)[2] }}
               </template>
               <template v-else>{{ option.label }}</template>
             </span>

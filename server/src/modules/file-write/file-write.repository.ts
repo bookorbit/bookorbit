@@ -139,6 +139,25 @@ export class FileWriteRepository {
       .orderBy(asc(bookFiles.sortOrder), asc(bookFiles.id));
   }
 
+  /** The files of books whose library has write-back switched on, for counting what a write would touch. */
+  async findFilesOfWritableBooks(bookIds: readonly number[]) {
+    return this.db
+      .select({
+        id: bookFiles.id,
+        bookId: books.id,
+        libraryId: books.libraryId,
+        primaryFileId: books.primaryFileId,
+        format: bookFiles.format,
+        sizeBytes: bookFiles.sizeBytes,
+        role: bookFiles.role,
+        mediaOverlayAvailable: bookFiles.mediaOverlayAvailable,
+      })
+      .from(bookFiles)
+      .innerJoin(books, eq(books.id, bookFiles.bookId))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
+      .where(and(inArray(books.id, [...bookIds]), eq(libraries.fileWriteEnabled, true), eq(libraries.readOnly, false)));
+  }
+
   /** The books among `bookIds` that hold a read-along EPUB, in the order given. Read in batches, since a selection can be a whole library. */
   async findBookIdsWithReadAlongFiles(bookIds: readonly number[]): Promise<number[]> {
     const withReadAlong = new Set<number>();
@@ -296,10 +315,13 @@ export class FileWriteRepository {
 
     return {
       title: meta.title,
+      sortTitle: meta.sortTitle?.trim() || meta.title?.trim() || null,
+      sortTitleSource: meta.sortTitleSource,
       subtitle: meta.subtitle,
       description: meta.description,
       publisher: meta.publisher,
       publishedDate: meta.publishedDate,
+      publishedDatePrecision: meta.publishedDatePrecision,
       publishedYear: meta.publishedYear,
       language: meta.language,
       pageCount: typeof meta.pageCount === 'number' && meta.pageCount > 0 ? meta.pageCount : null,
@@ -369,6 +391,21 @@ export class FileWriteRepository {
       durationMs: entry.result.durationMs,
       triggeredBy: entry.triggeredBy,
     });
+  }
+
+  /** Which of `fields` BookOrbit has at some point written into this file. */
+  async findFieldsEverWritten<TField extends string>(bookFileId: number, fields: readonly TField[]): Promise<Set<TField>> {
+    if (fields.length === 0) return new Set();
+
+    const [row] = await this.db
+      .select(
+        Object.fromEntries(
+          fields.map((field) => [field, sql<boolean | null>`bool_or(${fileWriteLog.fieldsWritten} @> ${JSON.stringify([field])}::jsonb)`]),
+        ),
+      )
+      .from(fileWriteLog)
+      .where(and(eq(fileWriteLog.bookFileId, bookFileId), eq(fileWriteLog.status, 'success')));
+    return new Set(fields.filter((field) => row?.[field] === true));
   }
 
   async setLastWrittenAt(bookId: number, writtenAt: Date): Promise<void> {

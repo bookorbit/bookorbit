@@ -1,9 +1,9 @@
 import { mkdir, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
 
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
-import { bookFiles, books } from '../src/db/schema';
+import { bookFiles, books, libraries } from '../src/db/schema';
 
 import type { FixtureEntry } from './e2e/scanner/scanner-fixture-builder';
 import { createFixtureTree, file } from './e2e/scanner/scanner-fixture-builder';
@@ -450,6 +450,35 @@ describe('Scanner structures (e2e)', () => {
       await closeScannerE2EContext(context);
     }
   });
+
+  it(
+    'scans a library with a saved folder-series preset without rules and can clear the preset',
+    async () => {
+      if (!context) throw new Error('E2E context not initialized');
+      const fixture = await createFixtureTree([]);
+      try {
+        const { libraryId } = await seedLibrary(context.db, { rootPath: fixture.rootPath, mode: 'book_per_file' });
+        await context.db
+          .update(libraries)
+          .set({ icon: 'BookOpen', regexMetadata: sql`${JSON.stringify({ preset: 'folder_series' })}::jsonb` })
+          .where(eq(libraries.id, libraryId));
+
+        await waitForScanCompletion(context.db, await triggerLibraryScan(context, libraryId));
+
+        const response = await context.app.inject({
+          method: 'PATCH',
+          url: `/api/v1/libraries/${libraryId}`,
+          headers: { authorization: `Bearer ${context.adminToken}` },
+          payload: { regexMetadata: null },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        expect(response.json()).toMatchObject({ regexMetadata: null });
+      } finally {
+        await fixture.cleanup();
+      }
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
 
   describe('organizationMode=book_per_folder', () => {
     for (const scenario of bookPerFolderScenarios) {

@@ -2,7 +2,7 @@ import { AiJobFailure, type AiStep } from '../../ai-jobs/ai-feature';
 import type { BookText } from '../text/book-text.types';
 import { flattenSectionText } from '../text/section-text';
 import { sectionParts, type SectionPart } from '../text/section-parts';
-import type { StorySection } from '../text/story-sections';
+import { readsAsBackMatter, type StorySection } from '../text/story-sections';
 import type { StoryGuideSubject } from './story-guide-subject';
 
 /** Passages for the model aim for this many characters, cut at line breaks. */
@@ -97,11 +97,20 @@ export function chapterPassages(chapter: StoryChapter): StoryPassage[] {
   }));
 }
 
-/** The `text` step's output: the story sections as chapters, and their passages. */
+/**
+ * The `text` step's output: the story sections as chapters, and their passages. Sections at the
+ * end of the story that read as back matter (notes, sources, an index) are left out: the contents
+ * may not name them as matter, and the names step would read them as story. At least one chapter stays.
+ */
 export function textStep(book: BookText, sections: readonly StorySection[], key: string): TextStepResult {
   const byIndex = new Map(book.sections.map((section) => [section.index, section]));
-  const chapters = sections.map((section, position): StoryChapter => {
+  const read = sections.map((section) => {
     const source = byIndex.get(section.s);
+    return { section, source, lines: storyLines(source?.text ?? '', source?.blocks ?? [], section.start, section.end) };
+  });
+  let end = read.length;
+  while (end > 1 && readsAsBackMatter(read[end - 1].section.title, read[end - 1].lines)) end--;
+  const chapters = read.slice(0, end).map(({ section, source, lines }, position): StoryChapter => {
     const text = source?.text ?? '';
     const blocks = source?.blocks ?? [];
     const story = text.slice(section.start, section.end);
@@ -111,15 +120,7 @@ export function textStep(book: BookText, sections: readonly StorySection[], key:
       start: part.start + section.start,
       end: part.end + section.start,
     }));
-    return {
-      number: position + 1,
-      s: section.s,
-      title: section.title,
-      start: section.start,
-      end: section.end,
-      lines: storyLines(text, blocks, section.start, section.end),
-      parts,
-    };
+    return { number: position + 1, s: section.s, title: section.title, start: section.start, end: section.end, lines, parts };
   });
   return { key, chapters, passages: chapters.flatMap(chapterPassages) };
 }
@@ -133,7 +134,7 @@ export interface StoryTextSource {
 export function textAiStep(source: StoryTextSource): AiStep<StoryGuideSubject> {
   return {
     id: 'text',
-    version: 1,
+    version: 2,
     slot: null,
     dependsOn: [],
     units: () => [{ id: 'book' }],

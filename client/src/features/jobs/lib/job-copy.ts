@@ -3,6 +3,7 @@ import type { JobActionKind, JobListItem, JobStatus } from '@bookorbit/types'
 import { i18n } from '@/i18n'
 import { formatDate, formatNumber } from '@/i18n/formatters'
 import { quotaResetTime } from '@/features/ai/lib/ai-format'
+import { buildsStartTime } from '@/features/ai/lib/ai-hours'
 import { jobErrorMessageKey, stageLabelKey } from '@/features/read-aloud/lib/read-aloud'
 import { storyGuidePhaseText } from '@/features/story-guide/lib/story-guide-copy'
 import { storyGuidePhase } from '@/features/story-guide/lib/story-guide-presentation'
@@ -93,14 +94,22 @@ export function jobSubjectLabel(item: Pick<JobListItem, 'type' | 'kind' | 'subje
   return t(codeKey(item.type, 'titles', item.kind) ?? typeKey(item.type, 'title') ?? 'jobsArea.unavailable')
 }
 
-/** A queued job's place in its type's lane, or what a waiting queue holds or waits for. */
-export function jobPlaceText(item: Pick<JobListItem, 'type' | 'shape' | 'status' | 'reason' | 'position' | 'done' | 'total'>): string | null {
+/** A queued job's place in its type's lane, with when that lane runs again if it is held, or what a waiting queue holds or waits for. */
+export function jobPlaceText(
+  item: Pick<JobListItem, 'type' | 'shape' | 'status' | 'reason' | 'position' | 'done' | 'total' | 'extra'>,
+): string | null {
   if (item.status !== 'queued') return null
   if (item.shape === 'queue') {
     const waitsFor = reasonKey(item.type, item.reason)
     return waitsFor ? t(waitsFor) : remainingText(item)
   }
   if (item.position === null) return null
+  const time = item.type === 'story-guide' ? buildsStartTime(item.extra?.startsAt) : null
+  if (time) {
+    return item.position === 1
+      ? t('jobsArea.types.story-guide.nextAt', { time })
+      : t('jobsArea.types.story-guide.positionFrom', { position: formatNumber(item.position), time })
+  }
   if (item.position === 1) return t(typeKey(item.type, 'next') ?? 'aiArea.activity.nextUp')
   const key = typeKey(item.type, 'position') ?? 'aiArea.activity.position'
   return t(key, { position: formatNumber(item.position) })
@@ -110,7 +119,7 @@ export function jobPlaceText(item: Pick<JobListItem, 'type' | 'shape' | 'status'
 const READ_ALONG_CANCEL_REASONS = new Set(['review_expired', 'discarded'])
 
 /** One short sentence on why a job waits or stopped; a reason this version does not know reads as a generic one. */
-export function jobReasonText(item: Pick<JobListItem, 'type' | 'shape' | 'status' | 'reason' | 'extra'>): string | null {
+export function jobReasonText(item: Pick<JobListItem, 'type' | 'shape' | 'kind' | 'status' | 'reason' | 'extra'>): string | null {
   if (item.type === 'read-along') return readAlongReasonText(item)
   if (item.shape === 'queue') return summaryReasonText(item)
   if (item.status !== 'paused' && item.status !== 'failed' && item.status !== 'needs-you') return null
@@ -149,7 +158,10 @@ function summaryReasonText(item: Pick<JobListItem, 'type' | 'status' | 'reason' 
   }
 }
 
-function readAlongReasonText(item: Pick<JobListItem, 'status' | 'reason' | 'extra'>): string | null {
+/** The kind the server gives a read-aloud job that adds no file. */
+const SYNC_ONLY_KIND = 'sync-only'
+
+function readAlongReasonText(item: Pick<JobListItem, 'kind' | 'status' | 'reason' | 'extra'>): string | null {
   switch (item.status) {
     case 'paused':
       return item.reason === 'user' ? t('aiArea.activity.reasons.user') : t('aiArea.activity.reasons.pausedOther')
@@ -162,7 +174,7 @@ function readAlongReasonText(item: Pick<JobListItem, 'status' | 'reason' | 'extr
       return t('jobsArea.types.read-along.review')
     }
     case 'failed':
-      return t(jobErrorMessageKey(item.reason, te))
+      return t(jobErrorMessageKey(item.reason, te, item.kind === SYNC_ONLY_KIND))
     default:
       return null
   }
@@ -172,7 +184,7 @@ function readAlongReasonText(item: Pick<JobListItem, 'status' | 'reason' | 'extr
 export function jobPhaseText(item: Pick<JobListItem, 'type' | 'shape' | 'kind' | 'status' | 'phase' | 'done' | 'total'>): string | null {
   if (item.status !== 'running') return null
   if (item.type === 'story-guide') return storyGuidePhaseText(storyGuidePhase({ phase: item.phase, done: item.done ?? 0, total: item.total ?? 0 }))
-  if (item.type === 'read-along') return t(stageLabelKey(item.phase))
+  if (item.type === 'read-along') return t(stageLabelKey(item.phase, item.kind === SYNC_ONLY_KIND))
   if (item.shape === 'queue') return remainingText(item)
   const phase = codeKey(item.type, 'phases', item.phase)
   if (phase) return t(phase)
@@ -185,14 +197,17 @@ export function jobPhaseText(item: Pick<JobListItem, 'type' | 'shape' | 'kind' |
 /** How an ended job turned out, when nothing more specific explains it. */
 export function jobOutcomeText(item: Pick<JobListItem, 'type' | 'kind' | 'status' | 'reason' | 'done' | 'total' | 'extra'>): string | null {
   if (item.status === 'completed') {
-    if (item.reason === 'warnings' && typeKey(item.type, 'completedWarnings')) return t(`jobsArea.types.${item.type}.completedWarnings`)
+    const warned =
+      item.reason === 'warnings' ? (codeKey(item.type, 'completedWarningsKinds', item.kind) ?? typeKey(item.type, 'completedWarnings')) : null
+    if (warned) return t(warned)
     const failed = item.extra?.failed ?? 0
     const withFailures = failed > 0 ? typeKey(item.type, 'completedFailed') : null
     if (withFailures) return t(withFailures, { count: failed })
     return t(codeKey(item.type, 'completedKinds', item.kind) ?? typeKey(item.type, 'completed') ?? 'aiArea.activity.status.completed')
   }
   if (item.status === 'cancelled') {
-    if (item.type === 'read-along' && item.reason && READ_ALONG_CANCEL_REASONS.has(item.reason)) return t(jobErrorMessageKey(item.reason, te))
+    if (item.type === 'read-along' && item.reason && READ_ALONG_CANCEL_REASONS.has(item.reason))
+      return t(jobErrorMessageKey(item.reason, te, item.kind === SYNC_ONLY_KIND))
     const reason = reasonKey(item.type, item.reason)
     if (reason) return t(reason)
     // A type that counts its work says how far it got.

@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional, NotFoundException } from '@nestjs/common';
 
+import { UserPreferencesService } from '../user-preferences/user-preferences.service';
 import type {
   BrowseEntitiesResponse,
   DeleteResult,
@@ -58,6 +59,7 @@ export class EntityManagerService {
     publisherStrategy: PublisherStrategy,
     languageStrategy: LanguageStrategy,
     seriesStrategy: SeriesStrategy,
+    @Optional() private readonly userPreferences?: UserPreferencesService,
   ) {
     this.strategies = new Map<EntityType, EntityStrategy>([
       ['author', authorStrategy],
@@ -95,7 +97,9 @@ export class EntityManagerService {
       if (libraryId && !allLibraryIds.includes(libraryId)) throw new BadRequestException('Library not accessible');
 
       const libraryIds = libraryId ? [libraryId] : allLibraryIds;
+      const titleOrder = await this.userPreferences?.getTitleOrderMode(user.id);
       const bookScope: EntityBookScope = {
+        ...(titleOrder ? { titleOrder } : {}),
         libraryIds,
         contentFilters: user.isSuperuser ? undefined : user.contentFilters,
       };
@@ -213,7 +217,9 @@ export class EntityManagerService {
     const strategy = this.getStrategy(entityType);
     const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
 
+    const titleOrder = entityType === 'series' ? await this.userPreferences?.getTitleOrderMode(user.id) : undefined;
     const result = await strategy.browse({
+      ...(titleOrder ? { titleOrder } : {}),
       libraryIds,
       search: params.search,
       page: params.page ?? 1,
@@ -507,7 +513,9 @@ export class EntityManagerService {
     if (!entity) throw new NotFoundException(`${entityType} not found`);
 
     const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
+    const titleOrder = await this.userPreferences?.getTitleOrderMode(user.id);
     const bookScope: EntityBookScope = {
+      ...(titleOrder ? { titleOrder } : {}),
       libraryIds,
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,
     };

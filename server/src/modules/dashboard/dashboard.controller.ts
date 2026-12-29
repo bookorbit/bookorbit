@@ -11,7 +11,9 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import type { Locale } from '@bookorbit/types';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -19,6 +21,7 @@ import { RequestLocale } from '../../common/decorators/request-locale.decorator'
 import type { RequestUser } from '../../common/types/request-user';
 import { RequireAppAttest } from '../app-attest/app-attest.guard';
 import { DashboardService } from './dashboard.service';
+import { DashboardWidgetBatchService } from './dashboard-widget-batch.service';
 import { DashboardWidgetService } from './dashboard-widget.service';
 import { DashboardScrollerBatchDto } from './dto/dashboard-scroller-batch.dto';
 import { DashboardWidgetBatchDto } from './dto/dashboard-widget-batch.dto';
@@ -29,6 +32,7 @@ export class DashboardController {
   constructor(
     private readonly dashboardService: DashboardService,
     private readonly widgetService: DashboardWidgetService,
+    private readonly widgetBatchService: DashboardWidgetBatchService,
   ) {}
 
   @Get('scrollers/:type')
@@ -36,9 +40,10 @@ export class DashboardController {
     @Param('type', new ParseEnumPipe(ScrollerType)) type: ScrollerType,
     @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
     @Query('smartScopeId', new DefaultValuePipe(0), ParseIntPipe) smartScopeId: number,
+    @Query('collectionId', new DefaultValuePipe(0), ParseIntPipe) collectionId: number,
     @CurrentUser() user: RequestUser,
   ) {
-    return this.dashboardService.getScroller(type, user, limit, smartScopeId);
+    return this.dashboardService.getScroller(type, user, limit, smartScopeId, collectionId);
   }
 
   @Post('scrollers/batch')
@@ -51,14 +56,40 @@ export class DashboardController {
   @HttpCode(HttpStatus.OK)
   @Header('Vary', 'Accept-Language')
   getWidgets(@CurrentUser() user: RequestUser, @Body() dto: DashboardWidgetBatchDto, @RequestLocale() locale: Locale) {
-    return this.widgetService.getWidgets([...new Set(dto.widgets)], user, locale);
+    return this.widgetBatchService.getWidgets([...new Set(dto.widgets)], user, locale);
+  }
+
+  /** The same answers as `widgets/batch`, each sent as soon as it is ready, so one slow widget holds up no other. */
+  @Post('widgets/stream')
+  async streamWidgets(
+    @CurrentUser() user: RequestUser,
+    @Body() dto: DashboardWidgetBatchDto,
+    @RequestLocale() locale: Locale,
+    @Res() reply: FastifyReply,
+  ): Promise<void> {
+    const gone = () => reply.raw.writableEnded || reply.raw.destroyed;
+    reply.raw.writeHead(HttpStatus.OK, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+    });
+    try {
+      await this.widgetBatchService.getWidgets([...new Set(dto.widgets)], user, locale, {
+        onResult: (result) => {
+          if (!gone()) reply.raw.write(`data: ${JSON.stringify(result)}\n\n`);
+        },
+        isCancelled: gone,
+      });
+    } finally {
+      if (!gone()) reply.raw.end();
+    }
   }
 
   @Post('refresh')
   @RequireAppAttest()
   @HttpCode(HttpStatus.NO_CONTENT)
   refresh(@CurrentUser() user: RequestUser) {
-    this.widgetService.clearCacheForUser(user.id);
+    this.widgetBatchService.clearCacheForUser(user.id);
   }
 
   @Get('widgets/reading-goal')

@@ -3,7 +3,14 @@ import type { Component } from 'vue'
 export interface FieldOption<T extends string = string> {
   value: T
   label: string
+  /** The name to show and match while searching, which drops the section headings; set when `label` leans on its heading. */
+  fullLabel?: string
   icon: Component
+}
+
+/** The name an option goes by in search results, where it stands without its section heading. */
+export function searchedLabel(option: FieldOption): string {
+  return option.fullLabel ?? option.label
 }
 
 export interface FieldOptionGroup<T extends string = string> {
@@ -26,7 +33,9 @@ export function filterFieldGroups<T extends string>(groups: FieldOptionGroup<T>[
   return groups
     .map((group) => ({
       ...group,
-      options: group.options.filter((option) => !exclude.includes(option.value) && (!needle || normalizeSearch(option.label).includes(needle))),
+      options: group.options.filter(
+        (option) => !exclude.includes(option.value) && (!needle || normalizeSearch(searchedLabel(option)).includes(needle)),
+      ),
     }))
     .filter((group) => group.options.length > 0)
 }

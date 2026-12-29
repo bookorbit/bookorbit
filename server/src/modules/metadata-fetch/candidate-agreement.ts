@@ -1,6 +1,6 @@
-import { MetadataCandidate } from '@bookorbit/types';
+import { MetadataCandidate, MetadataProviderKey } from '@bookorbit/types';
 
-import { matchableTitle, rankCandidate } from './candidate-relevance';
+import { matchableTitle, matchesAudibleId, rankCandidate } from './candidate-relevance';
 import { candidateHasNormalizedIsbn, candidatesShareIsbn, normalizeMetadataIsbn } from './isbn-match';
 import { MetadataSearchParams } from './providers/metadata-search-params';
 import { scoreTitleMatch, shareSignificantToken } from '../../common/text-match/title-match';
@@ -71,11 +71,16 @@ export function acceptAgainstAnchor(
 }
 
 /**
- * The candidate the others are measured against: an edition confirmed by the book's own ISBN when
- * one is available, otherwise whichever candidate the query supports most strongly. Ties fall to
- * the caller's trust order.
+ * The candidate the others are measured against: the stored Audible edition on an audiobook
+ * refresh, then an edition confirmed by ISBN, then the strongest query match in trust order.
  */
 function selectAnchor(candidates: readonly MetadataCandidate[], params: MetadataSearchParams): MetadataCandidate | undefined {
+  if (params.preferStoredAudibleId) {
+    const asin = params.existingProviderIds?.[MetadataProviderKey.AUDIBLE];
+    const exactAudibleEdition = candidates.find((candidate) => matchesAudibleId(candidate, asin));
+    if (exactAudibleEdition) return exactAudibleEdition;
+  }
+
   const isbn = normalizeMetadataIsbn(params.isbn);
   if (isbn) {
     const isbnMatch = candidates.find((candidate) => candidateHasNormalizedIsbn(candidate, isbn));

@@ -1,5 +1,5 @@
 import { reactive, watch } from 'vue'
-import { useRoute, useRouter, type LocationQuery, type LocationQueryRaw } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter, type LocationQuery, type LocationQueryRaw } from 'vue-router'
 import { READING_ATTEMPT_OUTCOMES, READING_HISTORY_SORTS, type ReadingAttemptOutcome, type ReadingHistorySort } from '@bookorbit/types'
 
 export type ReadingHistoryView = 'list' | 'covers'
@@ -12,6 +12,7 @@ export interface ReadingHistoryFilters {
   search: string
   sort: ReadingHistorySort
   bookId: number | null
+  libraryId: number | null
   view: ReadingHistoryView
 }
 
@@ -54,6 +55,7 @@ export function filtersFromQuery(query: LocationQuery, currentYear: number): Rea
     search: first(query.search) ?? '',
     sort: sort && (READING_HISTORY_SORTS as readonly string[]).includes(sort) ? (sort as ReadingHistorySort) : 'newest',
     bookId: positiveInt(first(query.book)),
+    libraryId: positiveInt(first(query.library)),
     view: view === 'covers' || view === 'list' ? view : storedView(),
   }
 }
@@ -68,6 +70,7 @@ export function queryFromFilters(filters: ReadingHistoryFilters, currentYear: nu
   if (filters.search.trim()) query.search = filters.search.trim()
   if (filters.sort !== 'newest') query.sort = filters.sort
   if (filters.bookId !== null) query.book = String(filters.bookId)
+  if (filters.libraryId !== null) query.library = String(filters.libraryId)
   if (filters.view === 'covers') query.view = 'covers'
   return query
 }
@@ -90,13 +93,14 @@ export function useReadingHistoryFilters(currentYear = new Date().getFullYear())
   let searchTimer: ReturnType<typeof setTimeout> | null = null
 
   function write() {
+    if (route.name !== 'reading-history') return
     const next = queryFromFilters(filters, currentYear)
     if (sameQuery(next, route.query)) return
     void router.replace({ query: next })
   }
 
   watch(
-    () => [filters.year, filters.quarter, filters.outcomes.join(','), filters.sort, filters.bookId, filters.view],
+    () => [filters.year, filters.quarter, filters.outcomes.join(','), filters.sort, filters.bookId, filters.libraryId, filters.view],
     () => {
       try {
         localStorage.setItem(VIEW_STORAGE_KEY, filters.view)
@@ -117,9 +121,17 @@ export function useReadingHistoryFilters(currentYear = new Date().getFullYear())
     () => route.query,
     (query) => {
       if (route.name !== 'reading-history') return
-      Object.assign(filters, filtersFromQuery(query, currentYear))
+      const next = filtersFromQuery(query, currentYear)
+      // The address holds the trimmed words, so writing them must not take back a space just typed.
+      if (next.search === filters.search.trim()) next.search = filters.search
+      Object.assign(filters, next)
     },
   )
+
+  // Writing the address would cancel the way to the next page while that one is still loading.
+  onBeforeRouteLeave(() => {
+    if (searchTimer) clearTimeout(searchTimer)
+  })
 
   function setYear(year: number | null) {
     filters.year = year

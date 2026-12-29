@@ -3,6 +3,7 @@ import { toast } from 'vue-sonner'
 import { api } from '@/lib/api'
 import { i18n } from '@/i18n'
 import type { BookCard, CustomMetadataBookValue, ReadStatus } from '@bookorbit/types'
+import { patchCardIssue } from '@/features/series/lib/issue-patch'
 import { savePersonalRating } from '../lib/personal-rating'
 import type { ColumnId } from './tableColumnSchema'
 import { COLUMN_DEF_MAP, isCustomColumnId, parseCustomFieldId } from './tableColumnSchema'
@@ -146,8 +147,15 @@ export function useTableCellEditor() {
         if (!res.ok) throw new Error(await getApiErrorMessage(res as Response))
         onSuccess(
           columnId === 'publishedYear'
-            ? ({ publishedDate: null, publishedYear: newValue as number | null } satisfies Partial<BookCard>)
-            : ({ [columnId as keyof BookCard]: newValue } as Partial<BookCard>),
+            ? ({
+                publishedDate: null,
+                publishedYear: newValue as number | null,
+                ...(currentBook && patchCardIssue(currentBook, { year: newValue as number | null })),
+              } satisfies Partial<BookCard>)
+            : ({
+                [columnId as keyof BookCard]: newValue,
+                ...(currentBook && columnId === 'seriesIndex' && patchCardIssue(currentBook, { number: newValue as string | null })),
+              } as Partial<BookCard>),
         )
       }
       if (activeCellKey.value === sourceCellKey) cancelCellIfActive(bookId, columnId)

@@ -14,6 +14,7 @@ const SEARCH_ENTRY_POINTS = [
   'modules/entity-manager/strategies/junction-entity.strategy.ts',
   'modules/entity-manager/strategies/series.strategy.ts',
   'modules/migration/planner/matching.service.ts',
+  'modules/name-rules/name-rules.repository.ts',
   'modules/opds/opds-book.service.ts',
   'modules/series/series.repository.ts',
 ] as const;
@@ -25,6 +26,7 @@ const FREE_TEXT_SEARCH_ENTRY_POINTS = [
   'modules/authors/authors.repository.ts',
   'modules/book/book-query-builder.service.ts',
   'modules/catalog/catalog.repository.ts',
+  'modules/name-rules/name-rules.repository.ts',
   'modules/opds/opds-book.service.ts',
   'modules/series/series.repository.ts',
 ] as const;

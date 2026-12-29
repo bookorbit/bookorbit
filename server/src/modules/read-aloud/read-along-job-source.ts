@@ -129,7 +129,7 @@ export class ReadAlongJobSource implements JobSource<ReadAlongJobRow>, OnModuleI
       key: job.key,
       job,
       item: {
-        kind: null,
+        kind: job.output === 'sync_only' ? 'sync-only' : null,
         shape: 'job',
         status: status(job),
         reason: reason(job),

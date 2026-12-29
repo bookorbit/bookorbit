@@ -8,6 +8,7 @@ import {
   type AiConnection,
   type AiConnectionInUse,
   type AiConnectionTestResult,
+  type AiDailyHours,
   type AiFeatureId,
   type AiFeatureLimits,
   type AiFeatureDefinition,
@@ -29,6 +30,7 @@ import {
   type UpdateAiSlotsRequest,
 } from '@bookorbit/types';
 
+import { SYSTEM_TIME_ZONE } from '../../common/utils/timezone.utils';
 import { AUDIT_EVENT, AuditEventsService } from '../audit/audit-events.service';
 import { AiBudgetService } from './ai-budget.service';
 import { AiConnectionTestService } from './ai-connection-test.service';
@@ -37,7 +39,7 @@ import { AI_EVENTS, AiEventsService, type AiFeatureChangedEvent } from './ai-eve
 import { AiJobsBridge } from './ai-jobs-bridge.service';
 import { AiLedgerRepository, type AiUsageGroup } from './ai-ledger.repository';
 import { aiMonthKey, aiMonthRange, shiftAiMonth } from './ai-month';
-import { AiSettingsService, isAiFeature, type AiSettingsSnapshot } from './ai-settings.service';
+import { AiSettingsService, isAiFeature, runsJobs, type AiSettingsSnapshot } from './ai-settings.service';
 import { AiTryService } from './ai-try.service';
 
 /** Who made a change, for the audit log. */
@@ -191,6 +193,7 @@ export class AiAdminService {
         ),
       })),
       budget: settings.budget,
+      timeZone: SYSTEM_TIME_ZONE,
     };
   }
 
@@ -261,11 +264,14 @@ export class AiAdminService {
     if (!perReader && (request.readerMonthlyBudget !== undefined || request.readerRequestsPerMonth !== undefined)) {
       throw new BadRequestException('This feature has no per-reader caps');
     }
+    const hasHours = runsJobs(feature);
+    if (!hasHours && request.allowedHours !== undefined) throw new BadRequestException('This feature has no allowed hours');
     const updated: AiFeatureSettings = {
       enabled: request.enabled ?? current.enabled,
       limits: { ...current.limits, ...checkedLimits(feature, request.limits) },
       monthlyBudget: request.monthlyBudget !== undefined ? request.monthlyBudget : current.monthlyBudget,
       buildsPerMonth: request.buildsPerMonth !== undefined ? request.buildsPerMonth : current.buildsPerMonth,
+      ...(hasHours ? { allowedHours: request.allowedHours !== undefined ? checkedHours(request.allowedHours) : (current.allowedHours ?? null) } : {}),
       ...(perReader
         ? {
             readerMonthlyBudget: request.readerMonthlyBudget !== undefined ? request.readerMonthlyBudget : (current.readerMonthlyBudget ?? null),
@@ -408,6 +414,12 @@ function checkedLimits(feature: AiFeatureId, limits: AiFeatureLimits | undefined
     checked[name] = value;
   }
   return checked;
+}
+
+function checkedHours(hours: AiDailyHours | null): AiDailyHours | null {
+  if (!hours) return null;
+  if (hours.from === hours.to) throw new BadRequestException('The allowed hours must end at another time than they begin');
+  return { from: hours.from, to: hours.to };
 }
 
 function usageRange(from?: string, to?: string): { from: string; to: string } {

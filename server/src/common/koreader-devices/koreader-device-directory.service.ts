@@ -27,7 +27,9 @@ export class KoreaderDeviceDirectoryService {
 
   /**
    * The device behind each derived KOReader session id, keyed by that id. A session is left out
-   * when its id is not a derived one, or when no single device that read the file matches it.
+   * when its id is not a derived one, or when no single device that read the file matches it. The
+   * page events go with a deleted file while a session its reader changed stays, so what no file
+   * explains is looked for among all of the user's devices.
    */
   async describeSessionDevices(userId: number, sessionIds: readonly string[]): Promise<Map<string, KoreaderDeviceDescription>> {
     const parsed = sessionIds.flatMap((sessionId) => {
@@ -48,6 +50,15 @@ export class KoreaderDeviceDirectoryService {
     for (const id of parsed) {
       const deviceId = matchKoreaderSessionDevice(id.deviceKey, candidatesByFile.get(id.bookFileId) ?? []);
       if (deviceId) deviceBySession.set(id.sessionId, deviceId);
+    }
+
+    const orphans = parsed.filter((id) => !candidatesByFile.has(id.bookFileId));
+    if (orphans.length > 0) {
+      const known = await this.repo.findKnownDeviceIds(userId);
+      for (const id of orphans) {
+        const deviceId = matchKoreaderSessionDevice(id.deviceKey, known);
+        if (deviceId) deviceBySession.set(id.sessionId, deviceId);
+      }
     }
 
     const descriptions = await this.describeDevices(userId, [...deviceBySession.values()]);

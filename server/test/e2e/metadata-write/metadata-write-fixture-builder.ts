@@ -31,6 +31,8 @@ interface EpubFixtureInput {
   paddingBytes?: number;
   /** Declares `rendition:layout` pre-paginated, as comic converters such as KCC do. */
   fixedLayout?: boolean;
+  /** Text of the only chapter. Defaults to one word. */
+  bodyText?: string;
 }
 
 interface Fb2FixtureInput {
@@ -165,7 +167,7 @@ export async function createEpubFixture(rootPath: string, relativePath: string, 
   </spine>
 </package>`;
 
-  const chapterXml = `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${escapeXml(title)}</title></head><body><p>fixture</p></body></html>`;
+  const chapterXml = `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${escapeXml(title)}</title></head><body><p>${escapeXml(input.bodyText ?? 'fixture')}</p></body></html>`;
 
   await writeZipArchive(absolutePath, [
     { path: 'mimetype', content: 'application/epub+zip', store: true },

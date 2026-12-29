@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { CircleAlert } from '@lucide/vue'
 import AuthAlert from './components/AuthAlert.vue'
 import AuthField from './components/AuthField.vue'
-import AuthPlate from './components/AuthPlate.vue'
+import AuthShell from './components/AuthShell.vue'
 import AuthSubmit from './components/AuthSubmit.vue'
 import { RegisterError, useAuth } from './composables/useAuth'
 import { checkIdentityText } from './lib/identity-text'
@@ -68,10 +68,10 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <AuthPlate :heading="t('auth.register.title')" :description="t('auth.register.subtitle')" wide>
-    <form class="flex flex-col gap-[1.125rem]" @submit.prevent="handleSubmit">
+  <AuthShell :heading="t('auth.register.title')" :description="t('auth.register.subtitle')" wide>
+    <form class="flex flex-col gap-4" @submit.prevent="handleSubmit">
       <AuthAlert v-if="error" :icon="CircleAlert">{{ error }}</AuthAlert>
-      <div class="grid gap-[1.125rem] sm:grid-cols-2">
+      <div class="grid gap-4 sm:grid-cols-2">
         <AuthField
           id="register-username"
           v-model="username"
@@ -116,7 +116,7 @@ async function handleSubmit() {
       <AuthSubmit :label="t('auth.register.createAccount')" :loading-label="t('auth.register.creatingAccount')" :loading="loading" />
     </form>
 
-    <p class="mt-[1.375rem] text-center font-serif text-[0.9375rem] text-muted-foreground">
+    <p class="mt-6 text-sm text-muted-foreground">
       {{ t('auth.register.haveAccount') }}
       <RouterLink
         to="/login"
@@ -124,5 +124,5 @@ async function handleSubmit() {
         >{{ t('auth.register.signIn') }}</RouterLink
       >
     </p>
-  </AuthPlate>
+  </AuthShell>
 </template>

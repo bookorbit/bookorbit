@@ -28,7 +28,9 @@ export type AutoReadingActivity = {
   timeZone?: string;
   origin?: 'bookorbit' | 'kobo' | 'koreader';
   strongRereadEvidence?: boolean;
-  meaningfulActivity?: boolean;
+  openingSession?: boolean;
+  /** The reader reported the place it was already at, so nothing new was read. */
+  positionUnchanged?: boolean;
 };
 
 @Injectable()
@@ -84,7 +86,7 @@ export class UserBookStatusService {
         hasStartedAt ? (dateKeys?.startedOn ?? (patch.startedAt ? toDateKeyInTimeZone(patch.startedAt, timeZone) : null)) : undefined,
         hasFinishedAt ? (dateKeys?.endedOn ?? (patch.finishedAt ? toDateKeyInTimeZone(patch.finishedAt, timeZone) : null)) : undefined,
         today,
-        { statusWasExplicit: hasStatus },
+        { statusWasExplicit: hasStatus, timeZone },
       );
       const previousStatus = existing?.status ?? null;
       const statusChanged = updated.status !== (previousStatus ?? 'unread');
@@ -283,7 +285,9 @@ export class UserBookStatusService {
         readingThreshold: readThreshold,
         finishThreshold: normalizedFinishThreshold,
         strongRereadEvidence: activity.strongRereadEvidence === true,
-        meaningfulActivity: activity.meaningfulActivity === true,
+        openingSession: activity.openingSession,
+        occurredAt: activity.occurredAt,
+        positionUnchanged: activity.positionUnchanged,
         timeZone,
       });
       if (updated && updated.status !== (existing?.status ?? null)) {

@@ -20,6 +20,10 @@ const { coverUrl } = useCoverVersions()
 /** A name whose books have no covers still shows one generated cover, so the column never sits empty. */
 const covers = computed<(number | null)[]>(() => (props.item.coverBookIds.length ? props.item.coverBookIds.slice(0, 3) : [null]))
 
+function slotCoverSrc(bookId: number | null): string | null {
+  return bookId === null ? null : coverUrl(bookId, 'thumbnail', props.item.coverVersionByBookId?.[bookId])
+}
+
 const readPercent = computed(() => (props.item.bookCount ? Math.round((props.item.readCount / props.item.bookCount) * 100) : 0))
 
 const subline = computed(() =>
@@ -55,7 +59,7 @@ function handleOpen() {
         :style="{ zIndex: 3 - i }"
       >
         <BookCoverArtwork
-          :src="bookId === null ? null : coverUrl(bookId)"
+          :src="slotCoverSrc(bookId)"
           :has-cover="bookId !== null"
           :title="item.name"
           :seed="`${item.name}-${bookId ?? i}`"

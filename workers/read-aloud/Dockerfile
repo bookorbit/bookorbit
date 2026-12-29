@@ -1,10 +1,10 @@
 # Debian trixie for ffmpeg 7: STAlign's audiobook probe passes `ffprobe -output_format`, which the
 # ffmpeg 5.1 in bookworm rejects, failing every job in its first stage.
-ARG NODE_IMAGE=node:26.13.1-trixie-slim
+ARG NODE_IMAGE=node:26.15.1-trixie-slim
 
 FROM ${NODE_IMAGE} AS builder
 WORKDIR /app
-RUN npm install -g pnpm@12.23.0
+RUN npm install -g pnpm@12.30.1
 
 # The image runs on CPU only: without this, onnxruntime-node downloads its CUDA provider on
 # linux/x64, which cannot load here (no CUDA or cuDNN libraries) and only adds size.
@@ -35,6 +35,14 @@ RUN cd /deploy && \
     patched="$(find node_modules/.pnpm -path '*/node_modules/@storyteller/ghost-story/dist/utilities/FileSystem.js')" && \
     if [ -z "$patched" ] || grep -L 'process.env\["XDG_DATA_HOME"\]' $patched | grep -q .; then \
       echo "ghost-story in the image lacks patches/@storyteller__ghost-story@0.3.5.patch" >&2; exit 1; \
+    fi
+
+# Without the align patch a sync-only job would still embed the whole audiobook in its work files,
+# while the worker reports that it leaves the narration out and checks for free space on that basis.
+RUN cd /deploy && \
+    patched="$(find node_modules/.pnpm -path '*/node_modules/@storyteller/align/dist/align/ctc/align.js')" && \
+    if [ -z "$patched" ] || grep -L 'options.embedAudio' $patched | grep -q .; then \
+      echo "align in the image lacks patches/@storyteller__align@0.2.19.patch" >&2; exit 1; \
     fi
 
 FROM ${NODE_IMAGE} AS runtime

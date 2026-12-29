@@ -388,6 +388,9 @@
           "lockStatus": {
             "label": "ロック状態",
             "hint": "ロック解除時はオレンジ色、ロック解除時は緑"
+          },
+          "storyGuide": {
+            "label": "ストーリーガイド"
           }
         }
       },
@@ -486,9 +489,7 @@
           "hint": "ライブラリとコレクションビューで同じシリーズのブックを単一のカードにまとめます"
         },
         "bookRequests": {
-          "label": "ブックリクエストの表示",
-          "hint": "このアカウントにリクエストページ、プロンプト、設定を表示します。非表示の場合は既存のリクエストが実行され続けます。",
-          "saveFailed": "ブックリクエストの表示を更新できませんでした"
+          "hint": "このアカウントにリクエストページ、プロンプト、設定を表示します。非表示の場合は既存のリクエストが実行され続けます。"
         }
       },
       "icons": {
@@ -534,6 +535,14 @@
           "replace": "アイコンの置き換えに失敗しました",
           "delete": "アイコンの削除に失敗しました",
           "bulkDelete": "アイコンの削除に失敗しました"
+        }
+      },
+      "libraryVisibility": {
+        "places": {
+          "shelves": {
+            "short": "本棚",
+            "inSentence": "本棚を読み込み中"
+          }
         }
       },
       "tabs": {
@@ -3128,7 +3137,7 @@
         "forceHyphenationHint": "一貫したテキストの正当化を保証します。これによりキャッシュされたKEPUBが再生成されます。",
         "progressThresholds": "進行状況のしきい値",
         "progressThresholdsHint": "Kobo reading progress がライブラリの状態を更新するタイミングを定義します。",
-        "markAsReading": "読書としてマーク",
+        "markAsReading": "既読としてマーク",
         "markAsReadingHint": "本を「読書」に移動する最小パーセンテージ。",
         "markAsFinished": "完了としてマーク",
         "markAsFinishedHint": "ブックを「完了」としてマークするパーセンテージしきい値。",
@@ -3595,12 +3604,10 @@
       "tabs": {
         "file-naming": "ファイル名",
         "book-dock": "Book Dock",
-        "requests": "リクエスト",
         "maintenance": "メンテナンス",
         "audit-log": "監査ログ"
       },
       "requests": {
-        "title": "リクエスト",
         "subtitle": "リリースが発見された場所, 何がそれらを取得します, そして、彼らが着陸したら何が起こります.",
         "tabs": {
           "sources": "ソース",
@@ -4657,7 +4664,6 @@
         "notifications": "通知",
         "restrictions": "制限",
         "libraryBooks": "ライブラリ＆ブック",
-        "bookRequests": "ブックリクエスト",
         "bookDock": "ブック・ドック",
         "devices": "デバイス",
         "readingIntegrations": "Reading Integrations",
@@ -8018,8 +8024,6 @@
     }
   },
   "bookRequests": {
-    "title": "リクエスト (ベータ版)",
-    "subtitle": "ライブラリがまだ持っていない本をリクエストしてください。この機能は実験的なものであり、マイナーなバグを期待しています。",
     "tabs": {
       "search": "本をリクエスト",
       "mine": "私のリクエスト",
@@ -9292,9 +9296,7 @@
     "common": {
       "failedToLoad": "読み込みに失敗しました",
       "retry": "再試行する",
-      "untitled": "無題のタイトル",
-      "cover": "カバー",
-      "bookCover": "本のカバー"
+      "untitled": "無題のタイトル"
     },
     "libraryLoad": {
       "errorTitle": "ライブラリを読み込むことができません",
@@ -9313,25 +9315,12 @@
       }
     },
     "settings": {
-      "title": "ダッシュボードをカスタマイズ",
-      "preferencesTitle": "ダッシュボードの設定",
-      "tabs": {
-        "widgets": "ウィジェット",
-        "shelves": "棚"
-      },
       "widgetNames": {
         "readingStreak": "読書継続記録",
         "currentlyReading": "読書中",
         "readingGoal": "読書目標",
-        "readingDna": "読書DNA",
         "monthlyChallenge": "月間チャレンジ",
-        "highlightOfTheDay": "今日のハイライト",
-        "neglectedGems": "無視された宝石",
-        "readingRhythm": "リズムを読んでいる",
-        "diversityScore": "多様性スコア",
-        "libraryOverview": "ライブラリの概要",
-        "yearProjection": "年の投影数",
-        "longWait": "The Long Wait"
+        "highlightOfTheDay": "今日のハイライト"
       },
       "shelfNames": {
         "recentlyAdded": "最近追加された項目",
@@ -9359,21 +9348,12 @@
         "title": "ダッシュボードライブラリ",
         "description": "どのライブラリがこのダッシュボードに本を投稿し、データを読むかを選択します。",
         "allLibraries": "すべてのアクセス可能なライブラリ",
-        "summaryNone": "ライブラリが選択されていません",
-        "summaryCount": "{count, plural, one {# ライブラリ} other {# ライブラリ}}",
         "required": "少なくとも一つのライブラリを選択してください。"
       },
       "shelfRows": {
         "label": "本の行",
-        "option": "{count, plural, one {1列の本} other {#行の本}}",
-        "hint": "各棚に表示される本の行数を設定します。狭い画面には最大2つ表示されます。"
-      },
-      "reorderHintWidget": "ドラッグして並べ替えます。ウィジェットの表示/非表示を切り替えます。",
-      "reorderHintShelf": "ドラッグして並べ替えます。棚の表示/非表示を切り替えます。",
-      "smartScope": "スマートスコープ",
-      "noSmartScopes": "スマートスコープはまだありません。サイドバーから作成してください。",
-      "addShelf": "棚を追加",
-      "resetToDefaults": "既定にリセット"
+        "option": "{count, plural, one {1列の本} other {#行の本}}"
+      }
     },
     "welcome": {
       "emptyTitle": "ライブラリが空です",
@@ -9385,100 +9365,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "読書中",
-        "empty": "読書中の本はありません。本を読み始めると、ここに表示されます。",
-        "continueReading": "続きを読む"
-      },
-      "diversityScore": {
-        "title": "多様性スコア",
-        "notEnoughData": "あなたの多様性スコアを見るために少なくとも3冊の本を読んでください",
-        "booksAnalyzed": "{count,plural,one{# 本は分析され} other{# 分析された本} =0{分析された本はありません}}",
-        "subScores": {
-          "genre": "ジャンル",
-          "author": "作成者",
-          "era": "時代",
-          "language": "Lang"
-        }
+        "empty": "読書中の本はありません。本を読み始めると、ここに表示されます。"
       },
       "highlightOfTheDay": {
         "title": "今日のハイライト",
         "empty": "ここでそれらを見るために読んでいる間の章節を強調表示します"
       },
-      "libraryOverview": {
-        "title": "ライブラリの概要",
-        "empty": "ライブラリが空です。始めるには本を追加してください。",
-        "addedThisYear": "+{count} が今年追加されました",
-        "stats": {
-          "books": "本",
-          "authors": "著者",
-          "series": "シリーズ",
-          "storage": "ストレージ"
-        }
-      },
-      "longWait": {
-        "title": "The Long Wait",
-        "empty": "本が待っていません。すべてを始めました！",
-        "daysWaiting": "日を待つ",
-        "pages": "{count, plural, =0 {ページはありません} one {# ページ} other {# ページ}}",
-        "startReading": "読書を開始"
-      },
-      "monthlyChallenge": {
-        "title": "月間チャレンジ",
-        "complete": "Complete!"
-      },
-      "neglectedGems": {
-        "title": "無視された宝石",
-        "empty": "あなたの最高評価の本はすべて読まれました!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}d待機中",
-        "queued": "キューに入りました",
-        "addToQueue": "キューに追加",
-        "shuffle": "シャッフル"
-      },
-      "readingDna": {
-        "title": "読書DNA",
-        "notEnoughData": "5冊以上読むと、あなたの「読書DNA」が解放されます",
-        "basedOn": "{count, plural, =0 {本がないことに基づいています} one {#本に基づいて} other {#本に基づいています}}",
-        "traits": {
-          "length": "長さ",
-          "variety": "Variety",
-          "rhythm": "リズム（リズム）",
-          "time": "時刻",
-          "speed": "速度"
-        }
-      },
       "readingGoal": {
-        "title": "{year} 年の読書目標",
-        "setGoalPrompt": "読書目標を設定して、達成状況を記録しましょう",
         "setGoal": "目標を設定",
         "booksPerYear": "年間の本数",
-        "ofGoal": "/ {goal}",
-        "percentComplete": "{percentage}% complete",
         "editGoal": "目標を編集"
-      },
-      "readingRhythm": {
-        "title": "リズムを読んでいる",
-        "empty": "あなたのリズムが形を取るのを見るために読書を開始します。",
-        "activeDays": "{count, plural, =0 {アクティブな日} one {# アクティブ日} other {# アクティブ日}}",
-        "consistency": "{activeDays} · {percent}% 一貫性",
-        "avgPerDay": "平均 {time}/日"
-      },
-      "readingStreak": {
-        "title": "読書継続記録",
-        "empty": "今日から読書を始めて、連続記録をつけましょう",
-        "streakLabel": "{count, plural, =0 {日連続} one {日連続} other {日連続}}",
-        "best": "{count,plural,one{ベスト: # 日} other{ベスト: # 日} =0{ベスト: # 日}}",
-        "lastSevenDays": "過去 7 日間"
-      },
-      "yearProjection": {
-        "title": "年の投影数",
-        "books": "本",
-        "trendUp": "トレンドアップ",
-        "trendDown": "トレンドダウン",
-        "trendSteady": "着実な速度",
-        "pages": "ページ",
-        "hours": "時間",
-        "readCount": "{count} の読み取り",
-        "daysLeft": "{count}残り日"
       }
     }
   },
@@ -12101,7 +11997,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "エンティティマネージャー",
       "bulkRename": "一括名前の変更",
       "duplicateBooks": "本を複製",
       "missingResources": "不足しているリソース"
@@ -12405,124 +12300,18 @@
       }
     },
     "entityManager": {
-      "unknown": "不明",
       "bookCount": "{count, plural, =0 {本はありません} one {# 本} other {# 本}}",
-      "sortPrefix": "· 並べ替え: {sortName}",
       "selectTargetToKeep": "保持するターゲットを選択",
-      "writeToFiles": "ファイルに書き込み",
       "writeChangesToFiles": "ファイルに変更を書く",
-      "mergeIntoTarget": "{count} をターゲットにマージ",
-      "modes": {
-        "browse": "閲覧と管理",
-        "duplicates": "重複を見つける"
-      },
       "actions": {
-        "rename": "名前の変更",
-        "split": "分割",
-        "merge": "結合"
-      },
-      "duplicates": {
-        "similarity": "類似:",
-        "scan": "スキャン",
-        "scanning": "スキャン中...",
-        "computing": "候補を計算しています...",
-        "computedAt": "候補者は {date}を計算しました",
-        "recompute": "再計算する",
-        "noneComputed": "まだ計算された候補はありません。",
-        "computeNow": "今すぐ計算する",
-        "emptyTitle": "重複したエンティティを検索",
-        "emptyDescription": "類似度のしきい値を調整し、「スキャン」をクリックして重複の可能性がある項目を検出します。",
-        "noneFoundTitle": "重複が見つかりません",
-        "noneFoundDescription": "現在の設定で潜在的な重複は検出されませんでした。",
-        "clustersFound": "{count, plural, =0 {クラスターが} one {# cluster found} other {# clusters found}}",
-        "plusOthers": "{count, plural, =0 {+ # other} one {+ # other} other {+ # others}}",
-        "percentSimilar": "{percent}%が同様です",
-        "pairDetails": "ペアの詳細",
-        "dismissEntityTitle": "このエンティティのすべてのペアを閉じる",
-        "dismissPairTitle": "このペアを閉じる",
-        "groupsLabel": "重複する可能性のあるグループ",
-        "keepThisOne": "これを保持する",
-        "mergeAway": "統合する",
-        "notAMatch": "一致しません",
-        "notAMatchTitle": "このグループ内のすべてのペアを閉じる",
-        "selectPromptTitle": "レビューするグループを選択してください",
-        "selectPromptDescription": "リストからグループを選択して、エンティティを並べて比較します。",
-        "backToList": "グループに戻る",
-        "noBookTitles": "このレコードにリンクされている本はありません",
-        "thresholdLabel": "最小の類似度",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count,plural,one{# エンティティがマージされ削除されます} other{# エンティティはマージされ削除されます}}",
-        "chooseTargetHint": "保持するエンティティを選択します。グループ内の他のすべてがマージされます。"
-      },
-      "dismissed": {
-        "loading": "削除されたペアを読み込んでいます...",
-        "empty": "却下されたペアがありません",
-        "restore": "復元",
-        "restoreTitle": "このペアを復元",
-        "hidePairs": "却下されたペアを非表示",
-        "showPairs": "却下されたペアを表示"
-      },
-      "browse": {
-        "searchPlaceholder": "検索...",
-        "emptyOnly": "空のみです",
-        "clear": "クリア",
-        "noEntities": "エンティティが見つかりません",
-        "mergeCount": "マージ ({count})",
-        "deleteCount": "削除 ({count})",
-        "totalCount": "合計 {count}",
-        "sortLabel": "並べ替え: {sortName}",
-        "sort": {
-          "nameAsc": "名前 A-Z",
-          "nameDesc": "名前 Z-A",
-          "fewestBooks": "本数が少ない順",
-          "mostBooks": "ほとんどの本"
-        },
-        "sortByLabel": "並び替え",
-        "entityTypeLabel": "エンティティタイプ",
-        "resultCount": "{count, plural, =0 {エンティティはありません} one {# エンティティ} other {# entities}}",
-        "selectedCount": "{count, plural, one {# selected} other {# selected}}",
-        "columns": {
-          "name": "名前",
-          "sortName": "ソート名",
-          "books": "本",
-          "status": "ステータス",
-          "actions": "アクション"
-        },
-        "selectAllOnPage": "このページのすべてのエンティティを選択",
-        "selectEntity": "{name} を選択",
-        "actionsFor": "{name} のアクション",
-        "status": {
-          "noBooks": "本はありません"
-        },
-        "filters": {
-          "all": "すべて",
-          "noBooks": "本はありません"
-        },
-        "density": {
-          "label": "行の高さ",
-          "comfortable": "快適さ",
-          "compact": "コンパクト化"
-        },
-        "rowsPerPage": "ページあたりの行数",
-        "range": "{from}-{to} の {total} を表示",
-        "pagination": "改ページ",
-        "previousPage": "前のページ",
-        "nextPage": "次のページ",
-        "goToPage": "{page} ページに移動",
-        "morePages": "その他のページ",
-        "noEntitiesDescription": "まだこのエンティティタイプに追加されていません。",
-        "noMatchesTitle": "一致するものはありません",
-        "noMatchesDescription": "検索とフィルターに一致するエンティティはありません。",
-        "clearFilters": "フィルターをクリア"
+        "rename": "名前の変更"
       },
       "deleteMode": {
         "label": "削除モード",
         "softTitle": "ソフト削除",
         "softDescription": "すべての本のリンクを解除しますが、エンティティを記録してください",
-        "softDescriptionPlural": "すべての本のリンクを解除しますが、エンティティの記録は保持されます",
         "hardTitle": "ハード削除",
-        "hardDescription": "エンティティとすべての関連付けを永久に削除する",
-        "hardDescriptionPlural": "エンティティとすべての関連付けを永久に削除する"
+        "hardDescription": "エンティティとすべての関連付けを永久に削除する"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -12532,22 +12321,6 @@
       "deleteModal": {
         "title": "エンティティを削除",
         "confirm": "{name} を削除してもよろしいですか？"
-      },
-      "splitModal": {
-        "title": "エンティティを分割",
-        "splitting": "分割中",
-        "newNames": "新しい名前（最小2）",
-        "namePlaceholder": "名前を入力...",
-        "addAnother": "別のものを追加"
-      },
-      "bulkDeleteModal": {
-        "title": "一括削除",
-        "confirm": "{count,plural,one{削除してもよろしいですか？ # 選択されたエンティティ?} other{削除してもよろしいですか？ # 選択したエンティティ?} =0{削除してもよろしいですか？ # 選択されたエンティティ?}}",
-        "deleteButton": "{count} を削除"
-      },
-      "mergeModal": {
-        "title": "エンティティを結合",
-        "description": "保持するエンティティを選択します。その他のエンティティがマージされ、削除されます。"
       }
     },
     "missingResources": {
@@ -12669,7 +12442,6 @@
     },
     "dashboard": {
       "customize": "ダッシュボードをカスタマイズ",
-      "allShelvesHidden": "すべての棚は隠されています。",
       "greeting": {
         "night": "おやすみなさい",
         "morning": "おはようございます",
@@ -12835,7 +12607,6 @@
     "statistics": "統計情報",
     "authors": "著者",
     "series": "シリーズ",
-    "entityManager": "エンティティマネージャー",
     "bulkRename": "一括名前の変更",
     "duplicateBooks": "本を複製",
     "notFound": "見つかりませんでした",
@@ -12900,7 +12671,6 @@
     "system": {
       "file-naming": "ファイル名",
       "book-dock": "Book Dock",
-      "requests": "リクエスト",
       "maintenance": "メンテナンス",
       "audit-log": "監査ログ"
     },
@@ -12913,7 +12683,6 @@
     "smartScopes": "スマートスコープ",
     "collections": "コレクション",
     "missingResources": "不足しているリソース",
-    "bookRequests": "リクエスト",
     "bookRequestDetail": "リクエスト",
     "bookRequestReleases": "リリースを選択",
     "tts": "テキスト読み上げ"

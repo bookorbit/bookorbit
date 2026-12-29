@@ -39,8 +39,7 @@ local EMPTY_OVERRIDE = MARKER .. "\nreturn {}\n"
 
 local BookOrbitMenuPin = {
     done = false,
-    -- Whether BookOrbit's icon belongs in the menu bar; set from the
-    -- plugin's setting before ensure or refresh runs.
+    -- Keep registration and menu order in sync until KOReader restarts.
     tab = true,
 }
 
@@ -181,13 +180,6 @@ function BookOrbitMenuPin.ensure(with_tab)
     if BookOrbitMenuPin.done then return end
     BookOrbitMenuPin.done = true
     if with_tab ~= nil then BookOrbitMenuPin.tab = with_tab end
-    ensureAll()
-end
-
--- Updates both cached orders after the menu bar setting changes.
-function BookOrbitMenuPin.refresh(with_tab)
-    BookOrbitMenuPin.tab = with_tab ~= false
-    BookOrbitMenuPin.done = true
     ensureAll()
 end
 

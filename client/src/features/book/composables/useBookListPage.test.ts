@@ -3,6 +3,7 @@ import { defineComponent, h, ref, shallowRef } from 'vue'
 import { mount } from '@vue/test-utils'
 import type { BookCard, GroupRule, SortSpec } from '@bookorbit/types'
 import { i18n } from '@/i18n'
+import { SHARED_VIEW_SCOPE } from '@/lib/view-scope'
 import { useBookListPage, type BookListPage, type BookListPageOptions } from './useBookListPage'
 
 const mocks = vi.hoisted(() => ({
@@ -16,6 +17,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn<(...args: unknown[]) => void>() }), useRoute: () => ({ params: {}, query: {} }) }))
+
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: { value: false } }),
+}))
 
 vi.mock('./useBookViewWindow', async () => {
   const { computed, ref } = await import('vue')
@@ -119,6 +124,26 @@ vi.mock('@/composables/useInfiniteScrollSentinel', async () => {
   return { useInfiniteScrollSentinel: () => ({ sentinel: ref(null) }) }
 })
 
+function mountSharedPage() {
+  let page!: BookListPage
+  const Host = defineComponent({
+    setup() {
+      page = useBookListPage({
+        viewType: 'statistics',
+        scopeId: shallowRef<typeof SHARED_VIEW_SCOPE>(SHARED_VIEW_SCOPE),
+        listEndpoint: () => '/api/v1/statistics/books/query?lens=missing%3Apages',
+        bucketsEndpoint: () => '/api/v1/statistics/books/jump-buckets?lens=missing%3Apages',
+        listing: () => ({ kind: 'statistics', lens: 'missing:pages' }),
+        collapseScope: () => ({ statisticsPages: true }),
+        backupFilePrefix: 'statistics',
+      })
+      return () => h('div')
+    },
+  })
+  mount(Host, { global: { plugins: [i18n] } })
+  return page
+}
+
 function mountPage(overrides: Partial<BookListPageOptions> = {}) {
   let page!: BookListPage
   const Host = defineComponent({
@@ -128,6 +153,7 @@ function mountPage(overrides: Partial<BookListPageOptions> = {}) {
         scopeId: shallowRef(31),
         listEndpoint: (id) => `/api/v1/genres/${id}/books/query`,
         bucketsEndpoint: (id) => `/api/v1/genres/${id}/books/jump-buckets`,
+        listing: (id) => ({ kind: 'genre', id }),
         collapseScope: () => ({ taxonomyPages: true }),
         backupFilePrefix: 'genre',
         ...overrides,
@@ -204,6 +230,21 @@ describe('useBookListPage', () => {
     expect(JSON.parse(localStorage.getItem('bookorbit:sort:genre:31')!)).toEqual([{ field: 'addedAt', dir: 'desc' }])
   })
 
+  it('remembers a page with no entity id once for every visit, not under a made-up id', async () => {
+    mocks.getEffectivePreference.mockReturnValue(true)
+    const page = mountSharedPage()
+
+    expect(page.scopeId).toBe('shared')
+    expect((mocks.windowOptions!.listEndpoint as (id: string) => string)('shared')).toBe('/api/v1/statistics/books/query?lens=missing%3Apages')
+    expect(mocks.getEffectivePreference).toHaveBeenCalledWith({ statisticsPages: true })
+
+    page.setSortModel([{ field: 'addedAt', dir: 'desc' }])
+    expect(JSON.parse(localStorage.getItem('bookorbit:sort:statistics:shared')!)).toEqual([{ field: 'addedAt', dir: 'desc' }])
+
+    await page.handleCollapseSeriesUpdate(false)
+    expect(mocks.setPreference).toHaveBeenCalledWith({ statisticsPages: true }, false)
+  })
+
   it('clears search and filters for a different entity', () => {
     const page = mountPage()
     page.setSearchQuery('dune')
@@ -233,6 +274,29 @@ describe('useBookListPage', () => {
 
     expect(mocks.reset).toHaveBeenCalledOnce()
     expect(mocks.refreshBuckets).toHaveBeenCalledOnce()
+  })
+
+  it('exports its own books, narrowed and ordered as shown', () => {
+    const scopeId = shallowRef(31)
+    const page = mountPage({ scopeId })
+    const filter = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'title', operator: 'contains', value: 'x' }] } as GroupRule
+
+    expect(page.listing).toEqual({ kind: 'genre', id: 31 })
+    expect(page.metadataExportQuery).toEqual({ filter: undefined, q: undefined, sort: [{ field: 'title', dir: 'asc' }] })
+
+    page.setFilter(filter)
+    page.setSortModel([{ field: 'addedAt', dir: 'desc' }])
+    scopeId.value = 32
+
+    expect(page.listing).toEqual({ kind: 'genre', id: 32 })
+    expect(page.metadataExportQuery).toEqual({ filter, q: undefined, sort: [{ field: 'addedAt', dir: 'desc' }] })
+  })
+
+  it('offers no export of everything while the page has no books to name', () => {
+    const page = mountPage({ listing: () => null })
+
+    expect(page.listing).toBeUndefined()
+    expect(page.metadataExportQuery).toBeUndefined()
   })
 
   it('opens and closes its sheets through setters', () => {

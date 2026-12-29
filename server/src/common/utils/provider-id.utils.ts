@@ -1,3 +1,5 @@
+import { MAX_EXTERNAL_PROVIDER_LINK_LENGTH } from '@bookorbit/types';
+
 /**
  * Storage bound for each provider identifier, mirroring the `book_metadata` column widths.
  * A parsed identifier longer than its column cannot survive: Postgres rejects the write with
@@ -24,6 +26,16 @@ export const PROVIDER_ID_MAX_LENGTHS = {
 } as const;
 
 export type ProviderIdField = keyof typeof PROVIDER_ID_MAX_LENGTHS;
+
+export function normalizeExternalProviderLink(value: unknown): string | null {
+  if (typeof value !== 'string' || !value || value.length > MAX_EXTERNAL_PROVIDER_LINK_LENGTH) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Drops an identifier that cannot fit its column instead of truncating it. A value that overflows

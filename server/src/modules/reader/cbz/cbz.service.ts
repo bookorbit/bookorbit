@@ -4,11 +4,12 @@ import { createReadStream } from 'fs';
 import { mkdtemp, rm, stat } from 'fs/promises';
 import { tmpdir } from 'os';
 import { extname, join } from 'path';
-import { createExtractorFromFile, UnrarError } from 'node-unrar-js';
+import { UnrarError } from 'node-unrar-js';
 import { imageContentTypeFromPath } from '../../../common/image-content-type';
 import { detectComicContainerFormat } from '../../../common/comic-format-detect';
 import { createCbzZipEntryReadStream, readCbzZipIndex, type CbzZipEntry } from '../../../common/cbz-zip-reader';
 import { compareArchiveEntryNames } from '../../../common/archive-entry-sort';
+import { withRarExtractor } from '../../../common/rar';
 import { cb7PagePath, extractCb7ToDisk, removeCb7Extraction } from './cb7-disk-extraction';
 
 import type { RequestUser } from '../../../common/types/request-user';
@@ -216,13 +217,14 @@ export class CbzService implements OnModuleDestroy {
 
     const pages: string[] = [];
     try {
-      const extractor = await createExtractorFromFile({ filepath: filePath });
-      const { fileHeaders } = extractor.getFileList();
-      for (const h of fileHeaders) {
-        if (!h.flags.directory && isImage(h.name) && !isHidden(h.name)) {
-          pages.push(h.name);
+      await withRarExtractor({ filepath: filePath }, (extractor) => {
+        const { fileHeaders } = extractor.getFileList();
+        for (const h of fileHeaders) {
+          if (!h.flags.directory && isImage(h.name) && !isHidden(h.name)) {
+            pages.push(h.name);
+          }
         }
-      }
+      });
     } catch (err) {
       // Some RAR 1.5 archives throw ERAR_BAD_DATA at the end-of-archive
       // marker instead of returning ERAR_END_ARCHIVE. If we already have
@@ -242,15 +244,14 @@ export class CbzService implements OnModuleDestroy {
     const tempDir = await mkdtemp(join(tmpdir(), 'bookorbit-cbr-'));
     this.rarTempDirs.add(tempDir);
     const extractedName = `page${extname(pageName)}`;
-    let found = false;
+    let found: boolean;
     try {
-      const extractor = await createExtractorFromFile({ filepath: filePath, targetPath: tempDir, filenameTransform: () => extractedName });
-      // Pass an array so the extractor stops after the first match and never
-      // hits the malformed end-of-archive marker present in some RAR 1.5 files.
-      const { files } = extractor.extract({ files: [pageName] });
-      for (const file of files) {
-        if (!file.fileHeader.flags.directory) found = true;
-      }
+      found = await withRarExtractor({ filepath: filePath, targetPath: tempDir, filenameTransform: () => extractedName }, (extractor) => {
+        // Pass an array so the extractor stops after the first match and never
+        // hits the malformed end-of-archive marker present in some RAR 1.5 files.
+        const { files } = extractor.extract({ files: [pageName] });
+        return [...files].some((file) => !file.fileHeader.flags.directory);
+      });
     } catch (err) {
       await this.removeRarTempDir(tempDir);
       if (isUnrarError(err)) {

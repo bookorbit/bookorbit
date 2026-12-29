@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, IsUrl, MaxLength, Min, ValidateNested } from 'class-validator';
-import type { BookRequestPairHalfPayload } from '@bookorbit/types';
+import { MAX_BOOK_REQUEST_NARRATOR_LENGTH } from '@bookorbit/types';
+import type { BookRequestPairAudiobookPayload, BookRequestPairHalfPayload } from '@bookorbit/types';
 
 import { BookRequestWorkDto } from './create-book-request.dto';
 
@@ -32,6 +33,13 @@ export class BookRequestPairHalfDto implements BookRequestPairHalfPayload {
   coverUrl?: string;
 }
 
+export class BookRequestPairAudiobookDto extends BookRequestPairHalfDto implements BookRequestPairAudiobookPayload {
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_BOOK_REQUEST_NARRATOR_LENGTH)
+  narrator?: string;
+}
+
 export class CreateBookRequestPairDto extends BookRequestWorkDto {
   @IsOptional()
   @ValidateNested()
@@ -40,6 +48,6 @@ export class CreateBookRequestPairDto extends BookRequestWorkDto {
 
   @IsOptional()
   @ValidateNested()
-  @Type(() => BookRequestPairHalfDto)
-  audiobook?: BookRequestPairHalfDto;
+  @Type(() => BookRequestPairAudiobookDto)
+  audiobook?: BookRequestPairAudiobookDto;
 }

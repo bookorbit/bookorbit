@@ -12,11 +12,13 @@ import {
   Post,
   Put,
   Query,
+  UseInterceptors,
 } from '@nestjs/common';
 
 import { AuditAction, AuditResource } from '@bookorbit/types';
 import type { BookQuery, JumpBucketsQuery } from '@bookorbit/types';
 import { KeyReadSafe } from '../../common/decorators/api-key-policy.decorator';
+import { RequestAbortInterceptor } from '../../common/interceptors/request-abort.interceptor';
 import { MAX_OFFSET_ROWS, isOffsetWithinLimit } from '../../common/constants/pagination.constants';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Auditable } from '../../common/decorators/auditable.decorator';
@@ -117,6 +119,7 @@ export class SmartScopeController {
   }
 
   @Get(':id/books')
+  @UseInterceptors(RequestAbortInterceptor)
   @RequireAppAttest()
   executeSmartScope(
     @Param('id', ParseIntPipe) id: number,
@@ -131,6 +134,7 @@ export class SmartScopeController {
   }
 
   @Post(':id/books/query')
+  @UseInterceptors(RequestAbortInterceptor)
   @KeyReadSafe()
   queryBooks(@Param('id', ParseIntPipe) id: number, @Body(BookQueryPipe) query: BookQuery, @CurrentUser() user: RequestUser) {
     return this.smartScopeService.queryBooks(id, user, query);

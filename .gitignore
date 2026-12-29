@@ -2,6 +2,7 @@ node_modules/
 dist/
 .env
 .env.local
+.bookorbit-session.json
 client/.env
 server/.env
 server/.venv/

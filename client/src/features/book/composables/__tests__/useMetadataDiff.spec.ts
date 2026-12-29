@@ -139,6 +139,28 @@ describe('useMetadataDiff', () => {
     expect(diff.buildPatch().formPatch.authors).toEqual(['Google Author'])
   })
 
+  it('keeps the ID and chosen fields when URL encoding makes the source link too long to save', () => {
+    const sourceUrl = new URL('https://example.test/' + '书'.repeat(300)).href
+    const diff = setup({ provider: 'douban', providerId: '42', title: 'First', sourceUrl })
+    diff.setField('title', 'use')
+    expect(diff.buildPatch().formPatch).toEqual({ title: 'First', externalProviderIds: { douban: '42' } })
+  })
+
+  it('never pairs an external record ID with a link from another result', () => {
+    const active = ref<MetadataCandidate | null>({ provider: 'douban', providerId: '42', title: 'First', sourceUrl: 'https://example.test/42' })
+    const diff = setup(active)
+    diff.setField('title', 'use')
+    expect(diff.buildPatch().formPatch).toMatchObject({
+      externalProviderIds: { douban: '42' },
+      externalProviderLinks: { douban: 'https://example.test/42' },
+    })
+    active.value = { provider: 'douban', providerId: '43', title: 'Second', pageCount: 412 }
+    diff.setField('pageCount', 'use')
+    const { formPatch } = diff.buildPatch()
+    expect(formPatch.externalProviderIds).toEqual({ douban: '43' })
+    expect(formPatch.externalProviderLinks?.douban).toBeUndefined()
+  })
+
   it('keeps picks from two results of the same provider apart', () => {
     const second: MetadataCandidate = { provider: 'google', providerId: 'g2', title: 'Second Edition', pageCount: 412 }
     const active = ref<MetadataCandidate | null>(google)

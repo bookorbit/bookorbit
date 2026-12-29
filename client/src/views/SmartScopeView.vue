@@ -21,6 +21,7 @@ import { useBookListPage } from '@/features/book/composables/useBookListPage'
 import { DEFAULT_SORT } from '@/features/book/lib/sort-defaults'
 import SmartScopeEditorPanel from '@/features/smart-scope/components/SmartScopeEditorPanel.vue'
 import ShareSmartScopeDialog from '@/features/smart-scope/components/ShareSmartScopeDialog.vue'
+import { useSmartScopeListRefresh } from '@/features/smart-scope/composables/useSmartScopeListRefresh'
 import { useSmartScopes } from '@/features/smart-scope/composables/useSmartScopes'
 import { useSmartScopeKoboSync } from '@/features/smart-scope/composables/useSmartScopeKoboSync'
 import { usePageTitle } from '@/composables/usePageTitle'
@@ -46,12 +47,15 @@ const page = useBookListPage({
   scopeId: smartScopeId,
   listEndpoint: (id) => `/api/v1/smart-scopes/${id}/books/query`,
   bucketsEndpoint: (id) => `/api/v1/smart-scopes/${id}/books/jump-buckets`,
+  listing: (id) => ({ kind: 'smartScope', id }),
   defaultSort: scopeDefaultSort,
   collapseScope: (id) => ({ smartScopeId: id }),
   coverAspectRatio,
   enabled: scopeQueryReady,
   backupFilePrefix: 'smart-scope',
 })
+
+useSmartScopeListRefresh(smartScope, () => page.reload())
 
 const smartScopeLoadError = computed(() => smartScopesError.value ?? page.booksError)
 

@@ -1,10 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { NOTIFICATION_TYPE_META, NotificationType, Permission, isNotificationAllowed, resolveNotificationLevel } from '@bookorbit/types';
-import type { NotificationItem, NotificationPreferences } from '@bookorbit/types';
+import type { ChannelFacts, ChannelOnlyEvent, NotificationItem, NotificationPreferences } from '@bookorbit/types';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 
+import { ChannelDispatcher } from './channels/channel-dispatcher.service';
 import { NotificationGateway } from './notification.gateway';
-import { NotificationRepository } from './notification.repository';
+import { NotificationRepository, type NotificationClearFilter } from './notification.repository';
 import type { NewNotification } from '../../db/schema';
 
 export type NotificationScope =
@@ -35,9 +36,19 @@ export interface NotifyPayload {
   title: string;
   message?: string;
   actionUrl?: string;
+  /** A link of their own for single people, who otherwise get `actionUrl`. */
+  actionUrlFor?: ReadonlyMap<number, string>;
+  /** The link for a shared channel, which nobody in particular reads. Falls back to `actionUrl`. */
+  sharedActionUrl?: string;
+  /** Whose own doing this is. The bell still tells them; their personal channels stay quiet. */
+  causedByUserId?: number;
   meta?: Record<string, unknown>;
+  /** What a notification channel may say about it. Never stored with the bell's row, and never returned by its API. */
+  facts?: ChannelFacts;
   scope: NotificationScope;
 }
+
+export type ChannelOnlyPayload = Pick<NotifyPayload, 'facts' | 'scope' | 'actionUrl' | 'causedByUserId'>;
 
 @Injectable()
 export class NotificationService {
@@ -46,13 +57,21 @@ export class NotificationService {
   constructor(
     private readonly repo: NotificationRepository,
     private readonly gateway: NotificationGateway,
+    private readonly channels: ChannelDispatcher,
   ) {}
+
+  /** For what the bell never shows: nobody gets a notification, and nothing is counted as unread. */
+  tellChannels(event: ChannelOnlyEvent, payload: ChannelOnlyPayload): void {
+    this.channels.dispatch({ ...payload, event });
+  }
 
   async notify(payload: NotifyPayload): Promise<void> {
     const event = 'notification.notify';
     const scopeLabel = this.formatScope(payload.scope);
     this.logger.log(`[${event}] [start] type=${payload.type} ${scopeLabel} - notification dispatch started`);
     const startedAt = Date.now();
+    // Before anything is said about the bell: a channel hears of an event also when the bell is off.
+    this.channels.dispatch({ ...payload, event: payload.type });
 
     try {
       const targetUserIds = await this.resolveUserIds(payload.scope);
@@ -79,7 +98,7 @@ export class NotificationService {
         type: payload.type,
         title: payload.title,
         message: payload.message ?? null,
-        actionUrl: payload.actionUrl ?? null,
+        actionUrl: payload.actionUrlFor?.get(userId) ?? payload.actionUrl ?? null,
         meta: payload.meta ?? null,
         groupKey,
       }));
@@ -110,8 +129,8 @@ export class NotificationService {
     }
   }
 
-  async list(userId: number, limit: number, offset: number) {
-    const { items, total } = await this.repo.findByUser(userId, limit, offset);
+  async list(userId: number, limit: number, offset: number, needsAttention = false) {
+    const { items, total } = await this.repo.findByUser(userId, limit, offset, needsAttention);
     return { items: items.map((n) => this.toItem(n)), total };
   }
 
@@ -142,8 +161,14 @@ export class NotificationService {
     return deleted;
   }
 
-  async clearAll(userId: number): Promise<void> {
-    await this.repo.deleteAllForUser(userId);
+  async clearAll(userId: number, filter: NotificationClearFilter = {}): Promise<void> {
+    await this.repo.deleteAllForUser(userId, filter);
+    // Open tabs empty themselves on `cleared`, so a partial clear asks them to reload instead.
+    if (filter.readOnly || filter.updatedThrough) {
+      this.gateway.emitCountUpdate(userId, await this.repo.countUnread(userId));
+      this.gateway.emitRefresh(userId);
+      return;
+    }
     this.gateway.emitCountUpdate(userId, 0);
     this.gateway.emitCleared(userId);
   }

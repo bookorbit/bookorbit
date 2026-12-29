@@ -12,6 +12,7 @@ import { handleRadioGroupKeydown } from '@/lib/roving-index'
 import FilterDateValue from './FilterDateValue.vue'
 import FilterListValues from './FilterListValues.vue'
 import FilterNumberValue from './FilterNumberValue.vue'
+import FilterOptionValue from './FilterOptionValue.vue'
 import { choiceRow, fieldInput, ghostButton, iconButton, primaryButton, radioMark, unitText } from './filter-styles'
 
 /**
@@ -218,6 +219,7 @@ function handleDone() {
       </div>
       <FilterDateValue v-else-if="kind === 'date'" :rule="rule" @update:rule="update" />
       <FilterNumberValue v-else-if="kind === 'number'" :rule="rule" @update:rule="update" />
+      <FilterOptionValue v-else-if="kind === 'option'" :rule="rule" @update:rule="update" />
       <input
         v-else
         :value="typeof rule.value === 'string' || typeof rule.value === 'number' ? rule.value : ''"

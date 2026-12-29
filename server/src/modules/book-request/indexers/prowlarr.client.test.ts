@@ -167,6 +167,59 @@ describe('ProwlarrClient', () => {
     await expect(new ProwlarrClient().indexers(connection)).resolves.toEqual([expect.objectContaining({ categories: { ebook: [], audiobook: [] } })]);
   });
 
+  describe('audiobooks an indexer splits by language', () => {
+    async function audiobookCategories(categories: unknown[]): Promise<number[]> {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify([{ id: 4, name: 'Split source', protocol: 'usenet', enable: true, capabilities: { categories } }])),
+      );
+      return (await new ProwlarrClient().indexers(connection))[0].categories.audiobook;
+    }
+
+    const audio = {
+      id: 3000,
+      name: 'Audio',
+      subCategories: [
+        { id: 3030, name: 'Audio/Audiobook' },
+        { id: 3050, name: 'Audio/Other' },
+      ],
+    };
+
+    it('searches the custom category Prowlarr publishes beside 3030', async () => {
+      await expect(
+        audiobookCategories([
+          audio,
+          { id: 103000, name: 'Audio' },
+          { id: 103030, name: 'Audio/Audiobook' },
+          { id: 103040, name: 'Audio/Lossless' },
+          { id: 103130, name: 'Audio/Audiobook - DE' },
+          { id: 103140, name: 'Audio/Lossless - DE' },
+        ]),
+      ).resolves.toEqual([3030, 103130]);
+    });
+
+    it('leaves out a tracker category outside the Audio range, which Prowlarr already maps to 3030', async () => {
+      await expect(audiobookCategories([audio, { id: 100013, name: 'AudioBooks' }, { id: 100039, name: 'Audiobooks - Crime' }])).resolves.toEqual([
+        3030,
+      ]);
+    });
+
+    it('keeps the parent category alone because it already reaches every split', async () => {
+      await expect(
+        audiobookCategories([
+          { id: 3000, name: 'Audio' },
+          { id: 103130, name: 'Audio/Audiobook - DE' },
+        ]),
+      ).resolves.toEqual([3000]);
+    });
+
+    it('bounds how many it takes and ignores one without a name', async () => {
+      const splits = Array.from({ length: 60 }, (_, index) => ({ id: 103100 + index, name: `Audio/Audiobook - ${index}` }));
+      const found = await audiobookCategories([audio, { id: 103099 }, ...splits]);
+      expect(found).toHaveLength(30);
+      expect(found.slice(0, 2)).toEqual([3030, 103100]);
+    });
+  });
+
   it('searches without a category when Prowlarr advertises no compatible book category', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(

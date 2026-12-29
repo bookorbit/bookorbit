@@ -128,6 +128,7 @@ export class BookConsolidationService {
     if (fieldSources.get('authors') === s) await this.repository.replaceAuthors(tx, k, s);
     if (fieldSources.get('narrators') === s) await this.repository.replaceNarrators(tx, k, s);
     if (fieldSources.get('series') === s) await this.repository.replaceSeries(tx, k, s);
+    await this.repository.syncIssueOrderDate(tx, k);
     if (!targetFacts.lockedFields.has('genres')) await this.repository.uniteGenres(tx, k, s, input.excludeGenreIds ?? []);
     if (!targetFacts.lockedFields.has('tags')) await this.repository.uniteTags(tx, k, s, input.excludeTagIds ?? []);
     await this.repository.fillBookLevelRows(tx, k, s, { communityRatingLocked: targetFacts.lockedFields.has('communityRating') });
@@ -247,6 +248,7 @@ export class BookConsolidationService {
       if (fieldSources.get(field) !== source.bookId) continue;
       const spec = BOOK_MERGE_FIELD_SPECS[field];
       for (const column of spec.columns) values[column] = from[column] ?? null;
+      for (const column of spec.carries ?? []) if (from[column] !== undefined) values[column] = from[column];
       for (const lock of spec.locks) if (source.lockedFields.has(lock)) locks.add(lock);
     }
     if (sourceOwnsAudio) {

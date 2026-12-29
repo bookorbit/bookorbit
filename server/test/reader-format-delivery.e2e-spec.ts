@@ -290,7 +290,7 @@ describe('Reader format delivery (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =>
       });
       expect(chapterResponse.statusCode).toBe(200);
       expect(chapterResponse.headers['content-type']).toContain('application/xhtml+xml');
-      expect(chapterResponse.headers['cache-control']).toBe('public, max-age=3600');
+      expect(chapterResponse.headers['cache-control']).toBe('private, max-age=3600');
       expect(chapterResponse.body).toContain('id="intro"');
 
       const stylesheetResponse = await ctx.app.inject({
@@ -301,7 +301,7 @@ describe('Reader format delivery (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =>
       expect(stylesheetResponse.statusCode).toBe(200);
       expect(stylesheetResponse.headers['content-type']).toContain('text/css');
       expect(stylesheetResponse.headers['content-length']).toBe(String(Buffer.byteLength(EPUB_STYLESHEET)));
-      expect(stylesheetResponse.headers['cache-control']).toBe('public, max-age=3600');
+      expect(stylesheetResponse.headers['cache-control']).toBe('private, max-age=3600');
       expect(stylesheetResponse.body).toBe(EPUB_STYLESHEET);
 
       const optionalFileResponse = await ctx.app.inject({

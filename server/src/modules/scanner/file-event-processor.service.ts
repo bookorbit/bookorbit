@@ -1,7 +1,8 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { readdir, stat } from 'fs/promises';
+import { stat } from 'fs/promises';
 import type { BigIntStats } from 'fs';
-import { dirname, join, relative } from 'path';
+import { dirname, relative } from 'path';
+import { buildPathExcludeMatcher, walkDirectoryTree, type PathExcludeMatcher } from '../../common/fs-walk.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { pathsReferToSameEntry } from '../../common/utils/path-identity.utils';
 import { selectPrimaryFile } from '../../common/utils/primary-file-selection.utils';
@@ -10,13 +11,15 @@ import { BookConsolidationService } from '../book-consolidation/book-consolidati
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 import { CoverSlotReconciler } from '../metadata/cover-slot-reconciler.service';
 import { classifyFile, DEFAULT_FORMAT_PRIORITY } from './lib/classify';
+import { computeFileHash } from './lib/hash';
+import { isRecordedFile } from './lib/recorded-file';
 import { ScannerRepository } from './scanner.repository';
 import { inspectEpubMediaOverlayFields } from '../reader/epub/epub-media-overlay-capability';
 
 export type FileEventResult =
   | { type: 'book-missing'; libraryId: number; bookIds: number[] }
   | { type: 'book-restored'; libraryId: number; bookIds: number[] }
-  | { type: 'book-moved'; libraryId: number; bookIds: number[] }
+  | { type: 'book-moved'; libraryId: number; bookIds: number[]; previousRelPaths?: ReadonlyMap<number, string | null> }
   | { type: 'book-transferred'; fromLibraryId: number; toLibraryId: number; bookIds: number[] }
   | { type: 'scan-required'; scope: 'file' | 'directory' }
   | { type: 'noop' };
@@ -45,7 +48,7 @@ export class FileEventProcessorService {
     });
   }
 
-  async handleUnlink(absolutePath: string, scopeLibraryId?: number): Promise<FileEventResult> {
+  async handleUnlink(absolutePath: string, scopeLibraryId?: number, excludePath?: PathExcludeMatcher): Promise<FileEventResult> {
     const row = await this.scannerRepo.findBookFileByAbsolutePath(absolutePath, scopeLibraryId);
     if (!row) return { type: 'noop' };
 
@@ -69,7 +72,7 @@ export class FileEventProcessorService {
     const allFiles = await this.scannerRepo.findBookFilesByBookId(file.bookId);
     const remaining = allFiles.filter((f) => f.id !== file.id);
     const remainingContent = remaining
-      .filter((f) => f.role === 'content')
+      .filter((f) => f.role === 'content' && !excludePath?.(f.absolutePath))
       .map((f) => ({
         id: f.id,
         format: f.format,
@@ -82,7 +85,7 @@ export class FileEventProcessorService {
       // If the file was truly deleted (not renamed), the next full scan will prune it.
       await this.scannerRepo.updateBookPrimaryFile(file.bookId, null);
       await this.scannerRepo.markBooksAsMissing([file.bookId]);
-      const moved = await this.tryResolveDuplicateMove(file.bookId, file.id);
+      const moved = await this.tryResolveDuplicateMove(file.bookId, file.id, excludePath);
       if (moved) return moved;
       this.logger.log(
         `[scanner.file_event.unlink] [end] libraryId=${rowLibraryId} bookId=${file.bookId} path="${sanitizeLogValue(absolutePath)}" action=mark_missing_selected_removed - selected content file removed`,
@@ -103,8 +106,8 @@ export class FileEventProcessorService {
     return { type: 'book-restored', libraryId: rowLibraryId, bookIds: [file.bookId] };
   }
 
-  async handleUnlinkDir(absolutePath: string, scopeLibraryId?: number): Promise<FileEventResult> {
-    const matched = await this.scannerRepo.findBooksByFolderPath(absolutePath, scopeLibraryId);
+  async handleUnlinkDir(absolutePath: string, scopeLibraryId?: number, excludePath?: PathExcludeMatcher): Promise<FileEventResult> {
+    const matched = (await this.scannerRepo.findBooksByFolderPath(absolutePath, scopeLibraryId)).filter((book) => !excludePath?.(book.folderPath));
     if (matched.length === 0) return { type: 'noop' };
 
     const bookIds = matched.map((b) => b.id);
@@ -118,11 +121,11 @@ export class FileEventProcessorService {
     return { type: 'book-missing', libraryId: matchedLibraryId, bookIds };
   }
 
-  async handleCreate(absolutePath: string, scopeLibraryId?: number): Promise<FileEventResult> {
+  async handleCreate(absolutePath: string, scopeLibraryId?: number, excludePath?: PathExcludeMatcher): Promise<FileEventResult> {
     const fileStat = await stat(absolutePath, { bigint: true }).catch(() => null);
     if (!fileStat) return { type: 'noop' };
 
-    if (fileStat.isDirectory()) return this.handleCreateDir(absolutePath, scopeLibraryId);
+    if (fileStat.isDirectory()) return this.handleCreateDir(absolutePath, scopeLibraryId, excludePath);
 
     const { role, format } = classifyFile(absolutePath);
     if (role === 'cover') return this.handleFolderImageChange(absolutePath, scopeLibraryId);
@@ -139,7 +142,7 @@ export class FileEventProcessorService {
           relPath: currentRelPath,
           ...(await this.inspectMediaOverlayFields(absolutePath, format)),
         });
-        await this.refreshPrimaryFile(ownBook.id, existing.libraryId);
+        await this.refreshPrimaryFile(ownBook.id, existing.libraryId, excludePath);
         await this.scannerRepo.markBooksAsPresent([ownBook.id]);
         this.logger.log(
           `[scanner.file_event.create] [end] libraryId=${existing.libraryId} bookId=${ownBook.id} path="${sanitizeLogValue(absolutePath)}" action=restore_own_book - own book restored`,
@@ -164,7 +167,7 @@ export class FileEventProcessorService {
         relPath: currentRelPath,
         ...(await this.inspectMediaOverlayFields(absolutePath, format)),
       });
-      await this.refreshPrimaryFile(book.id, book.libraryId);
+      await this.refreshPrimaryFile(book.id, book.libraryId, excludePath);
       await this.scannerRepo.markBooksAsPresent([book.id]);
       this.logger.log(
         `[scanner.file_event.create] [end] libraryId=${book.libraryId} bookId=${book.id} path="${sanitizeLogValue(absolutePath)}" action=restore_existing_file - book restored`,
@@ -178,18 +181,25 @@ export class FileEventProcessorService {
       (await this.scannerRepo.findMissingBookByFolderPath(absolutePath, scopeLibraryId));
     if (book) {
       const libraryFolderPath = await this.scannerRepo.findLibraryFolderPath(book.libraryFolderId);
-      await this.scannerRepo.createBookFile({
-        bookId: book.id,
-        libraryFolderId: book.libraryFolderId,
-        absolutePath,
-        relPath: libraryFolderPath ? relative(libraryFolderPath, absolutePath) : undefined,
-        ...this.statToFileInfo(fileStat),
-        format,
-        role: 'content',
-        ...(await this.inspectMediaOverlayFields(absolutePath, format)),
-      });
+      try {
+        await this.scannerRepo.createBookFile({
+          bookId: book.id,
+          libraryFolderId: book.libraryFolderId,
+          absolutePath,
+          relPath: libraryFolderPath ? relative(libraryFolderPath, absolutePath) : undefined,
+          ...this.statToFileInfo(fileStat),
+          fileHash: await computeFileHash(absolutePath),
+          format,
+          role: 'content',
+          ...(await this.inspectMediaOverlayFields(absolutePath, format)),
+        });
+      } catch (err) {
+        // The folder's own event can move a record onto this path first; a scan then settles the book.
+        if (!(await this.scannerRepo.findBookFileByAbsolutePath(absolutePath))) throw err;
+        return { type: 'scan-required', scope: 'file' };
+      }
 
-      await this.refreshPrimaryFile(book.id, book.libraryId);
+      await this.refreshPrimaryFile(book.id, book.libraryId, excludePath);
       await this.scannerRepo.markBooksAsPresent([book.id]);
       this.logger.log(
         `[scanner.file_event.create] [end] libraryId=${book.libraryId} bookId=${book.id} path="${sanitizeLogValue(absolutePath)}" action=restore_new_file_row - book restored`,
@@ -217,7 +227,7 @@ export class FileEventProcessorService {
             role: 'content',
             ...(await this.inspectMediaOverlayFields(absolutePath, format)),
           });
-          await this.refreshPrimaryFile(ownBook.id, ownBook.libraryId);
+          await this.refreshPrimaryFile(ownBook.id, ownBook.libraryId, excludePath);
           await this.scannerRepo.markBooksAsPresent([ownBook.id]);
           this.logger.log(
             `[scanner.file_event.create] [end] libraryId=${ownBook.libraryId} bookId=${ownBook.id} path="${sanitizeLogValue(absolutePath)}" action=restore_own_book_by_path - own book restored by path match`,
@@ -257,31 +267,25 @@ export class FileEventProcessorService {
         return [];
       }
 
-      // Cache settings per library to avoid repeated DB lookups
-      const settingsCache = new Map<number, { formatPriority: string[] }>();
-
+      const settingsCache = new Map<number, { formatPriority: string[]; excludePatterns: string[] }>();
+      const matchers = new Map<number, PathExcludeMatcher>();
       const results: FileEventResult[] = [];
-
-      // Batch processing - group by library for potential future optimization
       for (const book of missing) {
-        if (!settingsCache.has(book.libraryId)) {
+        let cached = settingsCache.get(book.libraryId);
+        if (!cached) {
           const settings = await this.scannerRepo.findLibrarySettings(book.libraryId);
-          settingsCache.set(book.libraryId, {
-            formatPriority: settings?.formatPriority ?? DEFAULT_FORMAT_PRIORITY,
-          });
+          cached = { formatPriority: settings?.formatPriority ?? DEFAULT_FORMAT_PRIORITY, excludePatterns: settings?.excludePatterns ?? [] };
+          settingsCache.set(book.libraryId, cached);
         }
-        const cached = settingsCache.get(book.libraryId)!;
+        let excludePath = matchers.get(book.libraryFolderId);
+        if (!excludePath) {
+          excludePath = buildPathExcludeMatcher(book.libraryFolderPath, cached.excludePatterns);
+          matchers.set(book.libraryFolderId, excludePath);
+        }
+        if (excludePath(book.folderPath)) continue;
         const result =
-          (await this.tryResolveDuplicateMove(book.id)) ??
-          (await this.tryRestoreBook(
-            book as {
-              id: number;
-              libraryId: number;
-              libraryFolderId: number;
-              folderPath: string;
-            },
-            cached.formatPriority,
-          ));
+          (await this.tryResolveDuplicateMove(book.id, undefined, excludePath)) ??
+          (await this.tryRestoreBook(book, cached.formatPriority, excludePath));
         if (result.type !== 'noop') results.push(result);
       }
 
@@ -300,16 +304,12 @@ export class FileEventProcessorService {
   }
 
   private async tryRestoreBook(
-    book: {
-      id: number;
-      libraryId: number;
-      libraryFolderId: number;
-      folderPath: string;
-    },
+    book: { id: number; libraryId: number },
     cachedFormatPriority?: string[],
+    excludePath?: PathExcludeMatcher,
   ): Promise<FileEventResult> {
     const files = (await this.scannerRepo.findBookFilesByBookId(book.id))
-      .filter((f) => f.role === 'content')
+      .filter((f) => f.role === 'content' && !excludePath?.(f.absolutePath))
       .map((f) => ({
         id: f.id,
         absolutePath: f.absolutePath,
@@ -349,7 +349,7 @@ export class FileEventProcessorService {
     return { type: 'book-restored', libraryId: book.libraryId, bookIds: [book.id] };
   }
 
-  private async tryResolveDuplicateMove(bookId: number, preferredFileId?: number): Promise<FileEventResult | null> {
+  private async tryResolveDuplicateMove(bookId: number, preferredFileId?: number, excludePath?: PathExcludeMatcher): Promise<FileEventResult | null> {
     const sourceBook = await this.scannerRepo.findBookById(bookId);
     if (!sourceBook || sourceBook.status !== 'missing') return null;
 
@@ -357,7 +357,7 @@ export class FileEventProcessorService {
     if (!sourceUpdatedAt) return null;
 
     const sourceFiles = (await this.scannerRepo.findBookFilesByBookId(bookId))
-      .filter((file) => file.role === 'content' && file.fileHash && file.relPath)
+      .filter((file) => file.role === 'content' && file.fileHash && file.relPath && !excludePath?.(file.absolutePath))
       .sort((a, b) => Number(b.id === preferredFileId) - Number(a.id === preferredFileId));
 
     for (const sourceFile of sourceFiles) {
@@ -450,14 +450,29 @@ export class FileEventProcessorService {
       }
     }
 
+    // Inside one book folder the inode is taken on its own, so a file edited as it was renamed keeps its record.
+    const found = { absolutePath: newAbsolutePath, sizeBytes: Number(fileStat.size), mtime: fileStat.mtime };
+    if (newFolderPath !== oldFolderPath && !(await isRecordedFile(file, found, computeFileHash))) {
+      this.logger.log(
+        `[scanner.file_event.move] [end] libraryId=${rowLibraryId} bookId=${file.bookId} from="${sanitizeLogValue(file.absolutePath)}" to="${sanitizeLogValue(newAbsolutePath)}" action=skip_reused_inode - same inode but not the same file`,
+      );
+      return { type: 'noop' };
+    }
+
     const { format } = classifyFile(newAbsolutePath);
-    await this.scannerRepo.updateBookFile(file.id, {
-      absolutePath: newAbsolutePath,
-      relPath: relative(libraryFolderPath, newAbsolutePath),
-      ...this.statToFileInfo(fileStat),
-      format,
-      ...(await this.inspectMediaOverlayFields(newAbsolutePath, format)),
-    });
+    try {
+      await this.scannerRepo.updateBookFile(file.id, {
+        absolutePath: newAbsolutePath,
+        relPath: relative(libraryFolderPath, newAbsolutePath),
+        ...this.statToFileInfo(fileStat),
+        format,
+        ...(await this.inspectMediaOverlayFields(newAbsolutePath, format)),
+      });
+    } catch (err) {
+      // The file's own event can record this path while its folder's event is still moving a record onto it.
+      if (!(await this.scannerRepo.findBookFileByAbsolutePath(newAbsolutePath))) throw err;
+      return { type: 'noop' };
+    }
 
     if (newFolderPath !== oldFolderPath) {
       await this.scannerRepo.updateBookFolderPath(file.bookId, newFolderPath);
@@ -467,7 +482,7 @@ export class FileEventProcessorService {
     this.logger.log(
       `[scanner.file_event.move] [end] libraryId=${rowLibraryId} bookId=${file.bookId} from="${sanitizeLogValue(file.absolutePath)}" to="${sanitizeLogValue(newAbsolutePath)}" - moved file detected`,
     );
-    return { type: 'book-moved', libraryId: rowLibraryId, bookIds: [file.bookId] };
+    return { type: 'book-moved', libraryId: rowLibraryId, bookIds: [file.bookId], previousRelPaths: new Map([[file.bookId, file.relPath]]) };
   }
 
   private statToFileInfo(s: FsStat): { ino: bigint; sizeBytes: number; mtime: Date } {
@@ -497,53 +512,60 @@ export class FileEventProcessorService {
     return Number.isFinite(timestamp) ? timestamp : null;
   }
 
-  private async detectMovedBooksInDir(dirPath: string, scopeLibraryId?: number): Promise<FileEventResult> {
-    const entries = await readdir(dirPath, { recursive: true, withFileTypes: true }).catch(() => null);
-    if (!entries) return { type: 'scan-required', scope: 'directory' };
-
+  private async detectMovedBooksInDir(dirPath: string, scopeLibraryId?: number, excludePath?: PathExcludeMatcher): Promise<FileEventResult> {
     const movedBookIds: number[] = [];
-    let detectedLibraryId: number | null = null;
-    let contentFound = false;
-    let scanRequired = false;
+    const previousRelPaths = new Map<number, string | null>();
+    const scan: { libraryId?: number; contentFound: boolean; required: boolean } = { contentFound: false, required: false };
     const knownBooks = await this.scannerRepo.findBooksByFolderPath(dirPath, scopeLibraryId);
     const knownFiles = await this.scannerRepo.findBookFilesByBookIds(knownBooks.map((book) => book.id));
     const knownFileByPath = new Map(knownFiles.map((file) => [file.absolutePath, file]));
 
-    for (const entry of entries) {
-      if (!entry.isFile()) continue;
-      const fullPath = join(entry.parentPath ?? dirPath, entry.name);
-      const { role } = classifyFile(fullPath);
-      if (role !== 'content') continue;
-      contentFound = true;
+    // Move detection mutates ownership by inode, so process directories in sequence.
+    try {
+      await walkDirectoryTree(dirPath, {
+        excludePath,
+        concurrencyLimit: 1,
+        visit: async ({ filePaths }) => {
+          for (const fullPath of filePaths) {
+            const { role } = classifyFile(fullPath);
+            if (role !== 'content') continue;
+            scan.contentFound = true;
 
-      const s = await stat(fullPath, { bigint: true }).catch(() => null);
-      if (!s) {
-        scanRequired = true;
-        continue;
-      }
+            const s = await stat(fullPath, { bigint: true }).catch(() => null);
+            if (!s) {
+              scan.required = true;
+              continue;
+            }
 
-      const existing = knownFileByPath.get(fullPath);
-      if (existing) {
-        if (!this.fileStateMatches(existing, s)) scanRequired = true;
-        continue;
-      }
+            const existing = knownFileByPath.get(fullPath);
+            if (existing) {
+              if (!this.fileStateMatches(existing, s)) scan.required = true;
+              continue;
+            }
 
-      const result = await this.detectMovedFile(fullPath, s, scopeLibraryId);
-      if (result.type === 'book-moved') {
-        movedBookIds.push(...result.bookIds);
-        detectedLibraryId = result.libraryId;
-      } else if (result.type === 'noop') {
-        scanRequired = true;
-      }
+            const result = await this.detectMovedFile(fullPath, s, scopeLibraryId);
+            if (result.type === 'book-moved') {
+              movedBookIds.push(...result.bookIds);
+              for (const [bookId, relPath] of result.previousRelPaths ?? []) previousRelPaths.set(bookId, relPath);
+              scan.libraryId = result.libraryId;
+            } else if (result.type === 'noop') {
+              scan.required = true;
+            }
+          }
+        },
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return { type: 'scan-required', scope: 'directory' };
     }
 
-    if (movedBookIds.length === 0 || !detectedLibraryId) {
-      return !contentFound || scanRequired ? { type: 'scan-required', scope: 'directory' } : { type: 'noop' };
+    if (movedBookIds.length === 0 || !scan.libraryId) {
+      return !scan.contentFound || scan.required ? { type: 'scan-required', scope: 'directory' } : { type: 'noop' };
     }
     this.logger.log(
-      `[scanner.file_event.move_dir] [end] libraryId=${detectedLibraryId} dirPath="${sanitizeLogValue(dirPath)}" movedCount=${movedBookIds.length} - moved books detected in directory`,
+      `[scanner.file_event.move_dir] [end] libraryId=${scan.libraryId} dirPath="${sanitizeLogValue(dirPath)}" movedCount=${movedBookIds.length} - moved books detected in directory`,
     );
-    return { type: 'book-moved', libraryId: detectedLibraryId, bookIds: movedBookIds };
+    return { type: 'book-moved', libraryId: scan.libraryId, bookIds: movedBookIds, previousRelPaths };
   }
 
   private pickPrimaryFile<T extends { id: number; format: string | null; sizeBytes: number | null; mediaOverlayAvailable?: boolean | null }>(
@@ -555,9 +577,9 @@ export class FileEventProcessorService {
     });
   }
 
-  private async refreshPrimaryFile(bookId: number, libraryId: number): Promise<void> {
+  private async refreshPrimaryFile(bookId: number, libraryId: number, excludePath?: PathExcludeMatcher): Promise<void> {
     const files = (await this.scannerRepo.findBookFilesByBookId(bookId))
-      .filter((f) => f.role === 'content')
+      .filter((f) => f.role === 'content' && !excludePath?.(f.absolutePath))
       .map((f) => ({
         id: f.id,
         format: f.format,
@@ -570,21 +592,15 @@ export class FileEventProcessorService {
     await this.scannerRepo.updateBookPrimaryFile(bookId, winner?.id ?? null);
   }
 
-  private async handleCreateDir(absolutePath: string, scopeLibraryId?: number): Promise<FileEventResult> {
+  private async handleCreateDir(absolutePath: string, scopeLibraryId?: number, excludePath?: PathExcludeMatcher): Promise<FileEventResult> {
     const missingBooks = await this.scannerRepo.findMissingBooksByFolderPath(absolutePath, scopeLibraryId);
     if (missingBooks.length > 0) {
       const restoredIds: number[] = [];
       const matchedLibraryId = missingBooks[0].libraryId;
 
       for (const book of missingBooks) {
-        const result = await this.tryRestoreBook(
-          book as {
-            id: number;
-            libraryId: number;
-            libraryFolderId: number;
-            folderPath: string;
-          },
-        );
+        if (excludePath?.(book.folderPath)) continue;
+        const result = await this.tryRestoreBook(book, undefined, excludePath);
         if (result.type !== 'noop') restoredIds.push(book.id);
       }
 
@@ -596,6 +612,6 @@ export class FileEventProcessorService {
       }
     }
 
-    return this.detectMovedBooksInDir(absolutePath, scopeLibraryId);
+    return this.detectMovedBooksInDir(absolutePath, scopeLibraryId, excludePath);
   }
 }

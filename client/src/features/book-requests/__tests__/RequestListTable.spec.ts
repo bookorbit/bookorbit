@@ -28,6 +28,7 @@ function request(overrides: Partial<BookRequestItem> = {}): BookRequestItem {
     mediaKind: 'audiobook',
     status: 'available',
     preferredFormats: [],
+    narrator: null,
     note: null,
     targetLibraryId: 1,
     targetLibraryName: 'Audiobooks',

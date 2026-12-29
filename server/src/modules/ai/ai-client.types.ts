@@ -44,6 +44,11 @@ export interface AiRequest {
   effort?: AiEffort;
   jobId?: string;
   signal?: AbortSignal;
+  /**
+   * Called each time the request is about to go out, after its wait for the connection; throwing ends
+   * the request with that error and nothing is sent. A streamed answer does not call it.
+   */
+  beforeSend?: () => Promise<void>;
   /** The choice a job started with, so a slot changed mid-job does not move it. */
   use?: AiSlotChoice;
   /** The reader the request is for, recorded in the ledger for per-reader caps. */

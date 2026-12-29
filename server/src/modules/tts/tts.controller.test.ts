@@ -11,7 +11,7 @@ import type { RequestUser } from '../../common/types/request-user';
 const USER: RequestUser = { id: 42, isSuperuser: false, permissions: [], username: 'alice' };
 
 const mockTtsService = {
-  synthesize: vi.fn().mockResolvedValue(Buffer.from('audio')),
+  synthesize: vi.fn().mockResolvedValue({ buffer: Buffer.from('audio'), format: 'mp3' }),
   synthesizeCaptioned: vi.fn().mockResolvedValue({ audio: '', format: 'mp3', words: [] }),
   previewVoice: vi.fn().mockResolvedValue(Buffer.from('preview')),
   getVoices: vi.fn().mockResolvedValue([]),
@@ -78,6 +78,18 @@ describe('TtsController', () => {
       expect(reply.header).toHaveBeenCalledWith('Content-Type', 'audio/mpeg');
       expect(reply.send).toHaveBeenCalledWith(Buffer.from('audio'));
       expect(reply.raw.listenerCount('close')).toBe(0);
+    });
+
+    it.each([
+      ['aac', 'audio/aac'],
+      ['mp3', 'audio/mpeg'],
+    ])('announces %s audio as what it is when AAC was asked for', async (sent, contentType) => {
+      mockTtsService.synthesize.mockResolvedValueOnce({ buffer: Buffer.from('audio'), format: sent });
+      const reply = makeReply();
+
+      await controller.synthesize({ ...dto, format: 'aac' }, reply as unknown as FastifyReply);
+
+      expect(reply.header).toHaveBeenCalledWith('Content-Type', contentType);
     });
 
     it('cancels the synthesis and sends nothing when the client disconnects first', async () => {

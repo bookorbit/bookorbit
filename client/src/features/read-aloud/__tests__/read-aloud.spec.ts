@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { READ_ALOUD_ERROR_CODES, READ_ALOUD_JOB_STAGES } from '@bookorbit/types'
 import { i18n } from '@/i18n'
 import {
+  completedJobIsObsolete,
   eventText,
   jobErrorMessageKey,
   READ_ALOUD_I18N_KEYS,
@@ -15,6 +16,28 @@ import {
 import { makeCapability, makeJob } from './fixtures'
 
 const te = (key: string) => i18n.global.te(key, 'en')
+
+describe('completedJobIsObsolete', () => {
+  const alignedAt = '2026-11-20T12:00:00.000Z'
+  const synced = makeJob({ status: 'completed', outputFileId: null, input: { ...makeJob().input, output: 'sync_only' } })
+
+  it('drops a read-aloud whose file was deleted', () => {
+    expect(completedJobIsObsolete(makeJob({ status: 'completed', outputFileId: null }), makeCapability())).toBe(true)
+    expect(completedJobIsObsolete(makeJob({ status: 'completed', outputFileId: 9 }), makeCapability())).toBe(false)
+    expect(completedJobIsObsolete(makeJob({ status: 'processing', outputFileId: null }), makeCapability())).toBe(false)
+  })
+
+  it('keeps progress sync while its timings fit the files', () => {
+    expect(completedJobIsObsolete(synced, makeCapability({ latestJob: synced, alignedAt }))).toBe(false)
+    expect(completedJobIsObsolete(synced, makeCapability({ latestJob: synced, alignedAt: null }))).toBe(true)
+  })
+
+  it('waits for an answer that knows the job finished', () => {
+    const running = { ...synced, status: 'processing' as const }
+    expect(completedJobIsObsolete(synced, null)).toBe(false)
+    expect(completedJobIsObsolete(synced, makeCapability({ latestJob: running, alignedAt: null }))).toBe(false)
+  })
+})
 
 describe('read-aloud copy', () => {
   it('has an English message for every key the feature looks up by value', () => {
@@ -67,6 +90,19 @@ describe('resolveReadAloudEntry', () => {
       reason: 'worker_unavailable',
       reasonKey: 'book.detail.files.readAloud.reasons.worker_unavailable',
     })
+  })
+
+  it('stays available where only progress sync can be set up, and gives its reason when that cannot either', () => {
+    for (const reason of ['library_read_only', 'epub_not_allowed'] as const) {
+      const capability = makeCapability({ eligible: false, reason })
+      expect(resolveReadAloudEntry({ ...base, capability })).toEqual({ kind: 'available' })
+      const offline = { ...capability, syncOnly: { eligible: false, reason: 'worker_unavailable' as const } }
+      expect(resolveReadAloudEntry({ ...base, capability: offline })).toMatchObject({ kind: 'unavailable', reason: 'worker_unavailable' })
+      const noAudio = { ...capability, syncOnly: { eligible: false, reason: 'no_audiobook' as const } }
+      expect(resolveReadAloudEntry({ ...base, capability: noAudio })).toEqual({ kind: 'hidden' })
+      const older = { ...capability, syncOnly: undefined } as unknown as typeof capability
+      expect(resolveReadAloudEntry({ ...base, capability: older })).toMatchObject({ kind: 'unavailable', reason })
+    }
   })
 
   it('explains an audiobook split into more files than a job takes', () => {
@@ -136,6 +172,16 @@ describe('eventText', () => {
     expect(eventText(event({ code: 'stage_finished' }), t, te).text).toBe(t('book.detail.files.readAloud.log.events.stage_finished_plain'))
   })
 
+  it('says what a job that adds no file saved', () => {
+    const read = (code: string) => eventText(event({ code }), t, te, true).text
+    expect([read('publish_requested'), read('alignment_saved'), read('published')]).toEqual([
+      'Saving the timings',
+      'Saved the timings',
+      'The timings are ready',
+    ])
+    expect(eventText(event({ code: 'published' }), t, te).text).toBe('Added to the book')
+  })
+
   it('explains a replacement the publisher was no longer allowed to make', () => {
     expect(READ_ALOUD_I18N_KEYS.events).toContain('book.detail.files.readAloud.log.events.replace_not_permitted')
     expect(eventText(event({ code: 'replace_not_permitted', level: 'warn', message: 'publisher lacks delete' }), t, te)).toEqual({
@@ -166,6 +212,16 @@ describe('readAloudNotificationCopy', () => {
     ['read_aloud_review_expiring', 'Read-aloud review expires soon: Dune', t('notifications.readAloud.reviewExpiringMessage')],
   ])('phrases %s from the stored book title', (type, title, message) => {
     expect(readAloudNotificationCopy(stored(type, { bookTitle: 'Dune', errorCode: null }), t, te)).toEqual({ title, message })
+  })
+
+  it.each([
+    ['read_aloud_ready', 'Read-aloud ready: Dune', null],
+    ['read_aloud_needs_review', 'Read-aloud needs review: Dune', t('notifications.readAloud.syncOnly.needsReviewMessage')],
+    ['read_aloud_failed', 'Read-aloud failed: Dune', "The timings couldn't be saved."],
+    ['read_aloud_review_expiring', 'Read-aloud review expires soon: Dune', t('notifications.readAloud.syncOnly.reviewExpiringMessage')],
+  ])('phrases %s for a read-aloud without a new file', (type, title, message) => {
+    const meta = { bookTitle: 'Dune', errorCode: 'publication_failed', output: 'sync_only' }
+    expect(readAloudNotificationCopy(stored(type, meta), t, te)).toEqual({ title, message })
   })
 
   it('explains a failure with the localized message for its error code', () => {

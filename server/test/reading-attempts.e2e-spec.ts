@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { hash } from 'bcryptjs';
 import { and, count, eq, isNull } from 'drizzle-orm';
+import type { FinishedBooksResponse } from '@bookorbit/types';
 
 import * as schema from '../src/db/schema';
 import { ReadingAttemptBackfillService } from '../src/modules/user-book-status/reading-attempt-backfill.service';
@@ -8,7 +9,10 @@ import { ReadingAttemptService } from '../src/modules/user-book-status/reading-a
 import { UserBookStatusService } from '../src/modules/user-book-status/user-book-status.service';
 import { KoboReadingStateService } from '../src/modules/kobo/services/kobo-reading-state.service';
 import { DashboardWidgetRepository } from '../src/modules/dashboard/dashboard-widget.repository';
+import { HardcoverBookMatchService } from '../src/modules/hardcover/hardcover-book-match.service';
+import { HardcoverClientService } from '../src/modules/hardcover/hardcover-client.service';
 import { HardcoverRepository } from '../src/modules/hardcover/hardcover.repository';
+import { HardcoverSyncService } from '../src/modules/hardcover/hardcover-sync.service';
 import { closeE2EContext, createE2EContext, seedLibrary, type E2EContext } from './e2e/app-harness';
 
 const TIMEOUT = 120_000;
@@ -26,6 +30,8 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
   let libraryId: number;
   let libraryFolderId: number;
   let bookSequence = 0;
+  const koreaderCredentials = { username: `attempts-${randomUUID()}`, password: 'ReadingAttempts123' };
+  const deviceHeaders = { 'x-auth-user': koreaderCredentials.username, 'x-auth-key': koreaderCredentials.password };
 
   async function createBook(): Promise<BookFixture> {
     bookSequence++;
@@ -81,6 +87,13 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     libraryId = library.libraryId;
     libraryFolderId = library.libraryFolderId;
     await ctx.db.insert(schema.userLibraryAccess).values({ userId: adminUserId, libraryId, accessLevel: 'owner' }).onConflictDoNothing();
+    const credentials = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/koreader/credentials',
+      headers: auth(ctx.adminToken),
+      payload: koreaderCredentials,
+    });
+    expect(credentials.statusCode).toBe(201);
   });
 
   afterAll(async () => {
@@ -121,21 +134,10 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     const book = await createBook();
     const fileHash = randomUUID().replaceAll('-', '');
     await ctx.db.update(schema.bookFiles).set({ fileHash }).where(eq(schema.bookFiles.id, book.fileId));
-    const username = `attempt-date-${randomUUID()}`;
-    const password = 'HistoricalFinish123';
-    const credentials = await ctx.app.inject({
-      method: 'POST',
-      url: '/api/v1/koreader/credentials',
-      headers: auth(ctx.adminToken),
-      payload: { username, password },
-    });
-    expect(credentials.statusCode).toBe(201);
-
     const year = new Date().getUTCFullYear() - 1;
     const finishedOn = `${year}-08-22`;
     const startTime = Date.parse(`${finishedOn}T18:00:00.000Z`) / 1000;
     const deviceFields = { deviceId: 'historical-finish-e2e', deviceModel: 'E2E', pluginVersion: '1.7.0' };
-    const deviceHeaders = { 'x-auth-user': username, 'x-auth-key': password };
     const stats = await ctx.app.inject({
       method: 'POST',
       url: '/api/v1/koreader/plugin/page-stats',
@@ -151,11 +153,11 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     const timeline = async () => {
       const response = await ctx.app.inject({
         method: 'GET',
-        url: '/api/v1/user-statistics/completion-timeline?days=3650',
+        url: '/api/v1/user-statistics/finished-books',
         headers: auth(ctx.adminToken),
       });
       expect(response.statusCode).toBe(200);
-      return response.json() as Array<{ year: number; month: number; count: number }>;
+      return (response.json() as FinishedBooksResponse).months;
     };
     const before = await timeline();
     const uploadState = () =>
@@ -188,6 +190,62 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     const editedHistory = await listAttempts(book.bookId);
     expect(editedHistory.total).toBe(1);
     expect(editedHistory.items[0]?.endedOn).toBe(`${year}-08-23`);
+  });
+
+  it('keeps a KOReader hold through the progress that follows it, until reading continues', async () => {
+    const book = await createBook();
+    const fileHash = randomUUID().replaceAll('-', '');
+    await ctx.db.update(schema.bookFiles).set({ fileHash }).where(eq(schema.bookFiles.id, book.fileId));
+    const device = { deviceId: 'hold-e2e', deviceModel: 'E2E', pluginVersion: '1.7.0' };
+    const plugin = async (path: string, payload: object) => {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/koreader/plugin/${path}`,
+        headers: deviceHeaders,
+        payload: { ...device, ...payload },
+      });
+      expect(response.statusCode).toBe(201);
+      return response.json() as { results: { status?: string }[] };
+    };
+    const closeBookAt = async (percentage: number) => {
+      const response = await ctx.app.inject({
+        method: 'PUT',
+        url: '/api/v1/koreader/syncs/progress',
+        headers: deviceHeaders,
+        payload: { document: fileHash, percentage, device: device.deviceModel, device_id: device.deviceId },
+      });
+      expect(response.statusCode).toBe(200);
+    };
+    const status = async () => {
+      const detail = await ctx.app.inject({ method: 'GET', url: `/api/v1/books/${book.bookId}`, headers: auth(ctx.adminToken) });
+      return detail.json().readStatus.status as string;
+    };
+
+    // A sweep sends the status first and the position the reader had reached second.
+    await plugin('book-states', { books: [{ hash: fileHash, status: 'abandoned', statusModified: new Date().toISOString().slice(0, 10) }] });
+    expect(await status()).toBe('on_hold');
+    await plugin('progress', { items: [{ hash: fileHash, percentage: 0.45, timestamp: Math.floor(Date.now() / 1000) - 3 * 86_400 }] });
+    expect(await status()).toBe('on_hold');
+
+    await closeBookAt(0.45);
+    expect(await status()).toBe('on_hold');
+    const held = await listAttempts(book.bookId);
+    expect(held.total).toBe(1);
+    expect(held.items[0]).toMatchObject({ outcome: null, endedOn: null });
+
+    await closeBookAt(0.5);
+    expect(await status()).toBe('reading');
+    expect((await listAttempts(book.bookId)).total).toBe(1);
+
+    // The plugin sends a status only when it changed, so its next sync just asks and is told Reading.
+    expect((await plugin('book-states', { books: [{ hash: fileHash }] })).results[0]?.status).toBe('reading');
+    expect(await status()).toBe('reading');
+
+    // Put on hold again the same day the book was read and synced.
+    await plugin('book-states', { books: [{ hash: fileHash, status: 'abandoned', statusModified: new Date().toISOString().slice(0, 10) }] });
+    await closeBookAt(0.5);
+    expect(await status()).toBe('on_hold');
+    expect((await listAttempts(book.bookId)).items).toEqual([expect.objectContaining({ outcome: null, endedOn: null })]);
   });
 
   it('3. starts a manual reread and resets progress without deleting history', async () => {
@@ -357,7 +415,7 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     const finishThreshold = 98;
 
     await statuses.autoUpdate(adminUserId, bookId, 1, readingThreshold, finishThreshold, { origin: 'koreader' });
-    await statuses.autoUpdate(adminUserId, bookId, 0, readingThreshold, finishThreshold, { meaningfulActivity: true });
+    await statuses.autoUpdate(adminUserId, bookId, 0, readingThreshold, finishThreshold, { openingSession: true });
     await statuses.autoUpdate(adminUserId, bookId, 1, readingThreshold, finishThreshold, { strongRereadEvidence: true });
     expect(await statuses.findOne(adminUserId, bookId)).toBeNull();
     expect((await listAttempts(bookId)).total).toBe(0);
@@ -372,26 +430,172 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     expect(await listAttempts(bookId)).toEqual(history);
   });
 
-  it('9. detects web rereads from a substantial progress rollback and completes the same attempt', async () => {
+  it('preserves the original KOReader completion through repeated older positions and late client sessions', async () => {
     const book = await createBook();
-    await patchStatus(book.bookId, { status: 'read', startedAt: '2024-01-01', finishedAt: '2024-01-10' });
-    await ctx.db.insert(schema.readingProgress).values({ userId: adminUserId, bookFileId: book.fileId, percentage: 100 });
-    const rollback = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/v1/books/files/${book.fileId}/progress`,
-      headers: auth(ctx.adminToken),
-      payload: { percentage: 20 },
+    const fileHash = randomUUID().replaceAll('-', '');
+    const finishedAt = new Date(Date.now() - 2 * 86400_000);
+    await ctx.db.update(schema.bookFiles).set({ fileHash }).where(eq(schema.bookFiles.id, book.fileId));
+    expect(
+      (
+        await ctx.app.inject({
+          method: 'POST',
+          url: '/api/v1/koreader/plugin/progress',
+          headers: deviceHeaders,
+          payload: {
+            deviceId: 'progress-replay-e2e',
+            deviceModel: 'Kobo Clara Colour',
+            pluginVersion: '2.6.1',
+            items: [{ hash: fileHash, percentage: 1, timestamp: Math.floor(finishedAt.getTime() / 1000) }],
+          },
+        })
+      ).statusCode,
+    ).toBe(201);
+
+    const hardcoverRepo = ctx.app.get(HardcoverRepository);
+    const start = await listAttempts(book.bookId);
+    expect(start.items).toEqual([expect.objectContaining({ origin: 'koreader', outcome: 'completed' })]);
+    const original = start.items[0]!;
+    await hardcoverRepo.linkReadingAttempt(adminUserId, original.id, 27001);
+
+    const saveLegacyProgress = (percentage: number) =>
+      ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/books/files/${book.fileId}/progress`,
+        headers: auth(ctx.adminToken),
+        payload: { percentage },
+      });
+    const readProgress = async () =>
+      (
+        await ctx.app.inject({
+          method: 'GET',
+          url: `/api/v1/books/files/${book.fileId}/progress`,
+          headers: auth(ctx.adminToken),
+        })
+      ).json().percentage as number;
+    const assertStillRead = async () => {
+      expect(await hardcoverRepo.findBookSyncData(adminUserId, book.bookId)).toMatchObject({ status: 'read' });
+      expect((await listAttempts(book.bookId)).items).toEqual([
+        expect.objectContaining({ id: original.id, outcome: 'completed', endedOn: original.endedOn, externalId: '27001' }),
+      ]);
+    };
+
+    for (const percentage of [87.96, 100, 87.96, 100]) {
+      expect((await saveLegacyProgress(percentage)).statusCode).toBe(201);
+      expect(await readProgress()).toBeCloseTo(percentage, 2);
+      await assertStillRead();
+    }
+
+    const saveGroupedProgress = (percentage: number, editedAt: string) =>
+      ctx.app.inject({
+        method: 'PUT',
+        url: '/api/v1/reading-progress',
+        headers: auth(ctx.adminToken),
+        payload: { writes: [{ fileId: book.fileId, percentage, editedAt }] },
+      });
+    const stale = await saveGroupedProgress(87.96, finishedAt.toISOString());
+    expect(stale.statusCode).toBe(200);
+    expect(stale.json().results).toEqual([expect.objectContaining({ status: 'superseded' })]);
+    expect(await readProgress()).toBe(100);
+    const newer = await saveGroupedProgress(87.96, new Date().toISOString());
+    expect(newer.statusCode).toBe(200);
+    expect(newer.json().results).toEqual([expect.objectContaining({ status: 'saved' })]);
+    expect(await readProgress()).toBeCloseTo(87.96, 2);
+    await assertStillRead();
+
+    const end = Date.now() - 1000;
+    for (const progressDelta of [0, 2, 87.96]) {
+      expect(
+        (
+          await ctx.app.inject({
+            method: 'POST',
+            url: `/api/v1/books/files/${book.fileId}/sessions`,
+            headers: auth(ctx.adminToken),
+            payload: {
+              sessionId: randomUUID(),
+              startedAt: new Date(end - 30_000).toISOString(),
+              endedAt: new Date(end).toISOString(),
+              durationSeconds: 30,
+              progressDelta,
+              endProgress: 87.96,
+              source: 'ios',
+            },
+          })
+        ).statusCode,
+      ).toBe(204);
+      await assertStillRead();
+    }
+    expect(
+      (
+        await ctx.app.inject({
+          method: 'GET',
+          url: `/api/v1/books/${book.bookId}/sessions`,
+          headers: auth(ctx.adminToken),
+        })
+      ).json().total,
+    ).toBe(3);
+
+    // Use the live sync service and repository, with Hardcover's network calls stubbed.
+    await hardcoverRepo.upsertSettings(adminUserId, {
+      apiToken: 'fixture-token',
+      enabled: true,
+      autoSyncOnStatusChange: false,
+      autoSyncOnProgressUpdate: false,
+      autoSyncOnRatingChange: false,
     });
-    expect(rollback.statusCode).toBe(201);
-    expect((await ctx.db.select().from(schema.userBookStatus).where(eq(schema.userBookStatus.bookId, book.bookId)))[0]?.status).toBe('rereading');
-    await ctx.app.inject({
-      method: 'POST',
-      url: `/api/v1/books/files/${book.fileId}/progress`,
-      headers: auth(ctx.adminToken),
-      payload: { percentage: 99 },
+    const match = vi.spyOn(ctx.app.get(HardcoverBookMatchService), 'matchBook').mockResolvedValue({
+      hardcoverBookId: 2700,
+      hardcoverEditionId: 2701,
+      editionPages: 382,
+      editionAudioSeconds: null,
+      matchMethod: 'cached',
     });
-    const history = await listAttempts(book.bookId);
-    expect(history.items.filter((attempt) => attempt.outcome === 'completed')).toHaveLength(2);
+    const query = vi
+      .spyOn(ctx.app.get(HardcoverClientService), 'query')
+      .mockResolvedValueOnce({ insert_user_book: { user_book: { id: 27002 }, error: null } })
+      .mockResolvedValueOnce({ update_user_book: { user_book: { id: 27002 }, error: null } })
+      .mockResolvedValueOnce({ user_book_reads: [{ id: 27001, started_at: original.startedOn, finished_at: original.endedOn, progress_pages: 382 }] })
+      .mockResolvedValueOnce({ update_user_book_read: { user_book_read: { id: 27001 }, error: null } });
+    try {
+      await expect(ctx.app.get(HardcoverSyncService).syncBook(adminUserId, book.bookId)).resolves.toBe('synced');
+      expect(query).toHaveBeenCalledTimes(4);
+      expect(query).toHaveBeenNthCalledWith(2, adminUserId, 'fixture-token', expect.any(String), {
+        id: 27002,
+        object: expect.objectContaining({ status_id: 3 }),
+      });
+      expect(query).toHaveBeenNthCalledWith(4, adminUserId, 'fixture-token', expect.stringContaining('mutation UpdateUserBookRead'), {
+        id: 27001,
+        object: expect.objectContaining({ finished_at: original.endedOn }),
+      });
+    } finally {
+      query.mockRestore();
+      match.mockRestore();
+      await hardcoverRepo.deleteSettings(adminUserId);
+    }
+
+    expect((await saveLegacyProgress(100)).statusCode).toBe(201);
+    await assertStillRead();
+    const history = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/reading-history?bookId=${book.bookId}`,
+      headers: auth(ctx.adminToken),
+    });
+    expect(history.statusCode).toBe(200);
+    expect(history.json().total).toBe(1);
+
+    const reread = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/books/${book.bookId}/reading-attempts/start-reread`,
+      headers: auth(ctx.adminToken),
+      payload: { resetProgress: true },
+    });
+    expect(reread.statusCode).toBe(201);
+    expect(reread.json()).toMatchObject({ status: 'rereading' });
+    expect((await saveLegacyProgress(20)).statusCode).toBe(201);
+    expect((await saveLegacyProgress(100)).statusCode).toBe(201);
+    expect((await listAttempts(book.bookId)).items).toEqual([
+      expect.objectContaining({ origin: 'manual', outcome: 'completed' }),
+      expect.objectContaining({ id: original.id, outcome: 'completed', externalId: '27001' }),
+    ]);
   });
 
   it('10. simulates KOReader strong and repeated progress signals idempotently', async () => {
@@ -495,7 +699,6 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
         readingThreshold: 5,
         finishThreshold: 98,
         strongRereadEvidence: true,
-        meaningfulActivity: false,
       }),
       attempts.recordActivity({
         userId: adminUserId,
@@ -506,7 +709,6 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
         readingThreshold: 5,
         finishThreshold: 98,
         strongRereadEvidence: true,
-        meaningfulActivity: false,
       }),
     ]);
     const [row] = await ctx.db
@@ -803,6 +1005,24 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     expect(sync?.attemptsUpdatedAt ?? null).toBeNull();
   });
 
+  it('uses exact personal ratings for Hardcover snapshots and falls back to legacy whole stars', async () => {
+    const book = await createBook();
+    const hardcover = ctx.app.get(HardcoverRepository);
+    const snapshot = () => hardcover.findBookSyncData(adminUserId, book.bookId);
+
+    await expect(snapshot()).resolves.toMatchObject({ rating: null });
+    await ctx.db.insert(schema.userBookRatings).values({ userId: adminUserId, bookId: book.bookId, rating: 5 });
+    await expect(snapshot()).resolves.toMatchObject({ rating: 5 });
+
+    await ctx.db
+      .update(schema.userBookRatings)
+      .set({ ratingExact: 4.5 })
+      .where(and(eq(schema.userBookRatings.userId, adminUserId), eq(schema.userBookRatings.bookId, book.bookId)));
+    await expect(snapshot()).resolves.toMatchObject({ rating: 4.5 });
+    await hardcover.upsertBookState({ userId: adminUserId, bookId: book.bookId, lastSyncedRating: 4.5 });
+    await expect(hardcover.findBookState(adminUserId, book.bookId)).resolves.toMatchObject({ lastSyncedRating: 4.5 });
+  });
+
   it('25a. moves a Hardcover link to another book and releases only its live read links', async () => {
     const book = await createBook();
     const attempts = ctx.app.get(ReadingAttemptService);
@@ -1083,31 +1303,27 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     expect(login.statusCode).toBe(200);
     const token = (login.json() as { accessToken: string }).accessToken;
 
-    const timelineResponse = await ctx.app.inject({
+    const finishedResponse = await ctx.app.inject({
       method: 'GET',
-      url: '/api/v1/user-statistics/completion-timeline?days=365',
+      url: '/api/v1/user-statistics/finished-books?period=last-12-months',
       headers: auth(token),
     });
-    expect(timelineResponse.statusCode).toBe(200);
-    const timeline = timelineResponse.json() as Array<{ count: number }>;
-    expect(timeline.reduce((sum, point) => sum + point.count, 0)).toBe(3);
+    expect(finishedResponse.statusCode).toBe(200);
+    const finished = finishedResponse.json() as FinishedBooksResponse;
+    expect(finished.months.reduce((sum, point) => sum + point.count, 0)).toBe(3);
+    expect(finished.books).toHaveLength(3);
+    expect(finished.truncated).toBe(false);
+    // Each read took two days, from its start to its finish.
+    expect(finished.books.map((read) => (Date.parse(read.endedOn) - Date.parse(read.startedOn!)) / 86_400_000)).toEqual([2, 2, 2]);
+    expect(finished.books.every((read) => !read.listened)).toBe(true);
 
-    const goalResponse = await ctx.app.inject({
+    const yearResponse = await ctx.app.inject({
       method: 'GET',
-      url: '/api/v1/user-statistics/goal-trajectory?days=365&goalBooks=12',
+      url: '/api/v1/user-statistics/reading-year?period=last-12-months',
       headers: auth(token),
     });
-    expect(goalResponse.statusCode).toBe(200);
-    const goal = goalResponse.json() as { points: Array<{ actualCumulative: number }> };
-    expect(goal.points.at(-1)?.actualCumulative).toBe(3);
-
-    const latencyResponse = await ctx.app.inject({
-      method: 'GET',
-      url: '/api/v1/user-statistics/completion-latency?days=365',
-      headers: auth(token),
-    });
-    expect(latencyResponse.statusCode).toBe(200);
-    expect(latencyResponse.json()).toMatchObject({ totalCompletions: 3, medianDays: 2 });
+    expect(yearResponse.statusCode).toBe(200);
+    expect(yearResponse.json()).toMatchObject({ finishedCount: 3, goalBooks: null, goalReachedOn: null });
   });
 
   it('32. reports the same completed-book count on the reading-goal and year-projection widgets and the activity overview', async () => {
@@ -1331,6 +1547,239 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     expect(await counts()).toEqual({ completedBooks: 2, goal: 2, audiobookRead: expect.objectContaining({ readNumber: 1, completedReads: 1 }) });
   });
 
+  describe('merging a read with the one before it', () => {
+    const merge = (bookId: number, attemptId: number, payload: object, token = ctx.adminToken) =>
+      ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/books/${bookId}/reading-attempts/${attemptId}/merge`,
+        headers: auth(token),
+        payload,
+      });
+
+    async function addRead(bookId: number, startedOn: string | null, endedOn: string | null) {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/books/${bookId}/reading-attempts`,
+        headers: auth(ctx.adminToken),
+        payload: { startedOn, endedOn, outcome: 'completed' },
+      });
+      expect(response.statusCode).toBe(201);
+      return (response.json() as { id: number }).id;
+    }
+
+    async function addSession(book: BookFixture, attemptId: number | null, startedAt: string, minutes = 30) {
+      const start = new Date(startedAt);
+      const [row] = await ctx.db
+        .insert(schema.readingSessions)
+        .values({
+          userId: adminUserId,
+          bookId: book.bookId,
+          bookFileId: book.fileId,
+          attemptId,
+          sessionId: randomUUID(),
+          source: 'web',
+          sessionType: 'listen',
+          startedAt: start,
+          endedAt: new Date(start.getTime() + minutes * 60_000),
+          durationSeconds: minutes * 60,
+        })
+        .returning({ id: schema.readingSessions.id });
+      return row!.id;
+    }
+
+    const sessionOwners = async (bookId: number) =>
+      (
+        await ctx.db
+          .select({ attemptId: schema.readingSessions.attemptId })
+          .from(schema.readingSessions)
+          .where(eq(schema.readingSessions.bookId, bookId))
+      ).map((row) => row.attemptId);
+
+    const bookStatus = async (bookId: number) =>
+      (await ctx.app.inject({ method: 'GET', url: `/api/v1/books/${bookId}`, headers: auth(ctx.adminToken) })).json().readStatus;
+
+    it('turns one listen that was finished three times back into one finished book', async () => {
+      const book = await createBook();
+      const year = new Date().getUTCFullYear() - 1;
+      const finishedReads = () =>
+        ctx.app.get(DashboardWidgetRepository).countCompletedBooks(adminUserId, [libraryId], `${year}-01-01`, `${year + 1}-01-01`);
+      const before = await finishedReads();
+      const first = await addRead(book.bookId, `${year}-09-30`, `${year}-11-02`);
+      const second = await addRead(book.bookId, `${year}-11-01`, `${year}-11-02`);
+      const third = await addRead(book.bookId, `${year}-11-02`, `${year}-11-02`);
+      await addSession(book, first, `${year}-10-05T20:00:00.000Z`);
+      await addSession(book, second, `${year}-11-01T20:00:00.000Z`);
+      await addSession(book, third, `${year}-11-02T20:00:00.000Z`);
+      await expect(finishedReads()).resolves.toBe(before + 3);
+
+      expect((await merge(book.bookId, third, { previousAttemptId: second })).statusCode).toBe(204);
+      expect((await merge(book.bookId, third, { previousAttemptId: first })).statusCode).toBe(204);
+
+      const history = await listAttempts(book.bookId);
+      expect(history.items).toEqual([
+        expect.objectContaining({
+          id: third,
+          startedOn: `${year}-09-30`,
+          endedOn: `${year}-11-02`,
+          outcome: 'completed',
+          totalSessions: 3,
+          totalSeconds: 5400,
+        }),
+      ]);
+      expect(await sessionOwners(book.bookId)).toEqual([third, third, third]);
+      await expect(finishedReads()).resolves.toBe(before + 1);
+      expect(await bookStatus(book.bookId)).toMatchObject({
+        status: 'read',
+        startedAt: `${year}-09-30T00:00:00.000Z`,
+        finishedAt: `${year}-11-02T00:00:00.000Z`,
+      });
+    });
+
+    it('puts a rewound book back in progress, and what is read next joins the merged read', async () => {
+      const book = await createBook();
+      const finished = await addRead(book.bookId, '2026-01-01', '2026-01-10');
+      await ctx.app
+        .get(UserBookStatusService)
+        .autoUpdate(adminUserId, book.bookId, 60, 5, 98, { occurredAt: new Date('2026-01-11T08:00:00.000Z'), strongRereadEvidence: true });
+      expect(await bookStatus(book.bookId)).toMatchObject({ status: 'rereading' });
+      const open = (await listAttempts(book.bookId)).items.find((attempt) => attempt.outcome === null)!;
+
+      expect((await merge(book.bookId, open.id, { previousAttemptId: finished })).statusCode).toBe(204);
+
+      expect((await listAttempts(book.bookId)).items).toEqual([
+        expect.objectContaining({ id: open.id, startedOn: '2026-01-01', endedOn: null, outcome: null }),
+      ]);
+      expect(await bookStatus(book.bookId)).toMatchObject({ status: 'reading', startedAt: '2026-01-01T00:00:00.000Z', finishedAt: null });
+
+      const session = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/books/files/${book.fileId}/sessions`,
+        headers: auth(ctx.adminToken),
+        payload: {
+          sessionId: randomUUID(),
+          startedAt: '2026-01-12T18:00:00.000Z',
+          endedAt: '2026-01-12T18:30:00.000Z',
+          durationSeconds: 1800,
+          progressDelta: 40,
+          endProgress: 100,
+        },
+      });
+      expect(session.statusCode).toBe(204);
+      expect((await listAttempts(book.bookId)).items).toEqual([
+        expect.objectContaining({ id: open.id, startedOn: '2026-01-01', endedOn: '2026-01-12', outcome: 'completed', totalSessions: 1 }),
+      ]);
+      expect(await bookStatus(book.bookId)).toMatchObject({ status: 'read', finishedAt: '2026-01-12T00:00:00.000Z' });
+    });
+
+    it('takes in sessions that fell between the two reads', async () => {
+      const book = await createBook();
+      const first = await addRead(book.bookId, '2026-02-01', '2026-02-05');
+      const second = await addRead(book.bookId, '2026-02-10', '2026-02-12');
+      await addSession(book, null, '2026-02-07T12:00:00.000Z');
+      await addSession(book, null, '2026-02-20T12:00:00.000Z');
+
+      expect((await merge(book.bookId, second, { previousAttemptId: first })).statusCode).toBe(204);
+
+      expect((await sessionOwners(book.bookId)).sort()).toEqual([second, null].sort());
+    });
+
+    it('merges into the read an implied, undated one came before', async () => {
+      const book = await createBook();
+      await patchStatus(book.bookId, { status: 'rereading', startedAt: '2026-03-01' });
+      const { items } = await listAttempts(book.bookId);
+      const implied = items.find((attempt) => attempt.outcome === 'completed')!;
+      const open = items.find((attempt) => attempt.outcome === null)!;
+      expect(implied.startedOn ?? implied.endedOn).toBeNull();
+
+      expect((await merge(book.bookId, open.id, { previousAttemptId: implied.id })).statusCode).toBe(204);
+
+      expect(await bookStatus(book.bookId)).toMatchObject({ status: 'reading', startedAt: '2026-03-01T00:00:00.000Z' });
+    });
+
+    it('gives the book the stars its latest read takes over', async () => {
+      const book = await createBook();
+      const first = await addRead(book.bookId, '2026-04-01', '2026-04-05');
+      const second = await addRead(book.bookId, '2026-04-06', '2026-04-07');
+      const rated = await ctx.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/reading-history/${first}/rating`,
+        headers: auth(ctx.adminToken),
+        payload: { rating: 4.5 },
+      });
+      expect(rated.statusCode).toBeLessThan(300);
+      expect(rated.json()).toMatchObject({ bookRatingChanged: false });
+
+      expect((await merge(book.bookId, second, { previousAttemptId: first })).statusCode).toBe(204);
+
+      expect((await listAttempts(book.bookId)).items).toEqual([expect.objectContaining({ id: second, rating: 5, ratingExact: 4.5 })]);
+      const [bookRating] = await ctx.db
+        .select()
+        .from(schema.userBookRatings)
+        .where(and(eq(schema.userBookRatings.userId, adminUserId), eq(schema.userBookRatings.bookId, book.bookId)));
+      expect(bookRating).toMatchObject({ rating: 5, ratingExact: 4.5 });
+    });
+
+    it('keeps one Hardcover read and never brings the other back', async () => {
+      const book = await createBook();
+      const attempts = ctx.app.get(ReadingAttemptService);
+      const hardcover = ctx.app.get(HardcoverRepository);
+      const first = await addRead(book.bookId, '2026-05-01', '2026-05-05');
+      const second = await addRead(book.bookId, '2026-05-06', '2026-05-07');
+      const third = await addRead(book.bookId, '2026-05-08', '2026-05-09');
+      await hardcover.linkReadingAttempt(adminUserId, first, 266201);
+      await hardcover.linkReadingAttempt(adminUserId, third, 266203);
+
+      // The unlinked read takes the link over; the next one has its own and leaves this one reserved.
+      expect((await merge(book.bookId, second, { previousAttemptId: first })).statusCode).toBe(204);
+      expect((await listAttempts(book.bookId)).items.find((attempt) => attempt.id === second)).toMatchObject({ externalId: '266201' });
+      expect((await merge(book.bookId, third, { previousAttemptId: second })).statusCode).toBe(204);
+
+      await attempts.importExternalRead(adminUserId, book.bookId, {
+        provider: 'hardcover',
+        externalId: '266201',
+        startedOn: '2026-05-01',
+        endedOn: '2026-05-05',
+      });
+      expect((await listAttempts(book.bookId)).items).toEqual([
+        expect.objectContaining({ id: third, startedOn: '2026-05-01', endedOn: '2026-05-09', externalId: '266203' }),
+      ]);
+    });
+
+    it('refuses a stale pair, a missing one and another reader', async () => {
+      const book = await createBook();
+      const first = await addRead(book.bookId, '2026-06-01', '2026-06-05');
+      const second = await addRead(book.bookId, '2026-06-06', '2026-06-07');
+      const third = await addRead(book.bookId, '2026-06-08', '2026-06-09');
+      const username = `merge-user-${randomUUID()}`;
+      const password = 'MergeUser123!';
+      const [user] = await ctx.db
+        .insert(schema.users)
+        .values({ username, name: 'Merge User', passwordHash: await hash(password, 4), isDefaultPassword: false, provisioningMethod: 'local' })
+        .returning({ id: schema.users.id });
+      await ctx.db.insert(schema.userLibraryAccess).values({ userId: user.id, libraryId, accessLevel: 'viewer' });
+      const login = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { username, password } });
+      const token = (login.json() as { accessToken: string }).accessToken;
+
+      expect((await merge(book.bookId, third, { previousAttemptId: first })).statusCode).toBe(409);
+      expect((await merge(book.bookId, first, { previousAttemptId: second })).statusCode).toBe(409);
+      expect((await merge(book.bookId, third, {})).statusCode).toBe(400);
+      expect((await merge(book.bookId, third, { previousAttemptId: second }, token)).statusCode).toBe(404);
+      expect((await listAttempts(book.bookId)).total).toBe(3);
+    });
+
+    it('merges once when the same request arrives twice', async () => {
+      const book = await createBook();
+      const first = await addRead(book.bookId, '2026-07-01', '2026-07-05');
+      const second = await addRead(book.bookId, '2026-07-06', '2026-07-07');
+      const third = await addRead(book.bookId, '2026-07-08', '2026-07-09');
+
+      const answers = await Promise.all([1, 2].map(() => merge(book.bookId, third, { previousAttemptId: second })));
+
+      expect(answers.map((answer) => answer.statusCode).sort()).toEqual([204, 409]);
+      expect((await listAttempts(book.bookId)).items.map((attempt) => attempt.id)).toEqual([third, first]);
+    });
+  });
+
   it('refreshes cached dashboard and statistics counts immediately after reading history and status date edits', async () => {
     const book = await createBook();
     let dashboardBaseline: number | undefined;
@@ -1414,7 +1863,6 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
       readingThreshold: 5,
       finishThreshold: 98,
       strongRereadEvidence: false,
-      meaningfulActivity: true,
     });
     const after = await listAttempts(book.bookId);
     expect(after).toEqual(before);

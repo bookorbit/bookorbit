@@ -45,6 +45,15 @@ describe('job copy', () => {
     expect(jobPlaceText(job({ type: 'story-guide', status: 'running', position: 1 }))).toBeNull()
   })
 
+  it('adds when queued builds may start while the allowed hours hold them', () => {
+    const soon = new Date(Date.now() + 3_600_000)
+    const held = { type: 'story-guide' as const, status: 'queued' as const, extra: { startsAt: soon.toISOString() } }
+    expect(jobPlaceText(job({ ...held, position: 1 }))).toMatch(/^Next in story guides, at \d+:\d\d.[AP]M$/)
+    expect(jobPlaceText(job({ ...held, position: 4 }))).toMatch(/^#4 in story guides, from \d+:\d\d.[AP]M$/)
+    const passed = { startsAt: new Date(Date.now() - 1000).toISOString() }
+    expect(jobPlaceText(job({ ...held, position: 1, extra: passed }))).toBe('Next in story guides')
+  })
+
   it('words read-aloud jobs the way the book page does', () => {
     expect(jobTypeLabel('read-along')).toBe('Read-aloud')
     expect(jobPlaceText(job({ type: 'read-along', status: 'queued', position: 2 }))).toBe('#2 in read-alouds')
@@ -65,6 +74,15 @@ describe('job copy', () => {
     expect(jobOutcomeText(job({ type: 'read-along', status: 'completed', reason: 'warnings' }))).toBe('Read-aloud added, with warnings.')
     expect(jobOutcomeText(job({ type: 'read-along', status: 'cancelled', reason: 'review_expired' }))).toBe("It wasn't reviewed within 14 days.")
     expect(jobOutcomeText(job({ type: 'read-along', status: 'cancelled', reason: 'cancelled' }))).toBe('Cancelled')
+  })
+
+  it('never speaks of a file for a read-aloud without a new file', () => {
+    const sync = { type: 'read-along' as const, kind: 'sync-only' }
+    expect(jobPhaseText(job({ ...sync, status: 'running', phase: 'publishing' }))).toBe('Saving the timings')
+    expect(jobOutcomeText(job({ ...sync, status: 'completed', reason: null }))).toBe('Read-aloud ready.')
+    expect(jobOutcomeText(job({ ...sync, status: 'completed', reason: 'warnings' }))).toBe('Read-aloud ready, with warnings.')
+    expect(jobReasonText(job({ ...sync, status: 'failed', reason: 'publication_failed' }))).toBe("The timings couldn't be saved.")
+    expect(jobOutcomeText(job({ ...sync, status: 'cancelled', reason: 'discarded' }))).toBe('The timings were discarded at review.')
   })
 
   it('words merges, chapter changes, duplicate scans and downloads in their own terms', () => {

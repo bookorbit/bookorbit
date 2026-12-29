@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServerFeature, StoryGuideInfo, StoryGuideStatus, StoryGuidesAppInfo } from '@bookorbit/types'
 import type * as StoryGuideApi from '../api/story-guide.api'
 
@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/features/auth/composables/usePermissions', () => ({
-  usePermissions: () => ({ hasPermission: (name: string) => mocks.permissions.has(name) }),
+  usePermissions: () => ({ hasPermission: (name: string) => mocks.permissions.has(name), isDemoRestrictedAccount: { value: false } }),
 }))
 
 vi.mock('@/features/settings/composables/useAppInfo', async () => {
@@ -32,13 +32,19 @@ vi.mock('../api/story-guide.api', () => ({
   retryStoryGuide: vi.fn<typeof StoryGuideApi.retryStoryGuide>(),
   cancelStoryGuide: vi.fn<typeof StoryGuideApi.cancelStoryGuide>(),
   deleteStoryGuide: vi.fn<typeof StoryGuideApi.deleteStoryGuide>(),
+  matchStoryGuide: vi.fn<typeof StoryGuideApi.matchStoryGuide>(),
 }))
 
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn<() => Promise<void>>() }) }))
+
+import { activateI18nLocale } from '@/i18n'
 import * as storyGuideApi from '../api/story-guide.api'
 import StoryGuideCard from './StoryGuideCard.vue'
 
 const MANAGER = ['library_generate_story_guide']
 const ADMIN = ['library_generate_story_guide', 'manage_app_settings']
+
+const COUNTS = { people: 29, places: 24, terms: 16, ties: 31, summaries: 14 }
 
 const GUIDE: StoryGuideInfo = {
   builtAt: `${new Date().getFullYear()}-11-09T12:00:00.000Z`,
@@ -75,19 +81,39 @@ const stubs = {
   DropdownMenuTrigger: { template: '<div><slot /></div>' },
   DropdownMenuContent: { template: '<div data-testid="menu-items"><slot /></div>' },
   DropdownMenuItem: { emits: ['select'], template: '<button type="button" role="menuitem" @click="$emit(\'select\')"><slot /></button>' },
+  DropdownMenuSeparator: { template: '<hr>' },
   RouterLink: { props: ['to'], template: '<a :data-to="to.name"><slot /></a>' },
 }
+
+type Card = Awaited<ReturnType<typeof mountCard>>
 
 async function mountCard(value: StoryGuideStatus | null, permissions: string[] = ADMIN) {
   mocks.permissions = new Set(permissions)
   if (value) vi.mocked(storyGuideApi.getStoryGuideStatus).mockResolvedValue({ kind: 'fresh', status: value, etag: '"e"' })
-  const wrapper = mount(StoryGuideCard, { props: { bookId: 7 }, attachTo: document.body, global: { stubs } })
+  const wrapper = mount(StoryGuideCard, { props: { bookId: 7, bookTitle: 'Emma' }, attachTo: document.body, global: { stubs } })
   await flushPromises()
   return wrapper
 }
 
-function menuItems(wrapper: Awaited<ReturnType<typeof mountCard>>): string[] {
+/** The tile's colour, the status line and the reason line: what the card says at a glance. */
+function header(wrapper: Card) {
+  return {
+    state: wrapper.get('[data-testid="story-guide-card"]').attributes('data-state'),
+    tone: wrapper.get('[data-testid="story-guide-tile"]').attributes('data-tone'),
+    line: wrapper.get('[data-testid="story-guide-status"]').text(),
+    why: wrapper.find('[data-testid="story-guide-why"]').exists() ? wrapper.get('[data-testid="story-guide-why"]').text() : null,
+  }
+}
+
+function menuItems(wrapper: Card): string[] {
   return wrapper.findAll('[role="menuitem"]').map((item) => item.text())
+}
+
+function buttons(wrapper: Card, selector: string): string[] {
+  return wrapper
+    .get(selector)
+    .findAll('button')
+    .map((button) => button.text())
 }
 
 function dialog(): HTMLElement | null {
@@ -100,7 +126,7 @@ function choose(label: string) {
   button.click()
 }
 
-async function openFromMenu(wrapper: Awaited<ReturnType<typeof mountCard>>, label: string) {
+async function openFromMenu(wrapper: Card, label: string) {
   const item = wrapper.findAll('[role="menuitem"]').find((element) => element.text() === label)
   if (!item) throw new Error(`No menu item "${label}"`)
   await item.trigger('click')
@@ -108,6 +134,10 @@ async function openFromMenu(wrapper: Awaited<ReturnType<typeof mountCard>>, labe
 }
 
 describe('StoryGuideCard', () => {
+  beforeAll(() => {
+    activateI18nLocale('en')
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.features = ['story-guides']
@@ -118,16 +148,78 @@ describe('StoryGuideCard', () => {
     document.body.innerHTML = ''
   })
 
-  describe('by role', () => {
-    it('shows readers nothing and asks the server nothing', async () => {
-      const wrapper = await mountCard(null, [])
-      expect(storyGuideApi.getStoryGuideStatus).not.toHaveBeenCalled()
-      expect(wrapper.find('[data-testid="story-guide-card"]').exists()).toBe(false)
+  describe('anatomy', () => {
+    it('keeps the title, one status line and one strip in every state', async () => {
+      const wrapper = await mountCard(status({ guide: { ...GUIDE, counts: COUNTS } }))
+      const card = wrapper.get('[data-testid="story-guide-card"]')
+      expect(card.get('h3').text()).toBe('Story guide')
+      expect(card.attributes('aria-labelledby')).toBe(card.get('h3').attributes('id'))
+      expect(wrapper.findAll('[data-testid="story-guide-status"]')).toHaveLength(1)
+      expect(wrapper.get('[data-testid="story-guide-tile"]').attributes('aria-hidden')).toBe('true')
     })
 
-    it('shows nothing when the server says the account cannot manage guides', async () => {
-      const wrapper = await mountCard(status({ canManage: false, build: { allowed: false }, guide: GUIDE }), MANAGER)
-      expect(wrapper.find('[data-testid="story-guide-card"]').exists()).toBe(false)
+    it('announces what the server changes, and not each step of a running build', async () => {
+      const paused = await mountCard(status({ job: { kind: 'build', state: 'paused', reason: 'over-estimate' } }))
+      expect(paused.get('[data-testid="story-guide-status"]').element.parentElement?.getAttribute('aria-live')).toBe('polite')
+      paused.unmount()
+      const running = await mountCard(status({ job: { kind: 'build', state: 'running', phase: 'lines', done: 1, total: 4 } }))
+      expect(running.get('[data-testid="story-guide-status"]').element.parentElement?.getAttribute('aria-live')).toBe('off')
+    })
+  })
+
+  describe('by role', () => {
+    it('shows a reader what the guide holds, with a button for what it is for and no menu', async () => {
+      const reading = status({
+        canManage: false,
+        build: { allowed: false },
+        estimate: undefined,
+        guide: { ...GUIDE, models: undefined, counts: COUNTS },
+      })
+      const wrapper = await mountCard(reading, [])
+      expect(storyGuideApi.getStoryGuideStatus).toHaveBeenCalledOnce()
+      expect(header(wrapper)).toEqual({ state: 'readerReady', tone: 'primary', line: 'Ready in the apps', why: null })
+      expect(wrapper.get('[data-testid="story-guide-ready"]').text()).toBe('Ready in the apps')
+      expect(wrapper.findAll('[data-testid="story-guide-counts"] li').map((item) => item.findAll('span').map((part) => part.text()))).toEqual([
+        ['29', 'People'],
+        ['24', 'Places'],
+        ['16', 'Terms'],
+        ['31', 'Ties'],
+        ['14', 'Summaries'],
+      ])
+      expect(wrapper.get('[data-testid="story-guide-info"]').attributes('aria-label')).toBe('How the story guide works in the apps')
+      expect(wrapper.find('[data-testid="story-guide-menu"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="story-guide-built"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toMatch(/gpt-|Built|Rebuild|Delete/)
+    })
+
+    it('shows a reader a guide on its way, and nothing about how far it has got', async () => {
+      const wrapper = await mountCard(
+        status({ canManage: false, build: { allowed: false }, estimate: undefined, job: { kind: 'build', state: 'running' } }),
+        [],
+      )
+      expect(header(wrapper)).toEqual({ state: 'readerBuilding', tone: 'primary', line: 'Being built for the apps', why: null })
+      expect(wrapper.get('[data-testid="story-guide-reader-building"]').text()).toBe('Being built for the apps')
+      expect(wrapper.find('[data-testid="story-guide-orbit"]').exists()).toBe(true)
+      expect(wrapper.find('[role="progressbar"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="story-guide-menu"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="story-guide-info"]').exists()).toBe(false)
+    })
+
+    it('shows a reader nothing for a book with no guide, and asks nothing of a server that has none', async () => {
+      const without = await mountCard(status({ canManage: false, build: { allowed: false }, estimate: undefined }), [])
+      expect(without.find('[data-testid="story-guide-card"]').exists()).toBe(false)
+      without.unmount()
+      vi.mocked(storyGuideApi.getStoryGuideStatus).mockClear()
+      mocks.storyGuides = { building: true, served: false }
+      const none = await mountCard(null, [])
+      expect(storyGuideApi.getStoryGuideStatus).not.toHaveBeenCalled()
+      expect(none.find('[data-testid="story-guide-card"]').exists()).toBe(false)
+    })
+
+    it('gives an account the server says cannot manage guides the reader card, whatever permission it holds', async () => {
+      const wrapper = await mountCard(status({ canManage: false, build: { allowed: false }, guide: { ...GUIDE, counts: COUNTS } }), MANAGER)
+      expect(wrapper.find('[data-testid="story-guide-info"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="story-guide-menu"]').exists()).toBe(false)
     })
 
     it('shows nothing on a server without story guides', async () => {
@@ -141,128 +233,262 @@ describe('StoryGuideCard', () => {
     it('gives admins dollars and the settings link, and other managers neither', async () => {
       const paused = status({ job: { kind: 'build', state: 'paused', reason: 'budget' } })
       const admin = await mountCard(paused, ADMIN)
-      expect(admin.find('[data-testid="story-guide-settings-hint"] a').attributes('data-to')).toBe('settings-admin-ai')
+      expect(admin.get('[data-testid="story-guide-settings-hint"]').attributes('data-to')).toBe('settings-admin-ai')
+      expect(menuItems(admin)).toEqual(['Try again', 'Cancel build', 'Server AI settings'])
       admin.unmount()
 
       const manager = await mountCard(withoutCost(paused), MANAGER)
       expect(manager.find('[data-testid="story-guide-settings-hint"]').exists()).toBe(false)
+      expect(header(manager)).toMatchObject({ line: 'Paused', why: 'AI budget is used up' })
       expect(manager.text()).toContain("Paused: this month's AI budget is used up.")
       manager.unmount()
 
       const adminCard = await mountCard(status(), ADMIN)
-      expect(adminCard.find('[data-testid="story-guide-estimate"]').text()).toBe('About 6 minutes and $0.10')
+      const estimate = adminCard.get('[data-testid="story-guide-estimate"]')
+      expect(estimate.text()).toBe('About 6 min · $0.10')
+      expect(estimate.attributes('title')).toBe('About 6 minutes and $0.10')
       adminCard.unmount()
 
       const managerCard = await mountCard(withoutCost(status()), MANAGER)
-      expect(managerCard.find('[data-testid="story-guide-estimate"]').text()).toBe('About 6 minutes')
+      expect(managerCard.get('[data-testid="story-guide-estimate"]').text()).toBe('About 6 min')
     })
   })
 
   describe('states', () => {
-    it('not built: the web card body, Build and its estimate, and Build in the menu', async () => {
+    it('not built: Build and its estimate in the strip, How it works and Build in the menu', async () => {
       const wrapper = await mountCard(status())
-      expect(wrapper.find('h3').text()).toBe('Story guide')
-      expect(wrapper.find('[data-testid="story-guide-build-card"]').text()).toContain('Powers Constellations in the BookOrbit apps.')
-      expect(wrapper.find('[data-testid="story-guide-build"]').text()).toBe('Build')
-      expect(menuItems(wrapper)).toEqual(['Build story guide'])
+      expect(header(wrapper)).toEqual({ state: 'notBuilt', tone: 'neutral', line: 'Not built yet', why: null })
+      expect(wrapper.text()).toContain('Powers Constellations in the BookOrbit apps.')
+      expect(buttons(wrapper, '[data-testid="story-guide-build-card"]')).toEqual(['Build'])
+      expect(wrapper.get('[data-testid="story-guide-build"]').text()).toBe('Build')
+      expect(menuItems(wrapper)).toEqual(['How it works in the apps', 'Build story guide'])
       expect(wrapper.find('[data-testid="story-guide-built"]').exists()).toBe(false)
     })
 
     it('checking: says so, with no menu', async () => {
       const wrapper = await mountCard(status({ build: { allowed: false, reason: 'checking' }, estimate: undefined }))
-      expect(wrapper.text()).toContain('Checking this book')
+      expect(header(wrapper)).toEqual({ state: 'checking', tone: 'neutral', line: 'Checking this book…', why: null })
       expect(wrapper.find('[data-testid="story-guide-menu"]').exists()).toBe(false)
     })
 
     it('waiting: the books ahead, and Cancel build in the menu', async () => {
       const wrapper = await mountCard(status({ job: { kind: 'build', state: 'queued', position: 3 } }))
-      const row = wrapper.find('[data-testid="story-guide-waiting"]')
-      expect(row.findAll('p').map((line) => line.text())).toEqual(['Story guide waiting to start', '2 books ahead'])
+      expect(header(wrapper)).toEqual({ state: 'waiting', tone: 'primary', line: 'Queued · 2 books ahead', why: null })
+      expect(wrapper.get('[data-testid="story-guide-waiting"]').text()).toBe('Queued · 2 books ahead')
       expect(menuItems(wrapper)).toEqual(['Cancel build'])
     })
 
-    it('building: the phase, the time left and a progress bar', async () => {
+    it('building: the share done, the phase, the time left and a progress bar', async () => {
       const wrapper = await mountCard(status({ job: { kind: 'build', state: 'running', phase: 'lines', done: 11, total: 34, minutesLeft: 1 } }))
-      const row = wrapper.find('[data-testid="story-guide-progress"]')
-      expect(row.text()).toContain('Writing descriptions, chapter 12 of 34')
-      expect(row.text()).toContain('About 1 minute left')
-      expect(row.find('[role="progressbar"]').attributes('aria-valuenow')).toBe('32')
+      expect(header(wrapper)).toEqual({ state: 'building', tone: 'primary', line: 'Building · 32%', why: null })
+      expect(wrapper.find('[data-testid="story-guide-orbit"]').exists()).toBe(true)
+      const row = wrapper.get('[data-testid="story-guide-progress"]')
+      expect(row.text()).toContain('Writing descriptions · 12 of 34')
+      expect(row.text()).toContain('1 min left')
+      const bar = row.get('[role="progressbar"]')
+      expect(bar.attributes('aria-valuenow')).toBe('32')
+      expect(bar.attributes('aria-label')).toBe('Writing descriptions, chapter 12 of 34')
       expect(menuItems(wrapper)).toEqual(['Cancel build'])
     })
 
-    it('rebuilding beside the guide: its own title, and the guide still deletable', async () => {
+    it('rebuilding beside the guide: ready while it runs, and the guide still deletable', async () => {
       const wrapper = await mountCard(
         status({ guide: GUIDE, job: { kind: 'rebuild', state: 'running', phase: 'ties', done: 4, total: 8, minutesLeft: 2 } }),
       )
-      expect(wrapper.find('[data-testid="story-guide-progress"]').text()).toContain('Rebuilding the story guide')
-      expect(menuItems(wrapper)).toEqual(['Cancel build', 'Delete story guide'])
-      expect(wrapper.find('[data-testid="story-guide-built"]').text()).toBe('Built Nov 9 with gpt-6-luna and gpt-6.1-terra')
+      expect(header(wrapper)).toMatchObject({ state: 'building', line: 'Ready · rebuilding' })
+      expect(wrapper.get('[data-testid="story-guide-progress"]').text()).toContain('Finding ties')
+      expect(menuItems(wrapper)).toEqual(['How it works in the apps', 'Cancel build', 'Delete story guide'])
+      expect(wrapper.get('[data-testid="story-guide-built"]').text()).toContain('Built Nov 9 · whole book')
     })
 
-    it('built: a status row with when and how much, the models as a list, and Rebuild and Delete in the menu', async () => {
-      const wrapper = await mountCard(status({ guide: GUIDE }))
-      const built = wrapper.get('[data-testid="story-guide-built"]')
-      expect(built.text()).toContain('Ready in the BookOrbit apps')
-      expect(built.text()).toContain('Built Nov 9 · whole book')
-      const models = wrapper.get('[data-testid="story-guide-models"]')
+    it('built: ready in the apps and what it holds, with the date, models and actions in the menu', async () => {
+      const wrapper = await mountCard(status({ guide: { ...GUIDE, counts: COUNTS } }))
+      expect(header(wrapper)).toEqual({ state: 'ready', tone: 'primary', line: 'Ready in the apps', why: null })
+      expect(wrapper.get('[data-testid="story-guide-counts"]').attributes('aria-label')).toBe('What this guide holds')
+      const built = wrapper.get('[data-testid="menu-items"]').get('[data-testid="story-guide-built"]')
+      expect(built.get('p').text()).toBe('Built Nov 9 · whole book')
+      const models = built.get('[data-testid="story-guide-models"]')
       expect(models.attributes('aria-label')).toBe('Models')
       expect(models.findAll('li').map((item) => item.text())).toEqual(['gpt-6-luna', 'gpt-6.1-terra'])
-      expect(menuItems(wrapper)).toEqual(['Rebuild from scratch', 'Delete story guide'])
+      expect(menuItems(wrapper)).toEqual(['How it works in the apps', 'Rebuild from scratch', 'Delete story guide'])
+      expect(wrapper.findAll('[data-testid="menu-items"] hr')).toHaveLength(3)
+      expect(wrapper.find('[data-testid="story-guide-info"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="story-guide-pip"]').exists()).toBe(false)
+    })
+
+    it('says what it holds in full on hover, and leaves out a kind it holds none of', async () => {
+      const wrapper = await mountCard(status({ guide: { ...GUIDE, counts: { people: 16, places: 3, terms: 14, ties: 0, summaries: 0 } } }))
+      const items = wrapper.findAll('[data-testid="story-guide-counts"] li')
+      expect(items.map((item) => item.attributes('title'))).toEqual(['16 people', '3 places', '14 terms'])
+      expect(wrapper.find('[data-kind="ties"]').exists()).toBe(false)
+    })
+
+    it('draws no counts for a guide from a server that does not say, and the rest of the card as before', async () => {
+      const wrapper = await mountCard(status({ guide: GUIDE }))
+      expect(wrapper.find('[data-testid="story-guide-counts"]').exists()).toBe(false)
+      expect(header(wrapper).line).toBe('Ready in the apps')
+    })
+
+    it('opens what the guide does in the apps from the menu, with the date and what the guide covers', async () => {
+      const wrapper = await mountCard(status({ guide: { ...GUIDE, coverage: 0.92, counts: COUNTS } }))
+      await openFromMenu(wrapper, 'How it works in the apps')
+      const opened = document.body.querySelector('[data-testid="story-guide-dialog"]')
+      expect(opened?.textContent).toContain('Story guide in the apps')
+      expect(opened?.textContent).toContain('Emma · Covers 92% of the book · Built Nov 9')
+      expect(opened?.textContent).toContain('Everyone in the book, only as far as you have read.')
+      expect(document.body.querySelector('[data-testid="story-guide-how-key"]')?.textContent).toContain('29')
+      expect(document.body.querySelector('[data-testid="story-guide-app-store"]')?.getAttribute('href')).toBe(
+        'https://apps.apple.com/app/id6811807346',
+      )
+      expect(opened?.querySelector('img[alt="Get it on Google Play"]')?.closest('a')?.getAttribute('href')).toBe(
+        'https://play.google.com/store/apps/details?id=app.bookorbit.reader',
+      )
+    })
+
+    it("opens the same dialog from a reader's info button", async () => {
+      const wrapper = await mountCard(
+        status({ canManage: false, build: { allowed: false }, estimate: undefined, guide: { ...GUIDE, counts: COUNTS } }),
+        [],
+      )
+      await wrapper.get('[data-testid="story-guide-info"]').trigger('click')
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="story-guide-dialog"]')?.textContent).toContain('Story guide in the apps')
+    })
+
+    it('opens it from the menu of a book with no guide, beside Build', async () => {
+      const wrapper = await mountCard(status())
+      await openFromMenu(wrapper, 'How it works in the apps')
+      expect(document.body.querySelector('[data-testid="story-guide-dialog"]')?.textContent).toContain('Story guide in the apps')
+    })
+
+    it('built for another copy: which file in the menu, opening that book when it is another', async () => {
+      const source = { bookId: 7, fileId: 811, format: 'epub', title: 'Dune' }
+      const same = await mountCard(status({ guide: { ...GUIDE, origin: 'copy', source } }))
+      expect(same.get('[data-testid="story-guide-built"] [data-testid="story-guide-from"]').text()).toBe('From another file of this book (EPUB)')
+      same.unmount()
+      const other = await mountCard(status({ guide: { ...GUIDE, origin: 'copy', source: { ...source, bookId: 9 } } }))
+      const link = other.get('[data-testid="story-guide-from"]')
+      expect(link.text()).toBe('From your EPUB of Dune')
+      expect(link.attributes('data-to')).toBe('book-detail')
+      expect(menuItems(other)[0]).toBe('From your EPUB of Dune')
+      other.unmount()
+      const unknown = await mountCard(status({ guide: { ...GUIDE, origin: 'copy' } }))
+      expect(unknown.get('[data-testid="story-guide-from"]').text()).toBe('From another copy of this book')
+    })
+
+    it('offered from another copy: what is missing behind the reason, and an answer either way without asking again', async () => {
+      const source = { bookId: 9, fileId: 811, format: 'epub', title: 'Dune' }
+      const offered = status({ offer: { source, located: 0.94, gap: true, missing: ['Chapter 4'], skipped: false } })
+      const wrapper = await mountCard(offered)
+      expect(header(wrapper)).toEqual({ state: 'offer', tone: 'primary', line: 'Another copy has one', why: 'Misses 1 part' })
+      expect(buttons(wrapper, '[data-testid="story-guide-offer"]')).toEqual(['Use it', 'Not for this copy'])
+      expect(menuItems(wrapper)).toEqual(["Use another copy's guide", 'Build story guide'])
+
+      await wrapper.get('[data-testid="story-guide-why"]').trigger('click')
+      await flushPromises()
+      const detail = document.body.querySelector('[data-testid="story-guide-offer-detail"]')
+      expect(detail?.textContent).toContain('Your EPUB of Dune has a story guide that fits most of this copy.')
+      expect(detail?.textContent).toContain("This copy doesn't have “Chapter 4”")
+
+      vi.mocked(storyGuideApi.matchStoryGuide).mockResolvedValue(status({ offer: { ...offered.offer!, skipped: true } }))
+      await wrapper.get('[data-testid="story-guide-offer"] [data-action="skipOffer"]').trigger('click')
+      await flushPromises()
+      expect(storyGuideApi.matchStoryGuide).toHaveBeenCalledWith(7, 812, false)
+      expect(wrapper.find('[data-testid="story-guide-build-card"]').exists()).toBe(true)
+      vi.mocked(storyGuideApi.matchStoryGuide).mockResolvedValue(status({ guide: { ...GUIDE, origin: 'copy', source } }))
+      await openFromMenu(wrapper, "Use another copy's guide")
+      expect(dialog()).toBeNull()
+      expect(storyGuideApi.matchStoryGuide).toHaveBeenLastCalledWith(7, 812, true)
+      expect(wrapper.find('[data-testid="story-guide-from"]').exists()).toBe(true)
     })
 
     it('built over part of the book: the share it covers', async () => {
       const wrapper = await mountCard(status({ guide: { ...GUIDE, coverage: 0.92 } }))
-      expect(wrapper.get('[data-testid="story-guide-built"]').text()).toContain('Built Nov 9 · 92% of the book')
+      expect(header(wrapper).line).toBe('Ready · 92% of the book')
+      expect(wrapper.get('[data-testid="story-guide-built"] p').text()).toBe('Built Nov 9 · 92% of the book')
     })
 
-    it('outdated: the update row, and Update first in the menu', async () => {
-      const wrapper = await mountCard(status({ guide: { ...GUIDE, outdated: true }, updateEstimate: { minutes: 2, cost: 0.03 } }))
-      expect(wrapper.find('[data-testid="story-guide-update"]').text()).toContain('An improved story guide is available')
-      expect(menuItems(wrapper)).toEqual(['Update story guide', 'Rebuild from scratch', 'Delete story guide'])
+    it('outdated: the pip, Update with its estimate in the strip, and Update first in the menu', async () => {
+      const wrapper = await mountCard(status({ guide: { ...GUIDE, outdated: true, counts: COUNTS }, updateEstimate: { minutes: 2, cost: 0.03 } }))
+      expect(header(wrapper)).toEqual({ state: 'update', tone: 'primary', line: 'Ready · update available', why: null })
+      expect(wrapper.find('[data-testid="story-guide-pip"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="story-guide-counts"]').exists()).toBe(false)
+      const strip = wrapper.get('[data-testid="story-guide-update"]')
+      expect(strip.get('button').text()).toBe('Update')
+      expect(strip.text()).toContain('2 min · $0.03')
+      expect(wrapper.text()).toContain('An improved story guide is available')
+      expect(menuItems(wrapper)).toEqual(['How it works in the apps', 'Update story guide', 'Rebuild from scratch', 'Delete story guide'])
     })
 
-    it('paused over the estimate: Continue and Cancel build on the row and in the menu', async () => {
-      const wrapper = await mountCard(status({ job: { kind: 'build', state: 'paused', reason: 'over-estimate' } }))
-      const notice = wrapper.find('[data-testid="story-guide-notice"]')
-      expect(notice.text()).toContain('Paused: this build is costing more than expected.')
-      expect(notice.findAll('button').map((button) => button.text())).toEqual(['Continue', 'Cancel build'])
+    it('paused over the estimate: Continue and Cancel build in the strip and in the menu', async () => {
+      const wrapper = await mountCard(status({ job: { kind: 'build', state: 'paused', reason: 'over-estimate', done: 61, total: 100 } }))
+      expect(header(wrapper)).toEqual({ state: 'paused', tone: 'warning', line: 'Paused at 61%', why: 'Over its cost estimate' })
+      expect(wrapper.text()).toContain('Paused: this build is costing more than expected.')
+      expect(buttons(wrapper, '[data-testid="story-guide-notice"]')).toEqual(['Continue', 'Cancel build'])
       expect(menuItems(wrapper)).toEqual(['Continue', 'Cancel build'])
     })
 
-    it('failed: the reason, the settings link for admins, Try again and Dismiss', async () => {
+    it('paused on a used-up quota: Try now, resuming on its own, and Still the case after a try that changed nothing', async () => {
+      const paused = status({ job: { kind: 'build', state: 'paused', reason: 'quota', quota: { known: false } } })
+      vi.mocked(storyGuideApi.retryStoryGuide).mockResolvedValue(paused)
+      const wrapper = await mountCard(paused)
+      expect(header(wrapper)).toEqual({ state: 'paused', tone: 'warning', line: 'Paused', why: 'AI quota is used up' })
+      const strip = wrapper.get('[data-testid="story-guide-notice"]')
+      expect(strip.findAll('button').map((button) => button.text())).toEqual(['Try now'])
+      expect(strip.text()).toContain('Resumes on its own')
+      await strip.get('[data-action="retry"]').trigger('click')
+      await flushPromises()
+      expect(storyGuideApi.retryStoryGuide).toHaveBeenCalledWith(7, 812)
+      const still = wrapper.get('[data-testid="story-guide-still"]')
+      expect(still.text()).toBe('Still the case')
+      expect(still.attributes('role')).toBe('status')
+    })
+
+    it('failed: a short reason, the whole sentence, the settings link for admins, Try again and Dismiss', async () => {
       const wrapper = await mountCard(status({ job: { kind: 'build', state: 'failed', reason: 'low-coverage' } }))
-      const notice = wrapper.find('[data-testid="story-guide-notice"]')
-      expect(notice.text()).toContain('The AI provider refused too much of this book. A different model may work.')
-      expect(notice.text()).toContain("Change this in the server's AI settings.")
-      expect(notice.findAll('button').map((button) => button.text())).toEqual(['Try again', 'Dismiss'])
-      expect(menuItems(wrapper)).toEqual(['Try again', 'Dismiss'])
+      expect(header(wrapper)).toEqual({ state: 'failed', tone: 'destructive', line: 'Build failed', why: 'AI refused too much' })
+      expect(wrapper.text()).toContain('The AI provider refused too much of this book. A different model may work.')
+      expect(buttons(wrapper, '[data-testid="story-guide-notice"]')).toEqual(['Try again', 'Dismiss'])
+      expect(menuItems(wrapper)).toEqual(['Try again', 'Dismiss', 'Server AI settings'])
     })
 
     it.each([
-      ['too-short', 'This book is too short for a story guide.'],
-      ['too-long', "This book is longer than this server's limit of 250,000 words."],
-      ['off', 'Story guides are turned off on this server.'],
-    ] as const)('not available (%s): the reason, with no actions and no menu', async (reason, sentence) => {
-      const wrapper = await mountCard(status({ build: { allowed: false, reason, limit: 250_000 }, estimate: undefined }))
-      expect(wrapper.find('[data-testid="story-guide-notice"]').text()).toContain(sentence)
-      expect(wrapper.find('[data-testid="story-guide-notice"] button').exists()).toBe(false)
-      expect(wrapper.find('[data-testid="story-guide-menu"]').exists()).toBe(false)
-    })
+      ['too-short', 'Too short for a guide', null, 'This book is too short for a story guide.', false],
+      ['too-long', 'Too long for this server', 'Over 250,000 words', "This book is longer than this server's limit of 250,000 words.", true],
+      ['off', 'AI is off on this server', null, 'Story guides are turned off on this server.', true],
+    ] as const)(
+      'not available (%s): the reason, no strip, and only the AI settings in an admin menu',
+      async (reason, line, why, sentence, fixable) => {
+        const refused = status({ build: { allowed: false, reason, limit: 250_000 }, estimate: undefined })
+        const admin = await mountCard(refused)
+        expect(header(admin)).toEqual({ state: 'cantBuild', tone: 'neutral', line, why })
+        expect(admin.text()).toContain(sentence)
+        expect(admin.find('[data-testid="story-guide-notice"]').exists()).toBe(false)
+        expect(menuItems(admin)).toEqual(fixable ? ['Server AI settings'] : [])
+        admin.unmount()
+        expect((await mountCard(refused, MANAGER)).find('[data-testid="story-guide-menu"]').exists()).toBe(false)
+      },
+    )
 
     it('not available (no-text-file): nothing at all', async () => {
       const wrapper = await mountCard(status({ build: { allowed: false, reason: 'no-text-file' }, estimate: undefined }))
       expect(wrapper.find('[data-testid="story-guide-card"]').exists()).toBe(false)
     })
 
-    const languageCases: [{ language?: string; languages?: string[] }, string][] = [
-      [{ language: 'pt', languages: ['en', 'es'] }, 'This book is in Portuguese. Story guides support books in English and Spanish.'],
-      [{ languages: ['en', 'es'] }, "Story guides support books in English and Spanish. This book's language isn't one of them yet."],
-      [{}, "Story guides don't support this book's language yet."],
+    const languageCases: [{ language?: string; languages?: string[] }, string | null, string][] = [
+      [
+        { language: 'pt', languages: ['en', 'es'] },
+        'Book is in Portuguese',
+        'This book is in Portuguese. Story guides support books in English and Spanish.',
+      ],
+      [{ languages: ['en', 'es'] }, null, "Story guides support books in English and Spanish. This book's language isn't one of them yet."],
+      [{}, null, "Story guides don't support this book's language yet."],
     ]
-    it.each(languageCases)('not available (language %j): says which languages work, with no actions and no menu', async (detail, sentence) => {
+    it.each(languageCases)('not available (language %j): says which languages work, with no actions and no menu', async (detail, why, sentence) => {
       const wrapper = await mountCard(status({ build: { allowed: false, reason: 'language', ...detail }, estimate: undefined }))
-      expect(wrapper.find('[data-testid="story-guide-notice"]').text()).toContain(sentence)
-      expect(wrapper.find('[data-testid="story-guide-notice"] button').exists()).toBe(false)
+      expect(header(wrapper)).toEqual({ state: 'cantBuild', tone: 'neutral', line: 'Language not supported', why })
+      expect(wrapper.text()).toContain(sentence)
+      expect(wrapper.find('[data-testid="story-guide-notice"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="story-guide-menu"]').exists()).toBe(false)
     })
   })
@@ -271,7 +497,7 @@ describe('StoryGuideCard', () => {
     it('Build asks first, then sends the build', async () => {
       vi.mocked(storyGuideApi.buildStoryGuide).mockResolvedValue(status({ job: { kind: 'build', state: 'queued', position: 1 } }))
       const wrapper = await mountCard(status())
-      await wrapper.find('[data-testid="story-guide-build"]').trigger('click')
+      await wrapper.get('[data-testid="story-guide-build"]').trigger('click')
       await flushPromises()
       expect(dialog()?.textContent).toContain('Build a story guide?')
       expect(dialog()?.querySelector('[data-testid="story-guide-confirmation-estimate"]')?.textContent?.trim()).toBe('About 6 minutes and $0.10.')
@@ -280,7 +506,7 @@ describe('StoryGuideCard', () => {
       await flushPromises()
       expect(storyGuideApi.buildStoryGuide).toHaveBeenCalledWith(7, 812, 'build')
       expect(dialog()).toBeNull()
-      expect(wrapper.find('[data-testid="story-guide-waiting"]').exists()).toBe(true)
+      expect(header(wrapper)).toMatchObject({ state: 'waiting', line: 'Queued' })
     })
 
     it('Cancel in a confirmation sends nothing', async () => {
@@ -292,10 +518,10 @@ describe('StoryGuideCard', () => {
       expect(storyGuideApi.buildStoryGuide).not.toHaveBeenCalled()
     })
 
-    it('Update asks with the update estimate, from the row and from the menu', async () => {
+    it('Update asks with the update estimate, from the strip and from the menu', async () => {
       vi.mocked(storyGuideApi.buildStoryGuide).mockResolvedValue(status({ guide: GUIDE, job: { kind: 'update', state: 'queued', position: 1 } }))
       const wrapper = await mountCard(status({ guide: { ...GUIDE, outdated: true }, updateEstimate: { minutes: 2, cost: 0.03 } }))
-      await wrapper.find('[data-testid="story-guide-update"] button').trigger('click')
+      await wrapper.get('[data-testid="story-guide-update"] button').trigger('click')
       await flushPromises()
       expect(dialog()?.textContent).toContain('Update the story guide?')
       expect(dialog()?.textContent).toContain('About 2 minutes and $0.03.')
@@ -330,7 +556,7 @@ describe('StoryGuideCard', () => {
       expect(dialog()?.textContent).toContain('Everyone who reads this book loses it.')
       choose(label)
       await flushPromises()
-      expect(storyGuideApi.deleteStoryGuide).toHaveBeenCalledWith(7, 812, fixes)
+      expect(storyGuideApi.deleteStoryGuide).toHaveBeenCalledWith(7, 812, fixes, 'all')
       expect(wrapper.find('[data-testid="story-guide-build-card"]').exists()).toBe(true)
     })
 
@@ -340,6 +566,17 @@ describe('StoryGuideCard', () => {
       const labels = [...(dialog()?.querySelectorAll('button[data-choice]') ?? [])].map((button) => button.textContent?.trim())
       expect(labels).toEqual(['Delete guide, keep fixes', 'Delete guide and fixes', 'Cancel'])
       expect(document.activeElement?.textContent?.trim()).toBe('Cancel')
+    })
+
+    it('Delete on a copy can take it from this copy only', async () => {
+      vi.mocked(storyGuideApi.deleteStoryGuide).mockResolvedValue(status())
+      const source = { bookId: 7, fileId: 811, format: 'epub', title: 'Dune' }
+      const wrapper = await mountCard(status({ guide: { ...GUIDE, origin: 'copy', source, copies: 1 } }))
+      await openFromMenu(wrapper, 'Delete story guide')
+      expect(dialog()?.textContent).toContain('on this copy and 1 other')
+      choose('Remove from this copy only')
+      await flushPromises()
+      expect(storyGuideApi.deleteStoryGuide).toHaveBeenCalledWith(7, 812, 'keep', 'this')
     })
 
     it('drops an open confirmation when the page moves to another book', async () => {
@@ -354,14 +591,14 @@ describe('StoryGuideCard', () => {
 
     it('starts Keep building? with no choice focused, since both send something', async () => {
       const wrapper = await mountCard(status({ job: { kind: 'build', state: 'paused', reason: 'over-estimate' } }))
-      await wrapper.find('[data-testid="story-guide-notice"] [data-action="keepBuilding"]').trigger('click')
+      await wrapper.get('[data-testid="story-guide-notice"] [data-action="keepBuilding"]').trigger('click')
       await flushPromises()
       expect(document.activeElement).toBe(dialog())
     })
 
     it('hands focus back to the control that asked when the confirmation closes', async () => {
       const wrapper = await mountCard(status())
-      const build = wrapper.find('[data-testid="story-guide-build"]')
+      const build = wrapper.get('[data-testid="story-guide-build"]')
       await build.trigger('click')
       await flushPromises()
       choose('Cancel')
@@ -371,7 +608,7 @@ describe('StoryGuideCard', () => {
       await openFromMenu(wrapper, 'Build story guide')
       choose('Cancel')
       await flushPromises()
-      expect(document.activeElement).toBe(wrapper.find('[data-testid="story-guide-menu"]').element)
+      expect(document.activeElement).toBe(wrapper.get('[data-testid="story-guide-menu"]').element)
     })
 
     it('Cancel build asks first and can keep building', async () => {
@@ -394,7 +631,7 @@ describe('StoryGuideCard', () => {
       vi.mocked(storyGuideApi.retryStoryGuide).mockResolvedValue(status({ job: { kind: 'build', state: 'running', phase: 'lines' } }))
       const paused = status({ job: { kind: 'build', state: 'paused', reason: 'over-estimate' } })
       const admin = await mountCard(paused, ADMIN)
-      await admin.find('[data-testid="story-guide-notice"] [data-action="keepBuilding"]').trigger('click')
+      await admin.get('[data-testid="story-guide-notice"] [data-action="keepBuilding"]').trigger('click')
       await flushPromises()
       expect(dialog()?.textContent).toContain('This build has cost $0.30, three times the estimate.')
       choose('Continue')
@@ -412,7 +649,7 @@ describe('StoryGuideCard', () => {
       vi.mocked(storyGuideApi.cancelStoryGuide).mockResolvedValue(status())
       const failed = status({ job: { kind: 'build', state: 'failed', reason: 'error' } })
       const wrapper = await mountCard(failed)
-      await wrapper.find('[data-testid="story-guide-notice"] [data-action="retry"]').trigger('click')
+      await wrapper.get('[data-testid="story-guide-notice"] [data-action="retry"]').trigger('click')
       await flushPromises()
       expect(dialog()).toBeNull()
       expect(storyGuideApi.retryStoryGuide).toHaveBeenCalledWith(7, 812)

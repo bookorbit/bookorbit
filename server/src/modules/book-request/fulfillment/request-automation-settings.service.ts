@@ -63,6 +63,7 @@ export class RequestAutomationSettingsService {
       autoGrabMinScore: parseInteger(values.get(KEYS.AUTO_GRAB_MIN_SCORE), defaults.autoGrabMinScore, MIN_AUTO_GRAB_SCORE_FLOOR, 100),
       autoRetryEnabled: parseBoolean(values.get(KEYS.AUTO_RETRY_ENABLED), defaults.autoRetryEnabled),
       maxAutoGrabAttempts: parseInteger(values.get(KEYS.MAX_AUTO_GRAB_ATTEMPTS), defaults.maxAutoGrabAttempts, 1, MAX_AUTO_GRAB_ATTEMPTS_LIMIT),
+      holdForNarrator: parseBoolean(values.get(KEYS.HOLD_FOR_NARRATOR), defaults.holdForNarrator),
       autoSearchEnabled: parseBoolean(values.get(KEYS.AUTO_SEARCH_ENABLED), defaults.autoSearchEnabled),
       autoSearchIntervalHours: parseInteger(
         values.get(KEYS.AUTO_SEARCH_INTERVAL_HOURS),
@@ -106,6 +107,19 @@ export class RequestAutomationSettingsService {
     return folderId === null ? { libraryId: null, folderId: null } : { libraryId: stored.libraryId, folderId };
   }
 
+  /**
+   * The folder the instance default names for this medium, when `libraryId` is the library that
+   * default points at; null for any other library, which has no preferred folder.
+   *
+   * A request that names a library and no folder is still going to the default library, so it goes
+   * to the default folder rather than to whichever folder the library lists first. Only ever a
+   * fallback: a folder the requester or approver named is never replaced by this.
+   */
+  async defaultFolderIn(mediaKind: BookRequestMediaKind, libraryId: number): Promise<number | null> {
+    const destination = await this.resolveDestinationFor(mediaKind);
+    return destination.libraryId === libraryId ? destination.folderId : null;
+  }
+
   async update(payload: UpdateBookRequestAutomationSettingsPayload): Promise<BookRequestAutomationSettings> {
     const writes: Array<Promise<void>> = [];
 
@@ -122,6 +136,9 @@ export class RequestAutomationSettingsService {
     if (payload.maxAutoGrabAttempts !== undefined) {
       assertRange('The attempt limit', payload.maxAutoGrabAttempts, 1, MAX_AUTO_GRAB_ATTEMPTS_LIMIT);
       writes.push(this.appSettings.setValue(KEYS.MAX_AUTO_GRAB_ATTEMPTS, String(payload.maxAutoGrabAttempts)));
+    }
+    if (payload.holdForNarrator !== undefined) {
+      writes.push(this.appSettings.setValue(KEYS.HOLD_FOR_NARRATOR, String(payload.holdForNarrator)));
     }
     if (payload.autoSearchEnabled !== undefined) {
       writes.push(this.appSettings.setValue(KEYS.AUTO_SEARCH_ENABLED, String(payload.autoSearchEnabled)));

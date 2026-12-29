@@ -1,11 +1,19 @@
 import { computed, ref } from 'vue'
 import { getValidToken } from '@/lib/api'
-import { cancelUploadSession, needsUploadSession, parseUploadFailure, uploadWithSession } from '@/lib/upload-session'
+import { packForUpload } from '@/lib/packaged-epub'
+import {
+  cancelUploadSession,
+  explainUploadFailure,
+  needsUploadSession,
+  parseUploadFailure,
+  uploadWithSession,
+  type UploadFailure,
+} from '@/lib/upload-session'
 import { createUuid } from '@/lib/uuid'
 import { UPLOAD_SUPPORTED_FORMATS, type BookDockFile, type BookDockUploadTarget } from '@bookorbit/types'
 
 import { useAppInfo } from '@/features/settings/composables/useAppInfo'
-import { isRetryableUploadFailure, type BookDockUploadFailure } from '../lib/upload-failure'
+import { isRetryableUploadFailure, packingFailure, type BookDockUploadFailure } from '../lib/upload-failure'
 
 export const SUPPORTED_FORMATS: readonly string[] = UPLOAD_SUPPORTED_FORMATS
 export const SUPPORTED_FORMATS_ACCEPT = SUPPORTED_FORMATS.map((f) => `.${f}`).join(',')
@@ -15,6 +23,8 @@ export type FileUploadStatus = 'pending' | 'uploading' | 'done' | 'error'
 export interface UploadItem {
   id: string
   file: File
+  /** The one file made of an EPUB folder, which is what gets sent. */
+  packed?: File
   status: FileUploadStatus
   progress: number
   failure?: BookDockUploadFailure
@@ -34,14 +44,17 @@ function fileExtension(name: string): string {
   return dot === -1 ? '' : name.slice(dot + 1).toLowerCase()
 }
 
+function uploadLimitBytes(): number {
+  return useAppInfo().maxUploadSizeMb.value * 1024 * 1024
+}
+
 function validateFile(file: File, target: BookDockUploadTarget | null): BookDockUploadFailure | null {
   const extension = fileExtension(file.name)
   if (!SUPPORTED_FORMATS.includes(extension)) return { kind: 'unsupported', extension }
   if (target?.allowedFormats.length && !target.allowedFormats.includes(extension)) {
     return { kind: 'notAllowed', extension, library: target.libraryName }
   }
-  const { maxUploadSizeMb } = useAppInfo()
-  const limitBytes = maxUploadSizeMb.value * 1024 * 1024
+  const limitBytes = uploadLimitBytes()
   if (file.size > limitBytes) return { kind: 'tooLarge', limitBytes }
   return null
 }
@@ -54,7 +67,16 @@ function fail(item: UploadItem, failure: BookDockUploadFailure) {
 async function uploadSingle(item: UploadItem): Promise<void> {
   item.status = 'uploading'
   item.progress = 0
-  if (needsUploadSession(item.file)) return uploadInSession(item)
+
+  const limitBytes = uploadLimitBytes()
+  let file: File
+  try {
+    file = await packForUpload(item, limitBytes)
+  } catch (error) {
+    fail(item, packingFailure(error, limitBytes))
+    return
+  }
+  if (needsUploadSession(file)) return uploadInSession(item, file)
 
   let token: string | null
   try {
@@ -64,7 +86,7 @@ async function uploadSingle(item: UploadItem): Promise<void> {
     return
   }
 
-  await new Promise<void>((resolve) => {
+  const failure = await new Promise<UploadFailure | null>((resolve) => {
     try {
       const xhr = new XMLHttpRequest()
       xhr.open('POST', item.libraryId === undefined ? '/api/v1/book-dock/upload' : `/api/v1/book-dock/upload?libraryId=${item.libraryId}`)
@@ -85,25 +107,25 @@ async function uploadSingle(item: UploadItem): Promise<void> {
           } catch {
             // response parsing optional
           }
+          resolve(null)
         } else {
-          fail(item, parseUploadFailure(xhr.status, xhr.responseText))
+          resolve(parseUploadFailure(xhr.status, xhr.responseText))
         }
-        resolve()
       }
 
       const formData = new FormData()
-      formData.append('file', item.file)
+      formData.append('file', file)
       xhr.send(formData)
     } catch {
-      fail(item, { kind: 'network' })
-      resolve()
+      resolve({ kind: 'network' })
     }
   })
+  if (failure) fail(item, await explainUploadFailure(failure, file))
 }
 
-async function uploadInSession(item: UploadItem): Promise<void> {
+async function uploadInSession(item: UploadItem, file: File): Promise<void> {
   const outcome = await uploadWithSession({
-    file: item.file,
+    file,
     target: item.libraryId === undefined ? { kind: 'book_dock' } : { kind: 'book_dock', libraryId: item.libraryId },
     resumeKey: item.resumeKey,
     onProgress: (fraction) => {

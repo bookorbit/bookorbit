@@ -17,6 +17,7 @@ import { MetadataPreferencesService } from '../metadata-preferences/metadata-pre
 import { ProviderConfigService } from '../metadata-preferences/provider-config.service';
 import { MetadataFetchPipeline } from './metadata-fetch-pipeline';
 import { MetadataFetchService, type MetadataSearchEvent } from './metadata-fetch.service';
+import { NameRuleSet } from '../name-rules/name-rule-set';
 import { ProviderRegistry } from './provider-registry';
 import { ProviderThrottleTracker } from './provider-throttle.tracker';
 import type { MetadataProvider } from './providers/metadata-provider';
@@ -336,6 +337,35 @@ describe('MetadataFetchPipeline', () => {
     expect(fetchService.searchCandidates).toHaveBeenCalledWith({ title: 'Query' }, [MetadataProviderKey.GOOGLE, MetadataProviderKey.OPEN_LIBRARY]);
   });
 
+  describe('remembered names', () => {
+    it('resolves a book under the names people asked to have kept, without blocked genres', async () => {
+      const global = createPreferences();
+      preferencesService.getGlobal.mockResolvedValue(global);
+      resolver.resolve.mockReturnValue(global);
+      resolver.withForwardCompatibility.mockReturnValue(global);
+      registry.all.mockReturnValue([{ key: MetadataProviderKey.GOOGLE }, { key: MetadataProviderKey.OPEN_LIBRARY }] as never);
+      fetchService.searchCandidates.mockReturnValue(
+        of(candidate(MetadataProviderKey.GOOGLE, 'g1', { authors: ['Steve King'], genres: ['Ebooks', 'Western'] })),
+      );
+      const rules = new NameRuleSet([{ kind: 'author', fromKey: 'steve king', toNames: ['Stephen King'] }], new Set(['ebooks']));
+      const withRules = new MetadataFetchPipeline(
+        fetchService,
+        preferencesService,
+        resolver,
+        registry,
+        throttleTracker as ProviderThrottleTracker,
+        providerConfig,
+        seriesExpectedCount as unknown as SeriesExpectedCountService,
+        { current: vi.fn().mockResolvedValue(rules) } as never,
+      );
+
+      const resolved = await withRules.run({ title: SHARED_CANDIDATE_TITLE }, {});
+
+      expect(resolved.authors).toEqual(['Stephen King']);
+      expect(resolved.genres).toEqual(['Western']);
+    });
+  });
+
   describe('series expected counts', () => {
     function primePreferences() {
       const global = createPreferences();
@@ -641,6 +671,43 @@ describe('MetadataFetchPipeline', () => {
   });
 
   describe('cross-provider agreement', () => {
+    it.each([
+      { isAudiobook: true, expectedProvider: MetadataProviderKey.AUDIBLE, expectedTitle: 'La vigie de minuit' },
+      { isAudiobook: false, expectedProvider: MetadataProviderKey.GOOGLE, expectedTitle: 'The Glass Lighthouse' },
+    ])(
+      'uses the stored Audible edition as the anchor only with an audiobook as the primary medium ($isAudiobook)',
+      async ({ isAudiobook, expectedProvider, expectedTitle }) => {
+        const { AUDIBLE, GOOGLE } = MetadataProviderKey;
+        const prefs = createPreferences((fields) => {
+          fields.title.providers = [GOOGLE, AUDIBLE];
+          fields.narrators.providers = [AUDIBLE];
+        });
+        prefs.options = { genres: { mode: 'merge', blocklist: [], maxCount: null }, saveProviderIds: true, providerIdMode: 'preferExisting' };
+        preferencesService.getGlobal.mockResolvedValue(prefs);
+        resolver.resolve.mockReturnValue(prefs);
+        resolver.withForwardCompatibility.mockReturnValue(prefs);
+        registry.all.mockReturnValue([{ key: GOOGLE }, { key: AUDIBLE }] as never);
+
+        const asin = 'B000000001';
+        const title = 'The Glass Lighthouse';
+        fetchService.searchCandidates.mockReturnValue(
+          of(candidate(GOOGLE, 'google-id', { title }), candidate(AUDIBLE, asin, { title: 'La vigie de minuit', narrators: ['French Narrator'] })),
+        );
+
+        const { resolved, providerIds, sources } = await pipeline.runWithSources(
+          { title, isAudiobook, existingProviderIds: { [AUDIBLE]: asin } },
+          {},
+          undefined,
+          { coverMedia: { hasAudio: true, hasEbook: true } },
+        );
+
+        expect(resolved.title).toBe(expectedTitle);
+        expect(sources.title).toBe(expectedProvider);
+        expect(providerIds[AUDIBLE]).toBe(isAudiobook ? asin : undefined);
+        expect(resolved.narrators).toEqual(isAudiobook ? ['French Narrator'] : undefined);
+      },
+    );
+
     function primeAgreementPreferences() {
       const prefs = createPreferences((fields) => {
         fields.title = {
@@ -950,6 +1017,23 @@ describe('MetadataFetchPipeline', () => {
     expect(resolved.seriesName).toBeUndefined();
     expect(sources.seriesName).toBeUndefined();
     expect(resolved.seriesIndex).toBe('7');
+  });
+
+  it('keeps a run-year series name when the provider spells the title with punctuation the folder name lacks', async () => {
+    const prefs = createPreferences((fields) => {
+      fields.seriesName = { enabled: true, providers: [MetadataProviderKey.COMICVINE], mergeStrategy: 'overwrite' };
+    });
+
+    preferencesService.getGlobal.mockResolvedValue(prefs);
+    resolver.resolve.mockReturnValue(prefs);
+    resolver.withForwardCompatibility.mockReturnValue(prefs);
+    registry.all.mockReturnValue([{ key: MetadataProviderKey.COMICVINE }] as never);
+    fetchService.searchCandidates.mockReturnValue(of(candidate(MetadataProviderKey.COMICVINE, 'cv1', { seriesName: 'Star Ranger: Origins' })));
+
+    const { resolved, sources } = await pipeline.runWithSources({ title: 'Query' }, { seriesName: 'Star Ranger Origins (2019)' });
+
+    expect(resolved.seriesName).toBeUndefined();
+    expect(sources.seriesName).toBeUndefined();
   });
 
   it('still lets a provider replace a series name that only differs by more than the run year', async () => {
@@ -2367,6 +2451,217 @@ describe('MetadataFetchPipeline', () => {
       await expect(pipeline.getEffectiveProviderKeys(undefined, AUDIO_ONLY)).resolves.toEqual(
         expect.arrayContaining([MetadataProviderKey.GOOGLE, MetadataProviderKey.AUDIBLE, MetadataProviderKey.LIBROFM]),
       );
+    });
+  });
+
+  describe('audiobook sources for ebooks', () => {
+    const { AUDIBLE, AUDNEXUS, GOODREADS, GOOGLE } = MetadataProviderKey;
+    const EBOOK: CoverMedia = { hasEbook: true, hasAudio: false };
+    const EPUB = { title: 'Dune', author: 'Frank Herbert', isAudiobook: false, mediaKind: 'ebook' } satisfies MetadataSearchParams;
+
+    /** Audible leads every rule, as it does for someone who prefers audiobook metadata. */
+    function setUp(mutate?: (preferences: MetadataFetchPreferences) => void): void {
+      const preferences = new MetadataPreferenceResolver().getDefaultPreferences();
+      for (const field of ALL_METADATA_FIELDS) preferences.fields[field].providers = [AUDIBLE, GOODREADS, GOOGLE];
+      preferences.options = { ...preferences.options!, audiobookSourcesForEbooks: true };
+      mutate?.(preferences);
+      preferencesService.getGlobal.mockResolvedValue(preferences);
+      resolver.resolve.mockReturnValue(preferences);
+      resolver.withForwardCompatibility.mockReturnValue(preferences);
+      registry.all.mockReturnValue([AUDIBLE, AUDNEXUS, GOODREADS, GOOGLE].map((key) => ({ key })) as never);
+    }
+
+    /** Answers only for the sources a search asked, as the real service does. */
+    function answer(table: Partial<Record<MetadataProviderKey, Partial<MetadataCandidate>>>): void {
+      fetchService.searchCandidates.mockImplementation((_params: MetadataSearchParams, providers?: MetadataProviderKey[]) =>
+        of(...(providers ?? []).flatMap((key) => (table[key] ? [candidate(key, `${key}-id`, { title: 'Dune', ...table[key] })] : []))),
+      );
+    }
+
+    const run = (existing: Parameters<MetadataFetchPipeline['run']>[1] = {}, options = {}, params: MetadataSearchParams = EPUB) =>
+      pipeline.runWithSources(params, existing, undefined, { coverMedia: EBOOK, ...options });
+    const asked = () => fetchService.searchCandidates.mock.calls[0]?.[1] ?? [];
+
+    it('leaves them out while the setting is off', async () => {
+      setUp((preferences) => (preferences.options!.audiobookSourcesForEbooks = false));
+      answer({ [AUDIBLE]: { genres: ['Space Opera'] }, [GOODREADS]: { genres: ['Classics'] } });
+
+      const { resolved } = await run();
+
+      expect(asked()).not.toContain(AUDIBLE);
+      expect(resolved.genres).toEqual(['Classics']);
+    });
+
+    it('adds their genres last and takes nothing else from them, even when they lead every rule', async () => {
+      setUp();
+      answer({
+        [AUDIBLE]: {
+          title: 'Dune: Unabridged',
+          description: 'From Audible',
+          publisher: 'Macmillan Audio',
+          genres: ['Space Opera', 'classics'],
+          narrators: ['Scott Brick'],
+          durationSeconds: 75_600,
+          communityRating: 4.8,
+          chapters: [{ title: 'One', startMs: 0 }],
+          coverUrl: 'https://audible/a.jpg',
+          coverShape: 'square',
+        },
+        [GOODREADS]: { genres: ['Classics'], seriesName: 'Dune', seriesIndex: '1' },
+      });
+
+      const { resolved, sources, providerIds, diagnostics } = await run();
+
+      expect(fetchService.searchCandidates.mock.calls[0]![0]).toMatchObject({ isAudiobook: false, includeAudiobookProviders: true });
+      expect(resolved).toEqual({ title: 'Dune', genres: ['Classics', 'Space Opera'], seriesName: 'Dune', seriesIndex: '1' });
+      expect(sources).toEqual({ title: GOODREADS, genres: GOODREADS, seriesName: GOODREADS, seriesIndex: GOODREADS });
+      expect(providerIds).toEqual({ [GOODREADS]: 'goodreads-id' });
+      expect(diagnostics.candidateProviders).toEqual([GOODREADS, AUDIBLE]);
+    });
+
+    it('keeps the genres a book has when only an audiobook source answers, even under an overwrite rule', async () => {
+      setUp((preferences) => (preferences.fields.genres.mergeStrategy = 'overwriteIfProvided'));
+      answer({ [AUDIBLE]: { genres: ['Space Opera'] } });
+
+      const { resolved, sources } = await run({ genres: ['My Shelf'] });
+
+      expect(resolved.genres).toEqual(['My Shelf', 'Space Opera']);
+      expect(sources.genres).toBe(AUDIBLE);
+    });
+
+    it('lets a genre limit cut their genres before any other', async () => {
+      setUp((preferences) => (preferences.options!.genres.maxCount = 2));
+      answer({ [AUDIBLE]: { genres: ['Space Opera'] }, [GOODREADS]: { genres: ['Classics', 'Fiction'] } });
+
+      expect((await run()).resolved.genres).toEqual(['Classics', 'Fiction']);
+    });
+
+    it.each([
+      ['a fill-missing rule', (preferences: MetadataFetchPreferences) => (preferences.fields.genres.mergeStrategy = 'fillMissing'), {}],
+      ['an import that preserves existing values', undefined, { preserveExisting: true }],
+    ])('adds no genres to a book that has some under %s', async (_name, mutate, options) => {
+      setUp(mutate);
+      answer({ [AUDIBLE]: { genres: ['Space Opera'] } });
+
+      expect((await run({ genres: ['Classics'] }, options)).resolved.genres).toBeUndefined();
+      expect((await run({ genres: [] }, options)).resolved.genres).toEqual(['Space Opera']);
+    });
+
+    it('uses their genres only as a last resort when genres stop at the first provider', async () => {
+      setUp((preferences) => (preferences.options!.genres.mode = 'firstProvider'));
+      answer({ [AUDIBLE]: { genres: ['Space Opera'] }, [GOODREADS]: { genres: ['Classics'] } });
+      expect((await run()).resolved.genres).toEqual(['Classics']);
+
+      answer({ [AUDIBLE]: { genres: ['Space Opera'] }, [GOODREADS]: {} });
+      expect((await run()).resolved.genres).toEqual(['Space Opera']);
+    });
+
+    it('applies the genre blocklist to them', async () => {
+      setUp((preferences) => (preferences.options!.genres.blocklist = ['space opera']));
+      answer({ [AUDIBLE]: { genres: ['Space Opera', 'Epic'] } });
+
+      expect((await run()).resolved.genres).toEqual(['Epic']);
+    });
+
+    it('fills an empty series no other source knows', async () => {
+      setUp();
+      const seriesMemberships = [{ seriesName: 'Dune', seriesIndex: '1' }];
+      answer({ [AUDIBLE]: { seriesName: 'Dune', seriesIndex: '1', seriesMemberships }, [GOODREADS]: {} });
+
+      const { resolved, sources } = await run({ seriesName: null, seriesIndex: null });
+
+      expect(resolved).toMatchObject({ seriesName: 'Dune', seriesIndex: '1', seriesMemberships });
+      expect(sources).toMatchObject({ seriesName: AUDIBLE, seriesIndex: AUDIBLE });
+    });
+
+    it('never replaces a series, nor numbers it from another one', async () => {
+      setUp();
+      answer({ [AUDIBLE]: { seriesName: 'The Dune Sequence', seriesIndex: '12' }, [GOODREADS]: {} });
+
+      for (const existing of [{ seriesName: 'Dune', seriesIndex: '1' }, { seriesName: 'Dune' }, { seriesIndex: '1' }]) {
+        const { resolved } = await run(existing);
+        expect(resolved.seriesName).toBeUndefined();
+        expect(resolved.seriesIndex).toBeUndefined();
+      }
+
+      answer({ [AUDIBLE]: { seriesName: 'The Dune Sequence', seriesIndex: '12' }, [GOODREADS]: { seriesName: 'Dune' } });
+      expect((await run()).resolved).toMatchObject({ seriesName: 'Dune' });
+      expect((await run()).resolved.seriesIndex).toBeUndefined();
+    });
+
+    it('numbers a series that has no number from the same series, wherever the source lists it', async () => {
+      setUp();
+      answer({
+        [AUDIBLE]: {
+          seriesName: 'The Dune Sequence',
+          seriesIndex: '12',
+          seriesMemberships: [
+            { seriesName: 'The Dune Sequence', seriesIndex: '12' },
+            { seriesName: 'dune', seriesIndex: '1' },
+          ],
+        },
+      });
+
+      const { resolved } = await run({ seriesName: 'Dune' });
+
+      expect(resolved.seriesName).toBeUndefined();
+      expect(resolved.seriesIndex).toBe('1');
+    });
+
+    it('drops an answer about a different book than the other sources found', async () => {
+      setUp();
+      answer({ [AUDIBLE]: { title: 'Cooking for Beginners', genres: ['Cooking'] }, [GOODREADS]: { genres: ['Classics'] } });
+
+      const { resolved, diagnostics } = await run();
+
+      expect(resolved.genres).toEqual(['Classics']);
+      expect(diagnostics.candidateProviders).toEqual([GOODREADS]);
+    });
+
+    it('holds back from values the book states outside its existing fields', async () => {
+      setUp((preferences) => (preferences.fields.genres.mergeStrategy = 'overwriteIfProvided'));
+      answer({ [AUDIBLE]: { genres: ['Space Opera'], seriesName: 'The Dune Sequence', seriesIndex: '12' } });
+
+      const { resolved } = await run({}, { statedFields: { genres: ['Classics'], seriesName: 'Dune', seriesIndex: '1' } });
+
+      expect(resolved).toEqual({ genres: ['Classics', 'Space Opera'] });
+    });
+
+    it('asks only the sources its three rules name, and never for a comic', async () => {
+      setUp((preferences) => {
+        for (const field of ['genres', 'seriesName', 'seriesIndex'] as const) preferences.fields[field].providers = [GOODREADS];
+        preferences.fields.seriesName.providers = [AUDNEXUS, GOODREADS];
+      });
+      answer({});
+      await run();
+      expect(asked()).toContain(AUDNEXUS);
+      expect(asked()).not.toContain(AUDIBLE);
+
+      fetchService.searchCandidates.mockClear();
+      await run({}, {}, { ...EPUB, mediaKind: 'comic' });
+      expect(asked()).not.toContain(AUDNEXUS);
+    });
+
+    it('needs a stored id when fetches are limited to existing provider ids', async () => {
+      setUp((preferences) => (preferences.options!.providerIdMode = 'existingOnly'));
+      answer({});
+
+      await run({}, {}, { ...EPUB, existingProviderIds: { [GOODREADS]: 'g1' } });
+      expect(asked()).toEqual([GOODREADS]);
+
+      fetchService.searchCandidates.mockClear();
+      await run({}, {}, { ...EPUB, existingProviderIds: { [GOODREADS]: 'g1', [AUDIBLE]: 'B0STORED' } });
+      expect(asked()).toEqual([AUDIBLE, GOODREADS]);
+    });
+
+    it('changes nothing for a book with audio or for the manual search preset', async () => {
+      setUp();
+      answer({ [AUDIBLE]: { title: 'Dune', description: 'From Audible' }, [GOODREADS]: { description: 'From Goodreads' } });
+
+      const { resolved } = await run({}, { coverMedia: { hasEbook: true, hasAudio: true } });
+
+      expect(resolved.description).toBe('From Audible');
+      await expect(pipeline.getEffectiveProviderKeys(undefined, EBOOK)).resolves.not.toContain(AUDIBLE);
     });
   });
 });

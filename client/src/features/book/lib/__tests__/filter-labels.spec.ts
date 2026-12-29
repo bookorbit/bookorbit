@@ -5,7 +5,16 @@ import { activateI18nLocale, i18n } from '@/i18n'
 import { compileIcuCatalog } from '@/i18n/icu'
 import en from '@/locales/en.json'
 import { activeCustomFieldLabel } from '@/features/book/composables/useActiveCustomFields'
-import { fieldLabel, filterValueLabel, operatorLabel, ruleToParts, ruleToTokenParts, sortFieldLabel } from '../filter-labels'
+import {
+  cawpilePickerLabel,
+  fieldLabel,
+  filterValueLabel,
+  operatorLabel,
+  ruleSentence,
+  ruleToParts,
+  ruleToTokenParts,
+  sortFieldLabel,
+} from '../filter-labels'
 
 vi.mock('@/features/book/composables/useActiveCustomFields', () => ({
   activeCustomFieldLabel: vi.fn<(fieldId: number) => string | null>(() => null),
@@ -236,6 +245,37 @@ describe('ruleToParts', () => {
   it('renders provider context for community review count rules', () => {
     const rule: Rule = { type: 'rule', field: 'communityRatingCount', provider: 'hardcover', operator: 'gte', value: 1000 }
     expect(ruleToParts(rule)).toEqual({ field: 'Community Review Count (Hardcover)', operator: 'at least', value: '1000' })
+  })
+})
+
+describe('CAWPILE labels', () => {
+  it('names each field in full outside the pickers and briefly under their CAWPILE heading', () => {
+    expect(fieldLabel('cawpileScore')).toBe('CAWPILE score')
+    expect(fieldLabel('cawpileKind')).toBe('CAWPILE kind')
+    expect(fieldLabel('cawpileC')).toBe('CAWPILE Characters / Credibility')
+    expect(sortFieldLabel('cawpileP')).toBe('CAWPILE Plot / Personal impact')
+    expect(fieldLabel('cawpileP')).toBe(sortFieldLabel('cawpileP'))
+    expect(cawpilePickerLabel('cawpileScore')).toBe('Score')
+    expect(cawpilePickerLabel('cawpileKind')).toBe('Kind')
+    expect(cawpilePickerLabel('cawpileA')).toBe('Atmosphere / Authenticity')
+    expect(cawpilePickerLabel('cawpileW')).toBe('Writing')
+  })
+
+  it('reads a score rule with its one decimal and a range with both ends', () => {
+    expect(ruleSentence({ type: 'rule', field: 'cawpileScore', operator: 'gte', value: 7 })).toBe('CAWPILE score at least 7.0')
+    expect(ruleToParts({ type: 'rule', field: 'cawpileScore', operator: 'between', value: 7, valueTo: 8.9 })).toEqual({
+      field: 'CAWPILE score',
+      operator: 'between',
+      value: '7.0 - 8.9',
+    })
+  })
+
+  it('reads slot, kind and presence rules', () => {
+    expect(ruleSentence({ type: 'rule', field: 'cawpileW', operator: 'gte', value: 9 })).toBe('CAWPILE Writing at least 9')
+    expect(ruleSentence({ type: 'rule', field: 'cawpileP', operator: 'lte', value: 5 })).toBe('CAWPILE Plot / Personal impact at most 5')
+    expect(ruleSentence({ type: 'rule', field: 'cawpileKind', operator: 'eq', value: 'nonfiction' })).toBe('CAWPILE kind is Non-fiction')
+    expect(ruleSentence({ type: 'rule', field: 'cawpileScore', operator: 'isEmpty' })).toBe('CAWPILE score is empty')
+    expect(filterValueLabel('cawpileKind', 'fiction')).toBe('Fiction')
   })
 })
 

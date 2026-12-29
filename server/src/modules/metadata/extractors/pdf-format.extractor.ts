@@ -10,6 +10,7 @@ export class PdfFormatExtractor implements FormatExtractor {
   async extract(absolutePath: string, options?: FormatExtractOptions): Promise<ParsedBookData | null> {
     const pdf = await parsePdfFile(absolutePath, {
       extractCover: this.options.extractCover === true && options?.cover !== false,
+      scanIsbn: options?.isbn !== false,
       onWarning: this.options.onWarning,
     });
     if (!pdf) return null;

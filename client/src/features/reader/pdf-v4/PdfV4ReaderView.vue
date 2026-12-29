@@ -10,13 +10,15 @@ import { Viewer, type AnyPlugin, type InitialDocument } from '@embedpdf/vue/runt
 import { searchPlugin } from '@embedpdf/vue/search'
 import { selectionPlugin } from '@embedpdf/vue/selection'
 import { stagePlugin } from '@embedpdf/vue/stage'
-import { LoaderCircle } from '@lucide/vue'
+import PdfLoading from './components/PdfLoading.vue'
 import type { PdfReaderSettings } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { useReaderProgress } from '../shared/composables/useReaderProgress'
 import { useReadingSession } from '../shared/composables/useReadingSession'
 import { useReaderSettings } from '../shared/composables/useReaderSettings'
 import PdfReaderContent from './components/PdfReaderContent.vue'
+import NextIssueCard from '../cbz/components/NextIssueCard.vue'
+import { useNextIssue } from './composables/useNextIssue'
 import { createPdfEngine } from './pdf-engine'
 import { pdfStageRules, toStageFlow, toStageRotation, toStageSpread, toStageZoom } from './pdf-viewer-utils'
 
@@ -38,6 +40,8 @@ const { onActivity, elapsedMinutes } = useReadingSession(
   { trackingEnabled },
 )
 const progress = useReaderProgress(props.bookId, props.fileId, elapsedMinutes, 0, { trackingEnabled })
+
+const { nextIssue, openNextIssue, dismissNextIssue, followPage } = useNextIssue(props.bookId, { enabled: trackingEnabled, beforeOpen: saveNow })
 
 const plugins = shallowRef<AnyPlugin[]>([])
 const initialDocuments = shallowRef<InitialDocument[]>([])
@@ -107,6 +111,10 @@ function applyPendingProgress() {
 
 function flushProgress() {
   if (applyPendingProgress()) void progress.save()
+}
+
+async function saveNow() {
+  if (applyPendingProgress()) await progress.save()
 }
 
 function handlePageChange(pageNumber: number, totalPages: number, restored = false) {
@@ -227,21 +235,11 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-else-if="!readerReady" class="absolute inset-0 flex items-center justify-center bg-background">
-      <div class="flex flex-col items-center gap-3 text-muted-foreground" role="status" aria-live="polite">
-        <LoaderCircle :size="30" class="animate-spin text-primary" />
-        <span class="text-sm">{{ t('reader.pdf.preparing') }}</span>
-      </div>
-    </div>
+    <PdfLoading v-else-if="!readerReady" />
 
     <Viewer v-else :key="viewerKey" :engine="createPdfEngine" :plugins="plugins" :initial-documents="initialDocuments">
       <template #fallback>
-        <div class="absolute inset-0 flex items-center justify-center bg-background">
-          <div class="flex flex-col items-center gap-3 text-muted-foreground" role="status" aria-live="polite">
-            <LoaderCircle :size="30" class="animate-spin text-primary" />
-            <span class="text-sm">{{ t('reader.pdf.preparing') }}</span>
-          </div>
-        </div>
+        <PdfLoading />
       </template>
       <template #error="{ error }">
         <div class="absolute inset-0 flex items-center justify-center p-6">
@@ -271,10 +269,15 @@ onUnmounted(() => {
         :peek-mode="props.peekMode"
         @back="handleBack"
         @page-change="handlePageChange"
+        @page-shown="followPage"
         @retry="handleRetry"
         @settings-change="handleSettingsChange"
         @start-reading="handleStartReading"
       />
     </Viewer>
+
+    <div v-if="nextIssue" class="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center px-3">
+      <NextIssueCard class="pointer-events-auto" :next-book="nextIssue" dismissible @open="openNextIssue" @dismiss="dismissNextIssue" />
+    </div>
   </div>
 </template>

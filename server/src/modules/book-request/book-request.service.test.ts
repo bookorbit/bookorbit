@@ -54,6 +54,7 @@ function row(overrides: Record<string, unknown> = {}) {
     isbn13: null,
     publishedYear: null,
     language: null,
+    narrator: null,
     coverUrl: null,
     providerKey: null,
     providerId: null,
@@ -119,6 +120,15 @@ function makeService(
     restore: vi.fn().mockResolvedValue(undefined),
     remove: vi.fn().mockResolvedValue(true),
     findInterestedUserIds: vi.fn().mockResolvedValue([1]),
+    findAnnounced: vi.fn().mockResolvedValue({
+      id: 10,
+      status: 'pending',
+      mediaKind: 'ebook',
+      title: 'Dune',
+      authors: ['Frank Herbert'],
+      coverUrl: null,
+      requesterName: 'Reader',
+    }),
     countLiveSelfServeForUser: vi.fn().mockResolvedValue(0),
     countByStatuses: vi.fn().mockResolvedValue(0),
     countForUser: vi.fn().mockResolvedValue(0),
@@ -153,12 +163,20 @@ function makeService(
       subject.isSuperuser ? Promise.resolve(null) : libraryService.findAccessibleLibraryIds(subject),
     ),
   };
-  const notifications = { notify: vi.fn().mockResolvedValue(undefined) };
+  const notifications = { notify: vi.fn().mockResolvedValue(undefined), tellChannels: vi.fn() };
   const contentFilterRepo = {
     hasAnyContentFilters: vi.fn().mockResolvedValue(new Set<number>()),
     findExemptUserIds: vi.fn().mockResolvedValue(new Set<number>()),
   };
-  const notifier = new BookRequestNotifier(notifications as never, repo as never, libraryService as never, contentFilterRepo as never);
+  const notifier = new BookRequestNotifier(
+    notifications as never,
+    repo as never,
+    libraryService as never,
+    contentFilterRepo as never,
+    {
+      requestArrived: vi.fn(),
+    } as never,
+  );
   const downloads = {
     findLatestForRequests: vi.fn().mockResolvedValue(new Map()),
     findById: vi.fn().mockResolvedValue({ id: 11, requestId: 10, status: 'downloading' }),
@@ -170,6 +188,7 @@ function makeService(
   // Nothing pinned for the instance, so the destination stays whatever the request itself names.
   const automationSettings = {
     resolveDestinationFor: vi.fn().mockResolvedValue({ libraryId: null, folderId: null }),
+    defaultFolderIn: vi.fn().mockResolvedValue(null),
     ...overrides.automationSettings,
   };
   const removal = {
@@ -226,10 +245,50 @@ describe('BookRequestService.submit', () => {
     expect(notifications.notify).toHaveBeenCalledWith(
       expect.objectContaining({
         type: NotificationType.BookRequestSubmitted,
-        actionUrl: '/requests?tab=all',
+        actionUrl: '/requests/10?tab=all',
+        causedByUserId: 1,
         scope: { kind: 'permission', permission: Permission.ManageBookRequests },
       }),
     );
+  });
+
+  describe('that nobody has to decide on', () => {
+    const announced = (notifications: ReturnType<typeof makeService>['notifications']) =>
+      notifications.tellChannels.mock.calls.map(([event, { causedByUserId, facts }]) => [event, causedByUserId, facts?.request?.formats]);
+
+    it.each([
+      ['approved by itself', { ...dto, targetLibraryId: 5 }, [Permission.BookRequestAccess, Permission.BookRequestAutoApprove]],
+      [
+        'fetched by the one who asks',
+        { ...dto, targetLibraryId: 5, selfServe: true },
+        [Permission.BookRequestAccess, Permission.BookRequestSelfFulfill],
+      ],
+    ])('tells the channels when it was %s, and leaves the bell alone', async (_, given, permissions) => {
+      const { service, notifications } = makeService();
+      await service.submit(given, user({ permissions }));
+      expect(announced(notifications)).toEqual([['book_request_auto_approved', 1, ['ebook']]]);
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it('names the reader it is for as the one who caused it, not the account that filed it', async () => {
+      const auto = user({ id: 42, name: 'Bob', permissions: [Permission.BookRequestAccess, Permission.BookRequestAutoApprove] });
+      const { service, notifications } = makeService({ actingUser: auto });
+      await service.submit({ ...dto, userId: 42, targetLibraryId: 5 }, user({ id: 2, permissions: [Permission.ManageBookRequests] }));
+      expect(announced(notifications)).toEqual([['book_request_auto_approved', 42, ['ebook']]]);
+    });
+
+    it('says nothing of the sort about a request that waits, or a book that was there already', async () => {
+      const waiting = makeService();
+      await waiting.service.submit(dto, user());
+      expect(waiting.notifications.tellChannels).not.toHaveBeenCalled();
+
+      const there = makeService({ dedupe: { findOwnedBookFor: vi.fn().mockResolvedValue(42) } });
+      there.repo.create.mockResolvedValue(row({ status: 'available', matchedBookId: 42 }));
+      there.repo.findById.mockResolvedValue(joined({ status: 'available', matchedBookId: 42 }));
+      const exempt = { includeTagIds: [9], excludeTagIds: [], includeGenreIds: [], excludeGenreIds: [], exemptRequestsFromUserId: 1 };
+      await there.service.submit(dto, user({ contentFilters: exempt }));
+      expect(there.notifications.tellChannels).not.toHaveBeenCalled();
+    });
   });
 
   it('rejects a blank title rather than storing one', async () => {
@@ -586,6 +645,45 @@ describe('BookRequestService.submit', () => {
   });
 
   /**
+   * A form that preselects the one library a requester can see names that library and a folder it
+   * chose itself. Naming only the library must not turn the operator's folder into the first one.
+   */
+  it('files a request that names the default library but no folder into the default folder', async () => {
+    const { service, repo, automationSettings } = makeService({ automationSettings: { defaultFolderIn: vi.fn().mockResolvedValue(21) } });
+
+    await service.submit({ ...dto, targetLibraryId: 7 }, user());
+
+    expect(automationSettings.defaultFolderIn).toHaveBeenCalledWith('ebook', 7);
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ targetLibraryId: 7, targetFolderId: 21 }), expect.any(Array));
+  });
+
+  it('keeps the folder the requester named inside the default library', async () => {
+    const { service, repo, automationSettings } = makeService({ automationSettings: { defaultFolderIn: vi.fn().mockResolvedValue(21) } });
+
+    await service.submit({ ...dto, targetLibraryId: 7, targetFolderId: 20 }, user());
+
+    expect(automationSettings.defaultFolderIn).not.toHaveBeenCalled();
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ targetLibraryId: 7, targetFolderId: 20 }), expect.any(Array));
+  });
+
+  it('leaves the folder open for a library the instance has no default for', async () => {
+    const { service, repo, automationSettings } = makeService();
+
+    await service.submit({ ...dto, targetLibraryId: 5 }, user());
+
+    expect(automationSettings.defaultFolderIn).toHaveBeenCalledWith('ebook', 5);
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ targetLibraryId: 5, targetFolderId: null }), expect.any(Array));
+  });
+
+  it('does not look for a default folder when no library was named', async () => {
+    const { service, automationSettings } = makeService();
+
+    await service.submit(dto, user());
+
+    expect(automationSettings.defaultFolderIn).not.toHaveBeenCalled();
+  });
+
+  /**
    * The operator picked the default for the whole instance, so it is not filtered by what this
    * requester happens to be able to browse. Checking it would put the request back to having no
    * destination for exactly the users the default is there to serve.
@@ -778,6 +876,19 @@ describe('BookRequestService.submit on behalf of another user', () => {
     await expect(service.submit({ ...dto, userId: 42, selfServe: true, targetLibraryId: 5 }, caller)).rejects.toThrow(ForbiddenException);
     expect(repo.create).not.toHaveBeenCalled();
     expect(repo.createWithinSelfServeCap).not.toHaveBeenCalled();
+  });
+
+  it('uses the caller grants for a delegated submission response, including when joining', async () => {
+    const caller = moderator();
+    const { service, dedupe, libraryService } = makeService({
+      actingUser: bob(),
+      repo: { findById: vi.fn().mockResolvedValue({ ...joined({ userId: 42, targetLibraryId: 5 }), targetLibraryName: 'Private' }) },
+    });
+    libraryService.findAccessibleLibraryIds.mockImplementation((viewer: RequestUser) => Promise.resolve(viewer.id === 42 ? [5] : []));
+    const payload = { ...dto, userId: 42, targetLibraryId: 5 };
+    expect((await service.submit(payload, caller)).request.targetLibraryName).toBeNull();
+    dedupe.findActiveRequestFor.mockResolvedValue(row({ userId: 42, targetLibraryId: 5 }));
+    expect((await service.submit(payload, caller)).request.targetLibraryName).toBeNull();
   });
 
   it('resolves the destination against the requester libraries, not the caller libraries', async () => {
@@ -1109,6 +1220,52 @@ describe('BookRequestService.setLanguage', () => {
   });
 });
 
+describe('BookRequestService.setNarrator', () => {
+  const audiobook = (overrides: Record<string, unknown> = {}) => ({
+    repo: { findById: vi.fn().mockResolvedValue(joined({ mediaKind: 'audiobook', ...overrides })) },
+  });
+
+  it.each([
+    ['  Ray   Porter ', 'Ray Porter'],
+    ['   ', null],
+    [null, null],
+  ])('stores %j as %j', async (given, stored) => {
+    const { service, repo } = makeService(audiobook());
+    await service.setNarrator(10, given, user());
+    expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), { narrator: stored });
+  });
+
+  it('refuses an ebook, which nobody reads aloud', async () => {
+    const { service, repo } = makeService();
+    await expect(service.setNarrator(10, 'Ray Porter', user())).rejects.toThrow(BadRequestException);
+    expect(repo.updateIf).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stranger', async () => {
+    const { service } = makeService(audiobook({ userId: 2 }));
+    await expect(service.setNarrator(10, 'Ray Porter', user())).rejects.toThrow(ForbiddenException);
+  });
+
+  it('refuses once the book has been filed', async () => {
+    const { service } = makeService(audiobook({ status: 'available' }));
+    await expect(service.setNarrator(10, 'Ray Porter', user())).rejects.toThrow(BadRequestException);
+  });
+});
+
+describe('BookRequestService.submit with a narrator', () => {
+  it('keeps the narrator an audiobook request asks for', async () => {
+    const { service, repo } = makeService();
+    await service.submit({ title: 'Dune', mediaKind: 'audiobook', narrator: ' Ray  Porter ' } as never, user());
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ narrator: 'Ray Porter' }), expect.any(Array));
+  });
+
+  it('drops one sent with an ebook', async () => {
+    const { service, repo } = makeService();
+    await service.submit({ title: 'Dune', mediaKind: 'ebook', narrator: 'Ray Porter' } as never, user());
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ narrator: null }), expect.any(Array));
+  });
+});
+
 describe('BookRequestService.dismiss', () => {
   it.each(['rejected', 'cancelled', 'available', 'failed'])('hides a %s request from the caller only', async (status) => {
     const { service, repo } = makeService({ repo: { findById: vi.fn().mockResolvedValue(joined({ status })) } });
@@ -1240,10 +1397,7 @@ describe('BookRequestService.approve', () => {
 
     expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ status: 'approved', decidedByUserId: 1 }));
     const approvals = notifications.notify.mock.calls.filter(([p]) => p.type === NotificationType.BookRequestApproved);
-    expect(approvals.map(([p]) => p.scope)).toEqual([
-      { kind: 'user', userId: 1 },
-      { kind: 'user', userId: 2 },
-    ]);
+    expect(approvals.map(([p]) => p.scope)).toEqual([{ kind: 'users', userIds: [1, 2] }]);
   });
 
   it('refuses to approve anything that is not pending', async () => {
@@ -1263,6 +1417,33 @@ describe('BookRequestService.approve', () => {
     await expect(service.approve(10, { targetLibraryId: 5 }, approver)).rejects.toThrow(ForbiddenException);
     expect(repo.updateIf).not.toHaveBeenCalled();
   });
+
+  it.each([{}, { targetLibraryId: 3 }, { targetLibraryId: 3, targetFolderId: 8 }])(
+    'accepts the saved private destination without a reroute for %j',
+    async (decision) => {
+      const { service, repo, libraryService } = makeService({
+        repo: { findById: vi.fn().mockResolvedValue(joined({ userId: 2, targetLibraryId: 3, targetFolderId: 8 })) },
+      });
+      await service.approve(10, decision, approver);
+      expect(libraryService.verifyAccess).not.toHaveBeenCalled();
+      expect(repo.folderBelongsToLibrary).toHaveBeenCalledWith(8, 3);
+      expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ targetLibraryId: 3, targetFolderId: 8 }));
+    },
+  );
+
+  it.each([{ targetFolderId: 9 }, { targetLibraryId: 3, targetFolderId: 9 }])(
+    'requires access before changing a folder inside a private library for %j',
+    async (decision) => {
+      const { service, repo, libraryService } = makeService({
+        repo: { findById: vi.fn().mockResolvedValue(joined({ targetLibraryId: 3, targetFolderId: 8 })) },
+      });
+      libraryService.verifyAccess.mockRejectedValue(new ForbiddenException());
+      await expect(service.approve(10, decision, approver)).rejects.toThrow(ForbiddenException);
+      expect(libraryService.verifyAccess).toHaveBeenCalledWith(approver, 3);
+      expect(repo.folderBelongsToLibrary).not.toHaveBeenCalled();
+      expect(repo.updateIf).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps the requester chosen library when the approver does not reroute', async () => {
     const { service, repo } = makeService({ repo: { findById: vi.fn().mockResolvedValue(joined({ targetLibraryId: 3 })) } });
@@ -1323,6 +1504,45 @@ describe('BookRequestService.approve', () => {
     expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ targetLibraryId: 5, targetFolderId: null }));
   });
 
+  it('uses the default folder when the approver reroutes to the default library without naming one', async () => {
+    const defaultFolderIn = vi.fn().mockResolvedValue(21);
+    const { service, repo } = makeService({
+      repo: { findById: vi.fn().mockResolvedValue(joined({ targetLibraryId: 3, targetFolderId: 8 })) },
+      automationSettings: { defaultFolderIn },
+    });
+    await service.approve(10, { targetLibraryId: 7 }, approver);
+    expect(defaultFolderIn).toHaveBeenCalledWith('ebook', 7);
+    expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ targetLibraryId: 7, targetFolderId: 21 }));
+  });
+
+  it('fills the default folder into a stored library that never had a folder', async () => {
+    const { service, repo } = makeService({
+      repo: { findById: vi.fn().mockResolvedValue(joined({ targetLibraryId: 7, targetFolderId: null })) },
+      automationSettings: { defaultFolderIn: vi.fn().mockResolvedValue(21) },
+    });
+    await service.approve(10, {}, approver);
+    expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ targetLibraryId: 7, targetFolderId: 21 }));
+  });
+
+  it('keeps the folder the approver names over the default folder', async () => {
+    const defaultFolderIn = vi.fn().mockResolvedValue(21);
+    const { service, repo } = makeService({ automationSettings: { defaultFolderIn } });
+    await service.approve(10, { targetLibraryId: 7, targetFolderId: 20 }, approver);
+    expect(defaultFolderIn).not.toHaveBeenCalled();
+    expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ targetLibraryId: 7, targetFolderId: 20 }));
+  });
+
+  it('keeps the stored folder over the default folder when the approver does not reroute', async () => {
+    const defaultFolderIn = vi.fn().mockResolvedValue(21);
+    const { service, repo } = makeService({
+      repo: { findById: vi.fn().mockResolvedValue(joined({ targetLibraryId: 7, targetFolderId: 8 })) },
+      automationSettings: { defaultFolderIn },
+    });
+    await service.approve(10, {}, approver);
+    expect(defaultFolderIn).not.toHaveBeenCalled();
+    expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ targetLibraryId: 7, targetFolderId: 8 }));
+  });
+
   it('still refuses a named folder that does not belong to the library the approver rerouted to', async () => {
     const { service, repo } = makeService({
       repo: {
@@ -1361,7 +1581,12 @@ describe('BookRequestService.reject', () => {
       expect.objectContaining({ status: 'rejected', decisionNote: 'Already on order' }),
     );
     expect(notifications.notify).toHaveBeenCalledWith(
-      expect.objectContaining({ type: NotificationType.BookRequestRejected, message: expect.stringContaining('Already on order') }),
+      expect.objectContaining({
+        type: NotificationType.BookRequestRejected,
+        message: expect.stringContaining('Already on order'),
+        actionUrl: '/requests/10?tab=mine',
+        meta: expect.objectContaining({ requestId: 10, bookTitle: expect.any(String), note: 'Already on order' }),
+      }),
     );
   });
 
@@ -1477,7 +1702,7 @@ describe('BookRequestService.markFulfilled', () => {
     expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ status: 'available', matchedBookId: 42 }));
     expect(notifications.notify).toHaveBeenCalledWith(
       // `/book/:bookId`, singular: the plural spelling is not a route and 404s from the notification.
-      expect.objectContaining({ type: NotificationType.BookRequestAvailable, actionUrl: '/book/42' }),
+      expect.objectContaining({ type: NotificationType.BookRequestAvailable, actionUrlFor: new Map([[1, '/book/42']]) }),
     );
   });
 
@@ -1689,6 +1914,20 @@ describe('BookRequestService.listAll', () => {
     const { service, repo } = makeService();
     await service.listAll({}, user({ permissions: [Permission.BookRequestAccess, Permission.ManageBookRequests] }));
     expect(repo.findAll).toHaveBeenCalledWith(expect.not.objectContaining({ userId: expect.anything() }));
+  });
+
+  it('checks both halves of a pair against the viewer grants in one batch', async () => {
+    const lead = { ...joined({ targetLibraryId: 1 }), targetLibraryName: 'Books', visibleCompanionId: 11 };
+    const companion = { ...joined({ id: 11, targetLibraryId: 2 }), targetLibraryName: 'Private' };
+    const { service, libraryService } = makeService({
+      repo: {
+        findAll: vi.fn().mockResolvedValue({ items: [lead], total: 1 }),
+        findByIds: vi.fn().mockResolvedValue([companion]),
+      },
+    });
+    const page = await service.listAll({ groupPairs: true }, moderator());
+    expect(page.items[0]).toMatchObject({ targetLibraryName: 'Books', companion: { targetLibraryId: 2, targetLibraryName: null } });
+    expect(libraryService.findAccessibleLibraryIds).toHaveBeenCalledTimes(1);
   });
 
   it('passes the exact requester filter to the repository', async () => {
@@ -2260,6 +2499,34 @@ describe('BookRequestService.submitPair', () => {
     expect(result.ebook.subscribed).toBe(false);
   });
 
+  it('asks for the narrator on the audiobook half alone', async () => {
+    const { ebook, audiobook } = pairRows();
+    const { service, repo } = makeService({
+      repo: { createPair: vi.fn().mockResolvedValue([ebook, audiobook]), findById: findByIdFor([ebook, audiobook]) },
+    });
+
+    await service.submitPair({ ...pairDto, audiobook: { ...pairDto.audiobook, narrator: 'Ray Porter' } }, user());
+
+    const [entries] = repo.createPair.mock.calls[0] as [Array<{ data: Record<string, unknown> }>];
+    expect(entries.map((entry) => entry.data.narrator)).toEqual([null, 'Ray Porter']);
+  });
+
+  it('asks for each half the default folder of its own medium', async () => {
+    const defaultFolderIn = vi.fn().mockImplementation((mediaKind: string) => Promise.resolve(mediaKind === 'ebook' ? 21 : 22));
+    const { ebook, audiobook } = pairRows();
+    const { service, repo } = makeService({
+      repo: { createPair: vi.fn().mockResolvedValue([ebook, audiobook]), findById: findByIdFor([ebook, audiobook]) },
+      automationSettings: { defaultFolderIn },
+    });
+
+    await service.submitPair(pairDto, user());
+
+    const [entries] = repo.createPair.mock.calls[0] as [Array<{ data: Record<string, unknown> }>];
+    expect(entries.map((entry) => entry.data.targetFolderId)).toEqual([21, 22]);
+    expect(defaultFolderIn).toHaveBeenCalledWith('ebook', 3);
+    expect(defaultFolderIn).toHaveBeenCalledWith('audiobook', 3);
+  });
+
   it('tells the approvers once, naming both media, rather than once per half', async () => {
     const { ebook, audiobook } = pairRows();
     const { service, notifications } = makeService({
@@ -2271,6 +2538,43 @@ describe('BookRequestService.submitPair', () => {
     const submitted = notifications.notify.mock.calls.filter(([payload]) => payload.type === NotificationType.BookRequestSubmitted);
     expect(submitted).toHaveLength(1);
     expect(submitted[0]![0]).toMatchObject({ message: 'Reader requested "Dune" as an ebook and an audiobook', meta: { requestId: 10 } });
+  });
+
+  it('tells the channels once when nobody has to decide on either half', async () => {
+    const { ebook, audiobook } = pairRows({ ebook: { status: 'approved' }, audiobook: { status: 'approved' } });
+    const { service, notifications } = makeService({
+      repo: { createPair: vi.fn().mockResolvedValue([ebook, audiobook]), findById: findByIdFor([ebook, audiobook]) },
+    });
+
+    await service.submitPair(pairDto, user({ permissions: [Permission.BookRequestAccess, Permission.BookRequestAutoApprove] }));
+
+    expect(notifications.notify).not.toHaveBeenCalled();
+    expect(notifications.tellChannels).toHaveBeenCalledExactlyOnceWith(
+      'book_request_auto_approved',
+      expect.objectContaining({
+        causedByUserId: 1,
+        actionUrl: '/requests/10?tab=all',
+        facts: expect.objectContaining({ request: expect.objectContaining({ formats: ['ebook', 'audiobook'] }) }),
+      }),
+    );
+  });
+
+  it('names only the half that is fetched when the other one is on the shelf', async () => {
+    const { ebook, audiobook } = pairRows({ ebook: { status: 'available', matchedBookId: 42 }, audiobook: { status: 'approved' } });
+    const { service, notifications } = makeService({
+      dedupe: { findOwnedBookFor: vi.fn((work: { mediaKind: string }) => Promise.resolve(work.mediaKind === 'ebook' ? 42 : null)) },
+      repo: { createPair: vi.fn().mockResolvedValue([ebook, audiobook]), findById: findByIdFor([ebook, audiobook]) },
+    });
+
+    await service.submitPair(
+      pairDto,
+      user({
+        permissions: [Permission.BookRequestAccess, Permission.BookRequestAutoApprove],
+        contentFilters: { includeTagIds: [], excludeTagIds: [], includeGenreIds: [], excludeGenreIds: [], exemptRequestsFromUserId: 1 },
+      }),
+    );
+
+    expect(notifications.tellChannels.mock.calls.map(([, { actionUrl }]) => actionUrl)).toEqual(['/requests/11?tab=all']);
   });
 
   it('joins a half somebody already asked for, creates the other, and links the two', async () => {

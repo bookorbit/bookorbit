@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import fastifyCookie from '@fastify/cookie';
 import Fastify from 'fastify';
-import { LoginErrorCode } from '@bookorbit/types';
+import { LoginErrorCode, Permission } from '@bookorbit/types';
 
 vi.mock('bcryptjs', () => ({
   hash: vi.fn((value: string) => Promise.resolve(`mock-hash:${value}`)),
@@ -97,7 +97,7 @@ function makeService(dbOverrides?: Record<string, unknown>) {
     sessionId: 1,
   };
   const sessions = { issue: vi.fn().mockResolvedValue(credentials), refresh: vi.fn().mockResolvedValue(credentials) };
-  const sessionRepo = { list: vi.fn(), findSession: vi.fn(), revoke: vi.fn(), isActive: vi.fn() };
+  const sessionRepo = { list: vi.fn(), findSession: vi.fn(), revoke: vi.fn(), findActive: vi.fn(), findForDeviceAlerts: vi.fn() };
 
   const magicLinkRepo = {
     hasActiveByUserId: vi.fn().mockResolvedValue(true),
@@ -109,6 +109,10 @@ function makeService(dbOverrides?: Record<string, unknown>) {
     isPasswordLoginEnabled: vi.fn().mockReturnValue(true),
   };
 
+  const auth: { publicDemo: boolean; jwtRefreshExpiresIn: string; magicLinkTurnstileSiteKey?: string; magicLinkTurnstileSecretKey?: string } = {
+    publicDemo: false,
+    jwtRefreshExpiresIn: '7d',
+  };
   const service = new AuthService(
     userService as never,
     config as never,
@@ -121,10 +125,12 @@ function makeService(dbOverrides?: Record<string, unknown>) {
     sessions as never,
     sessionRepo as never,
     db,
+    auth as never,
   );
 
   return {
     service,
+    auth,
     db,
     userService,
     config,
@@ -199,6 +205,14 @@ describe('AuthService', () => {
   });
 
   describe('loginOptions', () => {
+    it('publishes only the public Turnstile key', async () => {
+      const { service, auth } = makeService();
+      Object.assign(auth, { magicLinkTurnstileSiteKey: 'public-site-key', magicLinkTurnstileSecretKey: 'private-secret' });
+      const options = await service.loginOptions();
+      expect(options.magicLinkTurnstileSiteKey).toBe('public-site-key');
+      expect(JSON.stringify(options)).not.toContain('private-secret');
+    });
+
     it('returns password and registration policy with the enabled OIDC providers atomically', async () => {
       const { service, appSettings, oidcProviderService } = makeService();
       appSettings.getValue.mockResolvedValue('true');
@@ -634,6 +648,20 @@ describe('AuthService', () => {
       expect(response.permissions).toEqual(['library_download', 'kobo_sync']);
     });
 
+    it('marks only a public demo visitor, who is told DemoRestricted alone', () => {
+      const { service, auth } = makeService();
+      auth.publicDemo = true;
+      const visitor = service.buildUserResponse(makeFullUser({ provisioningMethod: 'shared', permissions: ['library_download'] }) as never);
+      expect(visitor).toMatchObject({ publicDemo: true, permissions: [Permission.DemoRestricted] });
+
+      const admin = service.buildUserResponse(makeFullUser({ isSuperuser: true }) as never);
+      expect(admin.permissions).toEqual(['*']);
+      expect(admin).not.toHaveProperty('publicDemo');
+      const reader = service.buildUserResponse(makeFullUser({ permissions: ['library_download'] }) as never);
+      expect(reader.permissions).toEqual(['library_download']);
+      expect(reader).not.toHaveProperty('publicDemo');
+    });
+
     it('includes all user fields in response', () => {
       const { service } = makeService();
       const user = makeFullUser();
@@ -770,6 +798,51 @@ describe('AuthService', () => {
       userService.findByIdWithPermissions.mockResolvedValue(user);
 
       await expect(service.findActingUser(1)).resolves.toEqual(user);
+    });
+  });
+
+  describe('findSessionsForDeviceAlerts', () => {
+    const live = [
+      { id: 5, authenticationMethod: 'password' },
+      { id: 6, authenticationMethod: 'oidc' },
+    ];
+
+    it('goes by the token version the account has now, so a new password ends all of them', async () => {
+      const { service, userService, sessionRepo } = makeService();
+      userService.findByIdWithPermissions.mockResolvedValue(makeFullUser({ tokenVersion: 9 }));
+      sessionRepo.findForDeviceAlerts.mockResolvedValue(live);
+
+      await expect(service.findSessionsForDeviceAlerts(1, [5, 6, 7])).resolves.toEqual(new Set([5, 6]));
+      expect(sessionRepo.findForDeviceAlerts).toHaveBeenCalledWith([5, 6, 7], 1, 9, expect.any(Date));
+    });
+
+    it('counts one that ran out until 90 days after it was last used', async () => {
+      vi.useFakeTimers({ now: new Date('2027-04-01T12:00:00Z'), toFake: ['Date'] });
+      const { service, userService, sessionRepo } = makeService();
+      userService.findByIdWithPermissions.mockResolvedValue(makeFullUser({}));
+      sessionRepo.findForDeviceAlerts.mockResolvedValue(live);
+      await service.findSessionsForDeviceAlerts(1, [5]).finally(() => vi.useRealTimers());
+      // The sign-ins of this test last a week.
+      expect(sessionRepo.findForDeviceAlerts.mock.lastCall?.[3]).toEqual(new Date('2027-01-08T12:00:00Z'));
+    });
+
+    it('leaves out those by password once that is switched off', async () => {
+      const { service, userService, sessionRepo, authenticationPolicy } = makeService();
+      userService.findByIdWithPermissions.mockResolvedValue(makeFullUser({}));
+      sessionRepo.findForDeviceAlerts.mockResolvedValue(live);
+      authenticationPolicy.isPasswordLoginEnabled.mockReturnValue(false);
+
+      await expect(service.findSessionsForDeviceAlerts(1, [5, 6])).resolves.toEqual(new Set([6]));
+    });
+
+    it('has none for an account that cannot sign in, and asks nothing without a session', async () => {
+      const { service, userService, sessionRepo } = makeService();
+      userService.findByIdWithPermissions.mockResolvedValue(makeFullUser({ active: false }));
+
+      await expect(service.findSessionsForDeviceAlerts(1, [5])).resolves.toEqual(new Set());
+      await expect(service.findSessionsForDeviceAlerts(1, [])).resolves.toEqual(new Set());
+      expect(userService.findByIdWithPermissions).toHaveBeenCalledOnce();
+      expect(sessionRepo.findForDeviceAlerts).not.toHaveBeenCalled();
     });
   });
 

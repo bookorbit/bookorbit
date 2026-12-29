@@ -6,6 +6,7 @@ import {
   deleteBookFilesWithHashInvalidation,
   deleteBooksWithHashInvalidation,
   deleteLibraryFoldersWithHashInvalidation,
+  findRewrittenFileHashes,
   recordBookFileHashHistory,
 } from './book-file-hash-history';
 
@@ -98,5 +99,23 @@ describe('hash identity revision writes', () => {
     await expect(deleteBooksWithHashInvalidation(db as never, eq(schema.books.id, 22))).rejects.toBe(failure);
     await expect(recordBookFileHashHistory(db as never, 22, HASH, 'kobo_download')).rejects.toBe(failure);
     await expect(bumpKoreaderHashRevisions(db as never, [22])).rejects.toBe(failure);
+  });
+});
+
+describe('findRewrittenFileHashes', () => {
+  it('asks only for hashes left behind by a metadata write that nothing has replaced since', async () => {
+    const { db, queries } = createCapturingDb();
+    await expect(findRewrittenFileHashes(db, [22, 23])).resolves.toEqual(new Map());
+    const query = queries[0]!;
+    expect(query.sql).toContain("h.reason = 'file_write'");
+    expect(query.sql).toContain('not exists');
+    expect(query.sql).toContain('later.created_at >= h.created_at');
+    expect(query.params).toEqual([22, 23, 'external_change', 'rescan', 'read_aloud_replace']);
+  });
+
+  it('does not query for no files', async () => {
+    const { db, queries } = createCapturingDb();
+    await expect(findRewrittenFileHashes(db, [])).resolves.toEqual(new Map());
+    expect(queries).toHaveLength(0);
   });
 });

@@ -8,7 +8,7 @@ withDefaults(defineProps<{ icon: Component; tone?: 'error' | 'notice'; id?: stri
   <div
     :id="id"
     :role="tone === 'error' ? 'alert' : 'status'"
-    class="flex items-start gap-2.5 rounded-[3px] border px-3 py-2.5 text-[0.8125rem] leading-[1.1875rem] text-foreground"
+    class="flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-[0.8125rem] leading-[1.1875rem] text-foreground"
     :class="tone === 'error' ? 'border-destructive/45 bg-destructive/10' : 'border-primary/40 bg-primary/10'"
   >
     <component :is="icon" :size="16" class="mt-0.5 shrink-0" :class="tone === 'error' ? 'text-destructive' : 'text-primary'" aria-hidden="true" />

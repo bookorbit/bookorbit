@@ -38,6 +38,12 @@ watch(
 
 const fieldLabel = (field: MetadataField) => t(fieldRuleLabelKey(field))
 
+const ebookException = computed(() =>
+  t('settings.metadata.fieldRules.howItWorks.ebookException', {
+    option: t('settings.metadata.fieldRules.advanced.audiobookSourcesForEbooks.label'),
+  }),
+)
+
 const visibleFields = computed(() => {
   const fields = scopes.activeFields.value
   if (!fields) return new Set<MetadataField>()
@@ -166,7 +172,7 @@ function onDiscard() {
       <Info :size="16" class="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
       <p class="text-xs leading-relaxed text-muted-foreground">
         <span class="font-medium text-foreground">{{ t('settings.metadata.fieldRules.howItWorks.title') }}</span>
-        {{ ' ' }}{{ t('settings.metadata.fieldRules.howItWorks.summaryByMedium') }}
+        {{ ' ' }}{{ t('settings.metadata.fieldRules.howItWorks.summaryByMedium') }} {{ ' ' }}{{ ebookException }}
       </p>
     </div>
 

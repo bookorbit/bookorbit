@@ -25,7 +25,13 @@ export type NotebookHighlightRow = Pick<
   | 'updatedAt'
   | 'deletedAt'
   | 'starredAt'
-> & { cfi: string | null; cfiStatus: string | null };
+> & {
+  cfi: string | null;
+  cfiStatus: string | null;
+  pageno: number | null;
+  jumpFileId: number | null;
+  jumpFileFormat: string | null;
+};
 
 export type NotebookJournalRow = Pick<
   BookJournalEntryRow,
@@ -91,6 +97,9 @@ export function toNotebookHighlight(row: NotebookHighlightRow, options: Notebook
     chapterTitle: row.chapterTitle ?? null,
     cfi: row.cfi ?? null,
     positionStatus: (row.cfi != null || row.cfiStatus != null ? (row.cfiStatus ?? 'exact') : null) as AnnotationPositionStatus | null,
+    pageno: row.pageno ?? null,
+    jumpFileId: row.jumpFileId ?? null,
+    jumpFileFormat: row.jumpFileFormat?.toLowerCase() ?? null,
     origin: row.origin,
     starredAt: row.starredAt ? row.starredAt.toISOString() : null,
   };

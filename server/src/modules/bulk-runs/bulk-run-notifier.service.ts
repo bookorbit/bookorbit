@@ -18,6 +18,9 @@ const KIND_TITLES: Partial<Record<string, string>> & Record<BulkRunKind, string>
   'book-embed-audio-cover': 'Embed audiobook covers',
   'author-refresh-metadata': 'Refresh author metadata',
   'book-move': 'Move books',
+  'book-read-aloud': 'Queue read-alouds',
+  'book-story-guide': 'Queue story guides',
+  'book-reset-sort-title': 'Reset sort titles',
 };
 
 const REASONS: Partial<Record<string, string>> = {
@@ -78,6 +81,7 @@ export class BulkRunNotifier {
           skipped: run.skipped,
           code: run.errorCode ?? null,
         },
+        facts: { kind: run.kind, total: run.total, succeeded: run.succeeded, failed: run.failed, skipped: run.skipped },
         scope: { kind: 'user', userId: run.requestedBy },
       });
     } catch (error) {

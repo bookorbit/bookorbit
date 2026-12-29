@@ -100,7 +100,7 @@ export class NotebookFiltersQueryDto {
   @IsBoolean()
   approximate?: boolean;
 
-  /** Comma-separated origins (web, koreader, kobo). */
+  /** Comma-separated origins (web, koreader, kobo, import). */
   @IsOptional()
   @Transform(toList)
   @IsArray()

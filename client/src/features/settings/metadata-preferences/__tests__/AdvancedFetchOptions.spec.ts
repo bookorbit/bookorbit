@@ -38,6 +38,22 @@ describe('AdvancedFetchOptions', () => {
     expect(wrapper.emitted('change')?.[1]?.[0]).toEqual({ ...initial, providerIdMode: 'preferExisting' })
   })
 
+  it('turns audiobook sources for ebooks on and off, and reads a missing value as off', async () => {
+    const initial = options()
+    const wrapper = mount(AdvancedFetchOptions, { props: { options: initial } })
+    const toggle = wrapper.get('button[aria-labelledby="audiobook-sources-for-ebooks-label"]')
+
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(wrapper.get(`#${toggle.attributes('aria-describedby')}`).text()).toContain('It never replaces what a book already has')
+    await toggle.trigger('click')
+    expect(wrapper.emitted('change')?.[0]?.[0]).toEqual({ ...initial, audiobookSourcesForEbooks: true })
+
+    await wrapper.setProps({ options: { ...initial, audiobookSourcesForEbooks: true } })
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    expect(wrapper.emitted('change')?.[1]?.[0]).toEqual({ ...initial, audiobookSourcesForEbooks: false })
+  })
+
   it('disables the new setting while preferences are being saved', () => {
     const wrapper = mount(AdvancedFetchOptions, { props: { options: options('existingOnly'), disabled: true } })
 

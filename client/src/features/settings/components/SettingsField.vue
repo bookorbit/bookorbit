@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useSlots } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FieldHint from './FieldHint.vue'
 
@@ -18,6 +18,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const slots = useSlots()
 
 const hintId = computed(() => `${props.inputId}-hint`)
 const errorId = computed(() => `${props.inputId}-error`)
@@ -28,7 +29,7 @@ const errorId = computed(() => `${props.inputId}-error`)
  */
 const describedBy = computed(() => {
   if (props.error) return errorId.value
-  return props.brief ? hintId.value : undefined
+  return props.brief || slots.hint ? hintId.value : undefined
 })
 </script>
 
@@ -45,6 +46,8 @@ const describedBy = computed(() => {
     <slot :described-by="describedBy" :invalid="Boolean(error)" />
 
     <p v-if="error" :id="errorId" role="alert" class="text-xs text-destructive">{{ error }}</p>
+    <!-- For a hint with a word in it that has to stand out. -->
+    <p v-else-if="$slots.hint" :id="hintId" class="settings-hint"><slot name="hint" /></p>
     <FieldHint v-else-if="brief" :id="hintId" :brief="brief" />
   </div>
 </template>

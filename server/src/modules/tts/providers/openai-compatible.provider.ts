@@ -2,7 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import type { TtsVoice, TtsWordTiming } from '@bookorbit/types';
 import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
-import type { ITtsProvider, ProviderCaptionedSpeech } from './tts-provider.interface';
+import { DEFAULT_TTS_AUDIO_FORMAT } from '../tts-audio-format';
+import type { ITtsProvider, ProviderCaptionedSpeech, ProviderSpeech } from './tts-provider.interface';
 
 interface OpenAiSpeechRequest {
   model: string;
@@ -31,6 +32,9 @@ const SPEECH_REQUEST_TIMEOUT_MS = 120_000;
 /** Listing voices and testing a connection should answer in seconds. */
 const DISCOVERY_REQUEST_TIMEOUT_MS = 30_000;
 const CAPTIONED_MAX_RESPONSE_BYTES = 24 * 1024 * 1024;
+/** How a provider turns down what a request asks for. Each words its reason differently, so only the
+ * status is read. */
+const REFUSED_REQUEST_STATUSES = new Set([400, 422]);
 
 export interface StaticVoiceConfig {
   id: string;
@@ -83,6 +87,8 @@ export class OpenAiCompatibleProvider implements ITtsProvider {
   private readonly supportsVoiceDiscovery: boolean;
   /** Unknown until the endpoint has been tried once, then remembered for this provider instance. */
   private captionedSupported: boolean | null = null;
+  /** Formats this provider refused and then served as the default, so they are not asked for again. */
+  private readonly refusedFormats = new Set<string>();
 
   constructor(config: OpenAiCompatibleConfig) {
     this.baseUrl = config.baseUrl.replace(/\/$/, '');
@@ -94,37 +100,26 @@ export class OpenAiCompatibleProvider implements ITtsProvider {
     this.supportsVoiceDiscovery = config.supportsVoiceDiscovery ?? true;
   }
 
-  async synthesize(text: string, voiceId: string, speed: number, format: string, signal?: AbortSignal): Promise<Buffer> {
+  async synthesize(text: string, voiceId: string, speed: number, format: string, signal?: AbortSignal): Promise<ProviderSpeech> {
     const event = 'tts.openai.synthesize';
     const startMs = Date.now();
     this.logger.log(
       `[${event}] [start] providerId=${this.providerId} voiceId=${voiceId} speed=${speed} textLen=${text.length} - openai-compatible tts synthesis started`,
     );
     try {
-      const body: OpenAiSpeechRequest = {
-        model: this.defaultModel,
-        input: text,
-        voice: voiceId,
-        speed: Math.min(4.0, Math.max(0.25, speed)),
-        response_format: format === 'mp3' ? 'mp3' : format,
-      };
-      const timeout = AbortSignal.timeout(SPEECH_REQUEST_TIMEOUT_MS);
-      const response = await fetch(`${this.baseUrl}/audio/speech`, {
-        method: 'POST',
-        headers: this.buildHeaders(),
-        body: JSON.stringify(body),
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      });
+      const { response, format: sentFormat } = await this.sendInAcceptedFormat(event, format, (asked) =>
+        this.postSpeech(`${this.baseUrl}/audio/speech`, this.speechRequest(text, voiceId, speed, asked), SPEECH_REQUEST_TIMEOUT_MS, signal),
+      );
       if (!response.ok) {
         const errText = await response.text().catch(() => '');
         throw new Error(`TTS API error ${response.status}: ${errText.slice(0, 200)}`);
       }
       const arrayBuffer = await response.arrayBuffer();
-      const result = Buffer.from(arrayBuffer);
+      const audio = Buffer.from(arrayBuffer);
       this.logger.log(
-        `[${event}] [end] providerId=${this.providerId} voiceId=${voiceId} durationMs=${Date.now() - startMs} bytes=${result.length} - openai-compatible synthesis completed`,
+        `[${event}] [end] providerId=${this.providerId} voiceId=${voiceId} durationMs=${Date.now() - startMs} bytes=${audio.length} format=${sentFormat} - openai-compatible synthesis completed`,
       );
-      return result;
+      return { audio, format: sentFormat };
     } catch (err) {
       if (signal?.aborted) {
         this.logger.log(
@@ -147,20 +142,9 @@ export class OpenAiCompatibleProvider implements ITtsProvider {
     const startMs = Date.now();
     const url = `${this.captionedRoot()}${CAPTIONED_SPEECH_PATH}`;
     try {
-      const body: CaptionedSpeechRequest = {
-        model: this.defaultModel,
-        input: text,
-        voice: voiceId,
-        speed: Math.min(4.0, Math.max(0.25, speed)),
-        response_format: format,
-        stream: false,
-        return_timestamps: true,
-      };
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: this.buildHeaders(),
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(CAPTIONED_REQUEST_TIMEOUT_MS),
+      const { response, format: sentFormat } = await this.sendInAcceptedFormat(event, format, (asked) => {
+        const body: CaptionedSpeechRequest = { ...this.speechRequest(text, voiceId, speed, asked), stream: false, return_timestamps: true };
+        return this.postSpeech(url, body, CAPTIONED_REQUEST_TIMEOUT_MS);
       });
       // A provider without the endpoint answers 404, and one that exposes the path for another verb
       // answers 405. Either way this provider has no word timings and never will, so it stops asking.
@@ -187,7 +171,7 @@ export class OpenAiCompatibleProvider implements ITtsProvider {
       this.logger.log(
         `[${event}] [end] providerId=${this.providerId} voiceId=${voiceId} durationMs=${Date.now() - startMs} bytes=${parsed.audio.length} words=${parsed.words.length} - captioned synthesis completed`,
       );
-      return parsed;
+      return { ...parsed, format: sentFormat };
     } catch (err) {
       const errorClass = err instanceof Error ? err.constructor.name : 'UnknownError';
       const error = err instanceof Error ? sanitizeLogValue(err.message) : 'unknown';
@@ -199,6 +183,48 @@ export class OpenAiCompatibleProvider implements ITtsProvider {
   }
 
   /**
+   * Sends a speech request in `format`, and again in the default when the provider refuses it: not
+   * every provider offers every format. One is remembered as refused only once the default works,
+   * since a request refused for anything else fails both ways.
+   */
+  private async sendInAcceptedFormat(
+    event: string,
+    format: string,
+    send: (format: string) => Promise<Response>,
+  ): Promise<{ response: Response; format: string }> {
+    const asked = this.refusedFormats.has(format) ? DEFAULT_TTS_AUDIO_FORMAT : format;
+    const response = await send(asked);
+    if (!REFUSED_REQUEST_STATUSES.has(response.status) || asked === DEFAULT_TTS_AUDIO_FORMAT) return { response, format: asked };
+    const errText = await response.text().catch(() => '');
+    this.logger.warn(
+      `[${event}] providerId=${this.providerId} status=${response.status} format=${asked} error="${sanitizeLogValue(errText.slice(0, 200))}" - provider refused the request, retrying as ${DEFAULT_TTS_AUDIO_FORMAT}`,
+    );
+    const retried = await send(DEFAULT_TTS_AUDIO_FORMAT);
+    if (retried.ok) this.refusedFormats.add(asked);
+    return { response: retried, format: DEFAULT_TTS_AUDIO_FORMAT };
+  }
+
+  private speechRequest(text: string, voiceId: string, speed: number, format: string): OpenAiSpeechRequest {
+    return {
+      model: this.defaultModel,
+      input: text,
+      voice: voiceId,
+      speed: Math.min(4.0, Math.max(0.25, speed)),
+      response_format: format,
+    };
+  }
+
+  private postSpeech(url: string, body: OpenAiSpeechRequest, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    return fetch(url, {
+      method: 'POST',
+      headers: this.buildHeaders(),
+      body: JSON.stringify(body),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+  }
+
+  /**
    * The captioned route lives beside the API base rather than under it, so a `/v1` style suffix is
    * dropped to get back to the server root.
    */
@@ -206,7 +232,7 @@ export class OpenAiCompatibleProvider implements ITtsProvider {
     return this.baseUrl.replace(/\/v\d+$/, '');
   }
 
-  private async readCaptionedResponse(response: Response): Promise<ProviderCaptionedSpeech | null> {
+  private async readCaptionedResponse(response: Response): Promise<Omit<ProviderCaptionedSpeech, 'format'> | null> {
     const raw = await response.arrayBuffer();
     if (raw.byteLength > CAPTIONED_MAX_RESPONSE_BYTES) {
       throw new Error(`Captioned speech response exceeded ${CAPTIONED_MAX_RESPONSE_BYTES} bytes`);

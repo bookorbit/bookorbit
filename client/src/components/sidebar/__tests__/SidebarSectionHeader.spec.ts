@@ -102,4 +102,19 @@ describe('SidebarSectionHeader', () => {
     expect(wrapper.emitted('add')).toHaveLength(1)
     expect(items(wrapper)).toHaveLength(0)
   })
+
+  it('shows the item count beside the heading only while the section is collapsed', async () => {
+    const wrapper = mount(SidebarSectionHeader, { props: { label: 'Smart Scopes', isOpen: false, contentId: 'smart-scopes', count: 2 } })
+
+    expect(wrapper.find('.sidebar-count').text()).toBe('2')
+
+    await wrapper.setProps({ isOpen: true })
+    expect(wrapper.find('.sidebar-count').exists()).toBe(false)
+  })
+
+  it('keeps the full heading as a tooltip for when a long translation is truncated', () => {
+    const wrapper = mount(SidebarSectionHeader, { props: { label: 'Intelligente Sammlungen', isOpen: false, contentId: 'smart-scopes', count: 2 } })
+
+    expect(wrapper.get('.sidebar-section-label').attributes('title')).toBe('Intelligente Sammlungen')
+  })
 })

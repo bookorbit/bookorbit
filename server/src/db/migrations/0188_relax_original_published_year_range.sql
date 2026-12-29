@@ -1,0 +1,2 @@
+ALTER TABLE "book_metadata" DROP CONSTRAINT "book_metadata_original_published_year_range_chk";--> statement-breakpoint
+ALTER TABLE "book_metadata" ADD CONSTRAINT "book_metadata_original_published_year_range_chk" CHECK ("book_metadata"."original_published_year" is null or ("book_metadata"."original_published_year" >= 1 and "book_metadata"."original_published_year" <= 2200));

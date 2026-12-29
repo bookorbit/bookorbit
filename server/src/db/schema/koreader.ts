@@ -284,6 +284,7 @@ export const bookFileChapters = pgTable(
     title: varchar('title', { length: 500 }),
     href: varchar('href', { length: 1000 }),
     spineIndex: integer('spine_index'),
+    extractorVersion: integer('extractor_version').notNull().default(1),
   },
   (t) => [
     uniqueIndex('book_file_chapters_book_file_id_chapter_index_uidx').on(t.bookFileId, t.chapterIndex),
@@ -337,6 +338,8 @@ export type NewKoreaderPageStat = typeof koreaderPageStats.$inferInsert;
  *
  * Keyed on the device key a KOReader session id carries rather than the full device id, because
  * that is all a deleted session row records about the device that produced it.
+ *
+ * Read but no longer written: deletions of every source now go to `reading_session_deletions`.
  */
 export const koreaderSessionTombstones = pgTable(
   'koreader_session_tombstones',

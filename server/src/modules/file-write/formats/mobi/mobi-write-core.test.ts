@@ -61,6 +61,12 @@ describe('writeMobiMetadata: field mapping', () => {
     expect(parsed.tags).toEqual(['Fiction', 'Testing']);
   });
 
+  it('writes a date known to the month without a day', async () => {
+    const { buffer } = await write(buildMobiFixture(), { ...PAYLOAD, publishedDate: '1928-07-01', publishedDatePrecision: 'month' });
+
+    expect(parseMobiBuffer(buffer).publishedDate).toBe('1928-07');
+  });
+
   it('reports exactly the fields it wrote', async () => {
     const { fieldsWritten } = await write(buildMobiFixture());
 

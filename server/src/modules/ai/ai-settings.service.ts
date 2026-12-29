@@ -8,6 +8,7 @@ import {
   AI_SLOT_EFFORTS,
   AI_SLOTS,
   type AiBudgetSettings,
+  type AiDailyHours,
   type AiFailureCode,
   type AiFeatureDefinition,
   type AiFeatureId,
@@ -24,6 +25,7 @@ import {
 } from '@bookorbit/types';
 
 import { AI_SETTING_KEYS } from '../../common/constants/app-settings.constants';
+import { isTimeOfDay } from '../../common/utils/daily-hours.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { AppSettingsService } from '../app-settings/app-settings.service';
 
@@ -149,6 +151,11 @@ export class AiSettingsService {
   }
 }
 
+/** Whether the feature builds through the job queue, which is what builds a month and allowed hours apply to. */
+export function runsJobs(feature: AiFeatureId): boolean {
+  return (AI_FEATURE_DEFINITIONS[feature] as AiFeatureDefinition).runs === 'jobs';
+}
+
 export function isAiFeature(value: string): value is AiFeatureId {
   return (AI_FEATURES as readonly string[]).includes(value);
 }
@@ -164,6 +171,7 @@ export function defaultFeatureSettings(feature: AiFeatureId): AiFeatureSettings 
     limits: Object.fromEntries(Object.entries(definition.limits).map(([name, range]) => [name, range.default])) as AiFeatureLimits,
     monthlyBudget: null,
     buildsPerMonth: null,
+    ...(runsJobs(feature) ? { allowedHours: null } : {}),
     ...(definition.perReader ? { ...AI_READER_CAP_DEFAULTS } : {}),
   };
 }
@@ -228,6 +236,7 @@ function decodeFeature(feature: AiFeatureId, raw: unknown): AiFeatureSettings {
     limits,
     monthlyBudget: nonNegative(record.monthlyBudget),
     buildsPerMonth: positiveInt(record.buildsPerMonth),
+    ...(runsJobs(feature) ? { allowedHours: decodeDailyHours(record.allowedHours) } : {}),
   };
   if ((AI_FEATURE_DEFINITIONS[feature] as AiFeatureDefinition).perReader) {
     // Absent means never saved, so the default cap; null means the admin cleared it.
@@ -236,6 +245,11 @@ function decodeFeature(feature: AiFeatureId, raw: unknown): AiFeatureSettings {
       'readerRequestsPerMonth' in record ? positiveInt(record.readerRequestsPerMonth) : defaults.readerRequestsPerMonth;
   }
   return settings;
+}
+
+function decodeDailyHours(raw: unknown): AiDailyHours | null {
+  const { from, to } = asRecord(raw);
+  return isTimeOfDay(from) && isTimeOfDay(to) && from !== to ? { from, to } : null;
 }
 
 function decodeBudget(raw: unknown): AiBudgetSettings {

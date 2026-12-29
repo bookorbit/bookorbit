@@ -280,6 +280,29 @@ describe('BookTableReadButtonCell', () => {
     })
   })
 
+  it('peeks an audiobook alone from the eye', async () => {
+    routerPush.mockReset()
+    const wrapper = mountReadButton(makeBook([{ id: 1, format: 'm4b', role: 'primary', sizeBytes: null }]))
+
+    await wrapper.get('button[aria-label="Peek M4B audiobook"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ name: 'reader', params: { bookId: 42, fileId: 1 }, query: { format: 'm4b', mode: 'peek' } })
+  })
+
+  it('lists peek rows under their own heading, the audiobook included', () => {
+    const wrapper = mountReadButton(
+      makeBook([
+        { id: 10, format: 'm4b', role: 'primary', sizeBytes: null },
+        { id: 11, format: 'epub', role: 'content', sizeBytes: null },
+      ]),
+    )
+
+    const content = wrapper.get('[data-testid="dropdown-content"]').text()
+    expect(content).toContain('Play')
+    expect(content).toContain('Peek EPUB e-book')
+    expect(content).toContain('Peek M4B audiobook')
+    expect(content.indexOf('Peek EPUB e-book')).toBeGreaterThan(content.lastIndexOf('Read EPUB'))
+  })
+
   it('shows play action for audio formats and allows selecting alternate format', async () => {
     routerPush.mockReset()
     const wrapper = mountReadButton(

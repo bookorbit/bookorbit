@@ -11,15 +11,20 @@ const PREVIEW_TEXT = 'Hello, this is a preview of the selected voice.';
 
 export const TTS_SYNTHESIS_MAX_ENTRIES = Symbol('TTS_SYNTHESIS_MAX_ENTRIES');
 
-export interface CaptionedSynthesisResult {
+export interface SynthesisResult {
   buffer: Buffer;
+  /** What `buffer` is in: not the requested format when the provider refused that one. */
+  format: string;
+}
+
+export interface CaptionedSynthesisResult extends SynthesisResult {
   words: TtsWordTiming[];
 }
 
 @Injectable()
 export class TtsSynthesisService {
   private readonly logger = new Logger(TtsSynthesisService.name);
-  private readonly cache = new Map<string, Buffer>();
+  private readonly cache = new Map<string, SynthesisResult>();
   private readonly captionedCache = new Map<string, CaptionedSynthesisResult>();
   private readonly maxEntries: number;
 
@@ -35,7 +40,7 @@ export class TtsSynthesisService {
     text: string,
     format = 'mp3',
     signal?: AbortSignal,
-  ): Promise<Buffer> {
+  ): Promise<SynthesisResult> {
     const event = 'tts.synthesis';
     const cacheKey = this.buildCacheKey(providerId, voiceId, speed, text, format);
     const cached = this.cache.get(cacheKey);
@@ -47,14 +52,15 @@ export class TtsSynthesisService {
     const startMs = Date.now();
     this.logger.log(`[${event}] [start] providerId=${providerId} voiceId=${voiceId} speed=${speed} textLen=${text.length} - synthesis started`);
     try {
-      const buffer = await provider.synthesize(text, voiceId, speed, format, signal);
+      const speech = await provider.synthesize(text, voiceId, speed, format, signal);
+      const result: SynthesisResult = { buffer: speech.audio, format: speech.format };
       this.logger.log(
-        `[${event}] [end] providerId=${providerId} voiceId=${voiceId} durationMs=${Date.now() - startMs} bytes=${buffer.length} - synthesis completed`,
+        `[${event}] [end] providerId=${providerId} voiceId=${voiceId} durationMs=${Date.now() - startMs} bytes=${result.buffer.length} - synthesis completed`,
       );
-      if (buffer.length <= MAX_ENTRY_BYTES) {
-        this.addToCache(cacheKey, buffer);
+      if (result.buffer.length <= MAX_ENTRY_BYTES) {
+        this.addToCache(cacheKey, result);
       }
-      return buffer;
+      return result;
     } catch (err) {
       if (signal?.aborted) {
         this.logger.log(
@@ -88,7 +94,7 @@ export class TtsSynthesisService {
     format = 'mp3',
   ): Promise<CaptionedSynthesisResult> {
     if (!provider.synthesizeCaptioned) {
-      return { buffer: await this.synthesize(provider, providerId, voiceId, speed, text, format), words: [] };
+      return { ...(await this.synthesize(provider, providerId, voiceId, speed, text, format)), words: [] };
     }
 
     const event = 'tts.synthesis_captioned';
@@ -112,7 +118,7 @@ export class TtsSynthesisService {
       this.logger.warn(
         `[${event}] [end] providerId=${providerId} voiceId=${voiceId} durationMs=${Date.now() - startMs} words=0 errorClass=${errorClass} error="${error}" - captioned synthesis failed, using plain synthesis`,
       );
-      const result = { buffer: await this.synthesize(provider, providerId, voiceId, speed, text, format), words: [] };
+      const result = { ...(await this.synthesize(provider, providerId, voiceId, speed, text, format)), words: [] };
       if (result.buffer.length <= MAX_ENTRY_BYTES) {
         this.addCaptionedToCache(cacheKey, result);
       }
@@ -124,9 +130,9 @@ export class TtsSynthesisService {
         this.logger.log(
           `[${event}] [end] providerId=${providerId} voiceId=${voiceId} durationMs=${Date.now() - startMs} words=0 - provider has no word timings, using plain synthesis`,
         );
-        return { buffer: await this.synthesize(provider, providerId, voiceId, speed, text, format), words: [] };
+        return { ...(await this.synthesize(provider, providerId, voiceId, speed, text, format)), words: [] };
       }
-      const result: CaptionedSynthesisResult = { buffer: captioned.audio, words: captioned.words };
+      const result: CaptionedSynthesisResult = { buffer: captioned.audio, format: captioned.format, words: captioned.words };
       this.logger.log(
         `[${event}] [end] providerId=${providerId} voiceId=${voiceId} durationMs=${Date.now() - startMs} bytes=${result.buffer.length} words=${result.words.length} - captioned synthesis completed`,
       );
@@ -145,19 +151,20 @@ export class TtsSynthesisService {
   }
 
   async previewVoice(provider: ITtsProvider, providerId: string, voiceId: string): Promise<Buffer> {
-    return this.synthesize(provider, providerId, voiceId, 1.0, PREVIEW_TEXT);
+    const { buffer } = await this.synthesize(provider, providerId, voiceId, 1.0, PREVIEW_TEXT);
+    return buffer;
   }
 
   private buildCacheKey(providerId: string, voiceId: string, speed: number, text: string, format: string): string {
     return createHash('sha256').update(`${providerId}|${voiceId}|${speed}|${format}|${text}`).digest('hex');
   }
 
-  private addToCache(key: string, buffer: Buffer): void {
+  private addToCache(key: string, result: SynthesisResult): void {
     if (this.cache.size >= this.maxEntries) {
       const firstKey = this.cache.keys().next().value;
       if (firstKey !== undefined) this.cache.delete(firstKey);
     }
-    this.cache.set(key, buffer);
+    this.cache.set(key, result);
   }
 
   private addCaptionedToCache(key: string, result: CaptionedSynthesisResult): void {

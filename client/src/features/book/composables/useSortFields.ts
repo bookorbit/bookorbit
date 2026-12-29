@@ -1,9 +1,10 @@
 import { computed, toValue, type Component, type MaybeRefOrGetter } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SortField, SortSpec } from '@bookorbit/types'
-import { customSortField, isCollectionScopedSortField, parseCustomSortFieldId } from '@bookorbit/types'
+import { customSortField, isCawpileSortField, isCollectionScopedSortField, parseCustomSortFieldId } from '@bookorbit/types'
 import { useActiveCustomFields } from '@/features/book/composables/useActiveCustomFields'
-import { sortFieldLabel } from '@/features/book/lib/filter-labels'
+import { useCawpileSetting } from '@/features/book/composables/useCawpileSetting'
+import { cawpilePickerLabel, sortFieldLabel } from '@/features/book/lib/filter-labels'
 import {
   CUSTOM_FIELD_ICONS,
   SORT_FIELD_GROUPS,
@@ -15,7 +16,7 @@ import {
   type BrowseSortField,
   type SortKind,
 } from '@/features/book/lib/sort-fields'
-import type { FieldOptionGroup } from '@/features/book/components/sort-filter/field-listbox'
+import type { FieldOption, FieldOptionGroup } from '@/features/book/components/sort-filter/field-listbox'
 import { ArrowUpDown } from '@lucide/vue'
 
 export interface SortFieldsOptions {
@@ -29,11 +30,14 @@ export interface SortFieldsOptions {
 
 /**
  * The sort catalog a picker shows: grouped, labelled fields with their icons, plus the kind of
- * each field, which decides its direction words and the order it starts in.
+ * each field, which decides its direction words and the order it starts in. The CAWPILE group is
+ * offered only while the account's CAWPILE setting is on; a sort already on one of its fields still
+ * resolves in full.
  */
 export function useSortFields(options: SortFieldsOptions = {}) {
   const { t } = useI18n()
   const { fields: customFields } = useActiveCustomFields()
+  const { enabled: cawpileEnabled } = useCawpileSetting()
 
   const activeCustomFields = computed(() =>
     customFields.value.filter((field) => !field.archivedAt).sort((a, b) => a.displayOrder - b.displayOrder || a.label.localeCompare(b.label)),
@@ -68,18 +72,23 @@ export function useSortFields(options: SortFieldsOptions = {}) {
     return naturalDirection(kindOf(field))
   }
 
-  function option(field: SortField) {
+  function option(field: SortField): FieldOption<SortField> {
     return { value: field, label: labelOf(field), icon: iconOf(field) }
+  }
+
+  function groupedOption(field: SortField): FieldOption<SortField> {
+    if (!isCawpileSortField(field)) return option(field)
+    return { ...option(field), label: cawpilePickerLabel(field), fullLabel: labelOf(field) }
   }
 
   const groups = computed<FieldOptionGroup<SortField>[]>(() => {
     const only = toValue(options.only)
     if (only) return [{ key: 'only', label: '', options: only.map(option) }]
     const scoped = toValue(options.collectionScoped) ?? false
-    const builtIn = SORT_FIELD_GROUPS.map((group) => ({
+    const builtIn = SORT_FIELD_GROUPS.filter((group) => group.key !== 'cawpile' || cawpileEnabled.value).map((group) => ({
       key: group.key,
       label: t(`book.sort.groups.${group.key}`),
-      options: group.fields.filter((field) => scoped || !isCollectionScopedSortField(field)).map(option),
+      options: group.fields.filter((field) => scoped || !isCollectionScopedSortField(field)).map(groupedOption),
     }))
     const custom = activeCustomFields.value.map((field) => option(customSortField(field.id)))
     return [...builtIn, ...(custom.length > 0 ? [{ key: 'custom', label: t('book.sort.groups.custom'), options: custom }] : [])].filter(

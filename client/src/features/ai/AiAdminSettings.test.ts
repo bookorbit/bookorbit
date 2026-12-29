@@ -73,6 +73,7 @@ function settings(fastConnectionId: number | null = null): AiSettings {
       },
     ],
     budget: { monthlyBudget: null, buildsPerMonth: null },
+    timeZone: 'UTC',
   }
 }
 

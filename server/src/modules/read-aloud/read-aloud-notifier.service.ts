@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { NotificationType, Permission } from '@bookorbit/types';
+import { NotificationType, Permission, readAloudOutputOf, type ReadAloudOutput } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
@@ -29,7 +29,7 @@ const ACCESS_RECHECK_MS = 60_000;
  * the outcomes worth hearing about hours later. Both are best effort and never fail the job.
  *
  * Accounts store no locale, so the stored title and message are an English fallback. The web client
- * renders these types in the reader's own locale from `meta.bookTitle` and `meta.errorCode`; clients
+ * renders these types in the reader's own locale from `meta.bookTitle`, `meta.output` and `meta.errorCode`; clients
  * that do not know a type show the fallback.
  */
 @Injectable()
@@ -75,12 +75,14 @@ export class ReadAloudNotifier {
       const user = await this.users.findByIdWithPermissions(row.requestedByUserId);
       if (!(await this.maySee(user, row.bookId))) return;
       const bookTitle = (await this.jobs.findBookTitle(row.bookId))?.trim() || null;
+      const output = readAloudOutputOf(row.input);
       await this.notifications.notify({
         type: OUTCOME_TYPES[outcome],
-        title: this.title(outcome, bookTitle ?? 'Untitled book'),
-        message: this.message(row, outcome),
+        title: this.title(outcome, output, bookTitle ?? 'Untitled book'),
+        message: this.message(row, outcome, output),
         actionUrl: `/book/${row.bookId}/files`,
-        meta: { jobId: row.id, bookId: row.bookId, bookTitle, errorCode: row.errorCode ?? null },
+        meta: { jobId: row.id, bookId: row.bookId, bookTitle, errorCode: row.errorCode ?? null, output },
+        facts: { book: { id: row.bookId, title: bookTitle }, cover: { bookId: row.bookId } },
         scope: { kind: 'user', userId: row.requestedByUserId },
       });
     } catch (error) {
@@ -114,22 +116,28 @@ export class ReadAloudNotifier {
     }
   }
 
-  private title(outcome: ReadAloudOutcome, bookTitle: string): string {
+  private title(outcome: ReadAloudOutcome, output: ReadAloudOutput, bookTitle: string): string {
+    const subject = output === 'sync_only' ? 'Progress sync' : 'Read-aloud';
     switch (outcome) {
       case 'ready':
-        return `Read-aloud ready: ${bookTitle}`;
+        return `${subject} ready: ${bookTitle}`;
       case 'needs_review':
-        return `Read-aloud needs review: ${bookTitle}`;
+        return `${subject} needs review: ${bookTitle}`;
       case 'failed':
-        return `Read-aloud failed: ${bookTitle}`;
+        return `${subject} failed: ${bookTitle}`;
       case 'review_expiring':
-        return `Read-aloud review expires soon: ${bookTitle}`;
+        return `${subject} review expires soon: ${bookTitle}`;
     }
   }
 
-  private message(row: ReadAloudJobRow, outcome: ReadAloudOutcome): string | undefined {
-    if (outcome === 'needs_review') return 'Part of the text could not be matched to the audio. Review it before adding it to the book.';
-    if (outcome === 'review_expiring') return 'The generated read-aloud will be discarded in a few days unless you review it.';
+  private message(row: ReadAloudJobRow, outcome: ReadAloudOutcome, output: ReadAloudOutput): string | undefined {
+    const syncOnly = output === 'sync_only';
+    if (outcome === 'needs_review') {
+      return `Part of the text could not be matched to the audio. Review it before ${syncOnly ? 'progress sync uses it' : 'adding it to the book'}.`;
+    }
+    if (outcome === 'review_expiring') {
+      return `The ${syncOnly ? 'sync timings' : 'generated read-aloud'} will be discarded in a few days unless you review ${syncOnly ? 'them' : 'it'}.`;
+    }
     if (outcome === 'failed') return row.errorCode ? `Reason: ${row.errorCode.replaceAll('_', ' ')}` : undefined;
     return undefined;
   }

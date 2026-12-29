@@ -50,7 +50,7 @@ describe('UploadProcessorService', () => {
   const deleteWhere = vi.fn();
 
   const tx = {
-    execute: vi.fn().mockResolvedValue(undefined),
+    execute: vi.fn<(query: SQL) => Promise<{ rows: [] }>>(),
     select: vi.fn(() => ({ from: selectFrom })),
     insert: vi.fn((table: unknown) => {
       if (table === books) {
@@ -86,6 +86,7 @@ describe('UploadProcessorService', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    tx.execute.mockResolvedValue({ rows: [] });
     db.select.mockReturnValue({ from: () => ({ where: audioFilesWhere }) });
     audioFilesWhere.mockResolvedValue([{ absolutePath: '/path/to/library/book.m4b', format: 'm4b' }]);
 
@@ -488,6 +489,40 @@ describe('UploadProcessorService', () => {
    * Filing a 31-track audiobook through `createBookRecord` opened 31 transactions, so a failure on
    * track three left the first two behind as a book nobody asked for.
    */
+  describe('what counts as a new book', () => {
+    const newBooks = { record: vi.fn() };
+    const announcing = () =>
+      new UploadProcessorService(
+        db as any,
+        metadataService as any,
+        coverStore as any,
+        fileLocks,
+        orchestrator as any,
+        undefined,
+        undefined,
+        undefined,
+        newBooks as any,
+      );
+    const upload = () => announcing().createBookRecord(1, 2, '/folder', '/folder/book.epub', 'book/book.epub', 'epub', 12345);
+    const file = { folderPath: '/library/Book', absolutePath: '/library/Book/a.epub', relPath: 'Book/a.epub', format: 'epub', sizeBytes: 10 };
+
+    it('is one that an upload or a filing created', async () => {
+      await upload();
+      await announcing().createUnitBookRecords(1, 2, [file]);
+      expect(newBooks.record.mock.calls).toEqual([
+        [1, [42]],
+        [1, [42]],
+      ]);
+    });
+
+    it('is none that was there and got another file', async () => {
+      selectLimit.mockResolvedValue([{ id: 99, primaryFileId: 5 }]);
+      await upload();
+      await announcing().createUnitBookRecords(1, 2, [file]);
+      expect(newBooks.record.mock.calls.flatMap(([, ids]) => ids)).toEqual([]);
+    });
+  });
+
   describe('createUnitBookRecords', () => {
     const unitFiles = [
       { folderPath: '/library/Book', absolutePath: '/library/Book/track-01.mp3', relPath: 'Book/track-01.mp3', format: 'mp3', sizeBytes: 10 },
@@ -866,5 +901,30 @@ describe('UploadProcessorService', () => {
 
     expect(scanner.extractMetadataWithLibraryRules).toHaveBeenCalledWith(7);
     expect(metadataService.extractAndSave).toHaveBeenCalledTimes(plainCalls);
+  });
+
+  it('keeps the volume an upload was filed under once the library rules have read its path', async () => {
+    const volume = { seriesUnit: 'issue', seriesVolumeIndex: '2', seriesIndex: '17' } as const;
+    const scanner = { extractMetadataWithLibraryRules: vi.fn().mockResolvedValue(true) };
+    const keepFiledVolume = vi.fn().mockResolvedValue(undefined);
+    const withRules = new UploadProcessorService(
+      db as any,
+      { ...metadataService, keepFiledVolume } as any,
+      coverStore as any,
+      fileLocks,
+      undefined,
+      undefined,
+      scanner as any,
+    );
+
+    await withRules.processNewBookImport(7, 1, '/tmp/book.cbz', 'cbz', volume);
+    await withRules.extractMetadata(8, '/tmp/book.cbz', 'cbz', volume);
+    await withRules.extractMetadata(9, '/tmp/book.cbz', 'cbz');
+
+    expect(keepFiledVolume.mock.calls).toEqual([
+      [7, volume],
+      [8, volume],
+    ]);
+    expect(keepFiledVolume.mock.invocationCallOrder[0]).toBeGreaterThan(scanner.extractMetadataWithLibraryRules.mock.invocationCallOrder[0]!);
   });
 });

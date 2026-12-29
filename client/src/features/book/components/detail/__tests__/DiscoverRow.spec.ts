@@ -5,6 +5,7 @@ import { i18n } from '@/i18n'
 import type { EditionEntry } from '@/features/book/lib/book-editions'
 
 const mocks = vi.hoisted(() => ({ api: vi.fn<(input: string) => Promise<Response>>() }))
+vi.mock('@/features/auth/composables/useAuth', () => ({ useAuth: () => ({ user: { value: null } }) }))
 vi.mock('@/lib/api', () => ({ api: mocks.api }))
 
 const DiscoverRow = (await import('../DiscoverRow.vue')).default
@@ -112,6 +113,35 @@ describe('DiscoverRow', () => {
     await flushPromises()
     await wrapper.setProps({ editions: [] })
     expect(wrapper.find('[data-testid="discover-pill-editions"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="carousel"]').text()).toBe('1')
+  })
+
+  it('shows a magazine as "More issues" around the open one, which stays in', async () => {
+    const issue = (id: number, date: string) => ({ id, title: `Issue ${id}`, issue: { date, precision: 'month' } })
+    mocks.api.mockImplementation(async (url) =>
+      response(url.endsWith('/series-books') ? [issue(6, '1930-08-01'), issue(7, '1930-09-01'), issue(8, '1930-10-01')] : []),
+    )
+    const wrapper = mountRow({ seriesName: 'Amazing Stories' })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="discover-pill-series"]').text()).toBe('More issues')
+    expect(wrapper.get('[data-testid="carousel"]').text()).toBe('3')
+  })
+
+  it('leaves the open book out of "More in series"', async () => {
+    mocks.api.mockImplementation(async (url) =>
+      response(
+        url.endsWith('/series-books')
+          ? [
+              { id: 7, title: 'Dune' },
+              { id: 8, title: 'Dune Messiah' },
+            ]
+          : [],
+      ),
+    )
+    const wrapper = mountRow({ seriesName: 'Dune' })
+    await flushPromises()
+
     expect(wrapper.get('[data-testid="carousel"]').text()).toBe('1')
   })
 })

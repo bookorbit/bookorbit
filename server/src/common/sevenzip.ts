@@ -31,6 +31,14 @@ export interface SevenZipModule {
   callMain(args: string[]): void;
 }
 
+/** Set while `readSevenZipOutput` runs; otherwise 7-Zip prints to the console as it always has. */
+let capturedLines: string[] | null = null;
+
+function printLine(line: string): void {
+  if (capturedLines) capturedLines.push(line);
+  else console.log(line);
+}
+
 let _instance: SevenZipModule | null = null;
 let _instancePromise: Promise<SevenZipModule> | null = null;
 
@@ -41,7 +49,7 @@ export async function getSevenZip(): Promise<SevenZipModule> {
     _instancePromise = import('7z-wasm')
       .then((mod) => {
         const factory = (mod.default ?? mod) as unknown as (opts?: object) => Promise<SevenZipModule>;
-        return factory();
+        return factory({ print: printLine });
       })
       .then((module) => {
         _instance = module;
@@ -53,6 +61,21 @@ export async function getSevenZip(): Promise<SevenZipModule> {
       });
   }
   return _instancePromise;
+}
+
+/**
+ * What one 7-Zip command printed, line by line. This is the only way to list an archive without
+ * extracting it. `callMain` is synchronous, so no other command can print in between.
+ */
+export function readSevenZipOutput(sevenZip: SevenZipModule, args: string[]): string[] {
+  const lines: string[] = [];
+  capturedLines = lines;
+  try {
+    sevenZip.callMain(args);
+  } finally {
+    capturedLines = null;
+  }
+  return lines;
 }
 
 /**

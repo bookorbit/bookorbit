@@ -1,4 +1,8 @@
-import type { RouteLocationNormalizedLoaded } from 'vue-router'
+import type { RouteLocationNormalized, RouteLocationNormalizedLoaded } from 'vue-router'
+
+export function isPdfReader(route: RouteLocationNormalized): boolean {
+  return route.name === 'reader' && route.query.format === 'pdf'
+}
 
 /**
  * Views are keyed by their matched path, so navigating between two params of the same route reuses

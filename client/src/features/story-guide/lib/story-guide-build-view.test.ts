@@ -55,6 +55,11 @@ describe('storyGuideBuildView', () => {
       kind: 'building',
       line: 'Story guide waiting to start',
     })
+    const startsAt = new Date(Date.now() + 3_600_000).toISOString()
+    expect(view(status({ job: { kind: 'build', state: 'queued', position: 1, startsAt } }))).toMatchObject({
+      kind: 'building',
+      line: expect.stringContaining('This one waits until'),
+    })
     const running = view(status({ job: { kind: 'build', state: 'running', phase: 'lines', done: 3, total: 30 } }))
     expect(running.kind).toBe('building')
 

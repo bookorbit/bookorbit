@@ -893,6 +893,9 @@ class Loader {
         item.mediaType = MIME.HTML
         doc = new DOMParser().parseFromString(str, item.mediaType)
       }
+      // The app's CSP already refuses a book's inline and blob: scripts, but not one at a same-origin
+      // URL such as the server's own book-file route, which would run with the reader's session.
+      for (const el of doc.querySelectorAll('script')) el.remove()
       // replace hrefs in XML processing instructions
       // this is mainly for SVGs that use xml-stylesheet
       if ([MIME.XHTML, MIME.SVG].includes(item.mediaType)) {
@@ -975,7 +978,7 @@ class Loader {
       }
       for (const el of doc.querySelectorAll('[style]')) {
         const css = await this.replaceCSS(el.getAttribute('style'), href, parents)
-        el.setAttribute('style', isInSVG(el) ? css : await this.transformCSS(css, href))
+        el.setAttribute('style', isInSVG(el) ? css : await this.transformCSS(css, href, true))
       }
       // TODO: replace inline scripts? probably not worth the trouble
       const result = new XMLSerializer().serializeToString(doc)
@@ -988,8 +991,8 @@ class Loader {
   }
   // Lets the host rewrite book CSS before it is used. CSS that styles SVG is never passed here,
   // because its sizes belong to the drawing's coordinate system rather than to the text.
-  async transformCSS(css, href) {
-    const detail = { data: css }
+  async transformCSS(css, href, isStyleAttribute = false) {
+    const detail = { data: css, isStyleAttribute }
     Object.defineProperty(detail, 'name', { value: href })
     this.eventTarget.dispatchEvent(new CustomEvent('css', { detail }))
     return await detail.data

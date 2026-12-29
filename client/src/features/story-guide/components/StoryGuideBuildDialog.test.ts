@@ -118,6 +118,39 @@ describe('StoryGuideBuildDialog', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  it("offers another copy's guide first, and still builds one when asked to", async () => {
+    const offer = {
+      source: { bookId: 9, fileId: 1, format: 'epub', title: 'Dune' },
+      located: 0.94,
+      gap: true,
+      missing: ['Chapter 4'],
+      skipped: false,
+    }
+    state.answered.value = true
+    state.status.value = status({ offer })
+    const wrapper = mountDialog()
+    await flushPromises()
+    expect(text('story-guide-build-message')).toContain("This copy doesn't have “Chapter 4”")
+    expect(button('build')).toBeNull()
+    button('build-instead')!.click()
+    await flushPromises()
+    expect(text('story-guide-build-detail')).toBe('About 6 minutes and $0.10.')
+    expect(button('build')?.disabled).toBe(false)
+    expect(state.perform).not.toHaveBeenCalled()
+    wrapper.unmount()
+
+    state.perform.mockImplementation(async () => {
+      state.status.value = status({ guide: { builtAt: '2026-11-09T12:00:00.000Z', coverage: 1, format: 1, outdated: false, modelsChanged: false } })
+    })
+    const again = mountDialog()
+    await flushPromises()
+    button('use-offer')!.click()
+    await flushPromises()
+    expect(state.perform).toHaveBeenCalledWith('useOffer')
+    expect(state.toastSuccess).toHaveBeenCalledWith('Dune has a story guide now.')
+    expect(again.emitted('close')).toHaveLength(1)
+  })
+
   it('stays open and says why when the build is refused once the book is read', async () => {
     state.answered.value = true
     state.status.value = status()

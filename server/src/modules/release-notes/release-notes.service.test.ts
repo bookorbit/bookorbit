@@ -114,3 +114,48 @@ describe('ReleaseNotesService.getSince', () => {
     expect(res.releases[0].highlights).toHaveLength(1);
   });
 });
+
+describe('ReleaseNotesService loading', () => {
+  it('loads the first page at startup so the first reader does not wait', async () => {
+    const service = makeService([ghRelease('v1.1.0', true)]);
+    service.onApplicationBootstrap();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+
+    await expect(service.getAll(1)).resolves.toMatchObject({ releases: [{ version: 'v1.1.0' }] });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one fetch between readers arriving while it runs', async () => {
+    const service = makeService([ghRelease('v1.1.0', true)]);
+
+    const [all, since] = await Promise.all([service.getAll(1), service.getSince('v1.0.0')]);
+
+    expect(all.releases).toHaveLength(1);
+    expect(since.releases).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers with the page past its time and reloads it behind', async () => {
+    const service = makeService([ghRelease('v1.1.0', true)]);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    await service.getAll(1);
+    vi.mocked(fetch).mockResolvedValue({ ok: true, json: () => Promise.resolve([ghRelease('v1.2.0', true), ghRelease('v1.1.0', true)]) } as never);
+
+    now.mockReturnValue(1_000_000 + 600_000);
+    await expect(service.getAll(1)).resolves.toMatchObject({ releases: [{ version: 'v1.1.0' }] });
+    await vi.waitFor(async () => expect((await service.getAll(1)).releases.map((r) => r.version)).toEqual(['v1.2.0', 'v1.1.0']));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the page it has when a reload fails', async () => {
+    const service = makeService([ghRelease('v1.1.0', true)]);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    await service.getAll(1);
+    vi.mocked(fetch).mockResolvedValue({ ok: false, status: 502 } as never);
+
+    now.mockReturnValue(1_000_000 + 600_000);
+    await service.getAll(1);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await expect(service.getAll(1)).resolves.toMatchObject({ releases: [{ version: 'v1.1.0' }] });
+  });
+});

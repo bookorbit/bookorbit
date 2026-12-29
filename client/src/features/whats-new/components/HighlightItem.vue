@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { ReleaseHighlight, ReleaseMedia } from '@bookorbit/types'
-import { isAllowedImageHost } from '../lib/whats-new.logic'
+import type { ReleaseHighlight, ReleaseMedia, ReleaseTextPart } from '@bookorbit/types'
+import { isAllowedImageHost, isWebLink } from '../lib/whats-new.logic'
 import HighlightIcon from './HighlightIcon.vue'
 import ImageLightbox from './ImageLightbox.vue'
 
@@ -17,6 +17,11 @@ watch(
   (media) => {
     items.value = [...media]
   },
+)
+
+// An older server sends only the plain body; any address that is not http or https stays text.
+const bodyParts = computed<ReleaseTextPart[]>(() =>
+  (props.highlight.bodyParts ?? []).map((part) => (part.url && isWebLink(part.url) ? part : { text: part.text })),
 )
 
 const visibleMedia = computed(() => items.value.filter((m) => isAllowedImageHost(m.url)))
@@ -54,7 +59,20 @@ function handleMediaError(item: ReleaseMedia): void {
 
     <div class="min-w-0 flex-1">
       <p class="line-clamp-2 text-sm font-semibold text-foreground">{{ highlight.title }}</p>
-      <p v-if="highlight.body" class="mt-1 line-clamp-4 text-sm leading-relaxed text-muted-foreground">{{ highlight.body }}</p>
+      <p v-if="highlight.body" class="mt-1 line-clamp-4 text-sm leading-relaxed text-muted-foreground">
+        <template v-if="bodyParts.length">
+          <template v-for="(part, index) in bodyParts" :key="index">
+            <a
+              v-if="part.url"
+              :href="part.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="rounded-sm text-foreground underline underline-offset-2 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+              >{{ part.text }}</a><template v-else>{{ part.text }}</template>
+          </template>
+        </template>
+        <template v-else>{{ highlight.body }}</template>
+      </p>
 
       <div v-if="props.showMedia && visibleMedia.length" class="relative mt-3">
         <span

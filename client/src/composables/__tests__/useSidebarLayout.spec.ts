@@ -169,7 +169,7 @@ describe('useSidebarLayout', () => {
     expect(layout.primaryStyle).toBe('list')
   })
 
-  it('switches Reading between rows and an icon row, and keeps every other group a list', () => {
+  it('switches Browse and Reading between rows and an icon row, and keeps every other group a list', () => {
     const { groupStyle, setGroupStyle } = useSidebarLayout()
     expect(groupStyle('reading')).toBe('list')
 
@@ -177,8 +177,12 @@ describe('useSidebarLayout', () => {
     expect(groupStyle('reading')).toBe('icons')
     expect(layout.groupStyles).toEqual({ reading: 'icons' })
 
-    Object.assign(layout, { groupStyles: { reading: 'icons', browse: 'icons' } })
-    expect(groupStyle('browse')).toBe('list')
+    setGroupStyle('browse', 'icons')
+    expect(groupStyle('browse')).toBe('icons')
+    expect(layout.groupStyles).toEqual({ reading: 'icons', browse: 'icons' })
+
+    Object.assign(layout, { groupStyles: { reading: 'icons', libraries: 'icons' } })
+    expect(groupStyle('libraries')).toBe('list')
 
     setGroupStyle('reading', 'list')
     expect(groupStyle('reading')).toBe('list')

@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
   unpinAuthorMetadataMatch: vi.fn<AuthorApi['unpinAuthorMetadataMatch']>(),
 }))
 
-vi.mock('../api/author', () => api)
+vi.mock('../api/author', async (importOriginal) => ({ ...(await importOriginal<AuthorApi>()), ...api }))
 
 function candidate(overrides: Partial<AuthorMetadataCandidate> = {}): AuthorMetadataCandidate {
   return { provider: 'goodreads', providerId: '1111', name: 'John Reid', ...overrides } as AuthorMetadataCandidate

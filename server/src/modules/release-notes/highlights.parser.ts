@@ -1,4 +1,4 @@
-import type { ReleaseHighlight, ReleaseMedia } from '@bookorbit/types';
+import type { ReleaseHighlight, ReleaseMedia, ReleaseTextPart } from '@bookorbit/types';
 
 import { htmlToPlainText } from '../../common/utils/html-to-text.utils';
 import { MAX_HIGHLIGHTS_PER_RELEASE, MAX_MEDIA_PER_HIGHLIGHT } from './release-notes.constants';
@@ -22,6 +22,72 @@ const HTML_MEDIA_SRC_RE = /<(?:img|video|source)\b[^>]*?\bsrc=["']([^"']+)["']/g
 const BARE_URL_RE = /https?:\/\/[^\s)"'<>\]]+/g;
 const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|ogv|ogg)(?:[?#].*)?$/i;
 const LEADING_SEP_RE = /^\s*[-:–—]\s*/;
+const TRAILING_URL_PUNCTUATION_RE = /[.,;:!?]+$/;
+// Stands in for a link while the title and body are split; private-use characters never occur in a release body.
+const LINK_PLACEHOLDER_RE = /\uE000(\d+)\uE001/g;
+
+interface TextLink {
+  label: string;
+  url: string;
+}
+
+function isWebLink(url: string): boolean {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'https:' || protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Takes media markup out of a highlight line and swaps each web link for a placeholder, keeping its
+ * words: `[label](url)` keeps the label, a bare address keeps itself. Allowlisted media is shown as
+ * media, so it leaves no text; a link that is not http or https keeps its label as plain text.
+ */
+function extractTextLinks(text: string): { text: string; links: TextLink[] } {
+  const links: TextLink[] = [];
+  const placeholder = (label: string, url: string): string => {
+    links.push({ label, url });
+    return `\uE000${links.length - 1}\uE001`;
+  };
+
+  const withoutMarkup = text.replace(MEDIA_LINK_RE, (match: string, url: string) => {
+    if (match.startsWith('!') || isAllowedImageHost(url)) return '';
+    const label = match.slice(1, match.indexOf(']')).trim() || url;
+    return isWebLink(url) ? placeholder(label, url) : label;
+  });
+  const withoutBareUrls = withoutMarkup.replace(BARE_URL_RE, (match: string) => {
+    if (isAllowedImageHost(match)) return '';
+    const trailing = TRAILING_URL_PUNCTUATION_RE.exec(match)?.[0] ?? '';
+    const url = match.slice(0, match.length - trailing.length);
+    return isWebLink(url) ? placeholder(url, url) + trailing : match;
+  });
+  return { text: withoutBareUrls, links };
+}
+
+function withLinkLabels(text: string, links: TextLink[]): string {
+  return text.replace(LINK_PLACEHOLDER_RE, (_match: string, index: string) => links[Number(index)]?.label ?? '');
+}
+
+function toTextParts(text: string, links: TextLink[]): ReleaseTextPart[] {
+  const parts: ReleaseTextPart[] = [];
+  const pushText = (value: string): void => {
+    if (!value) return;
+    const last = parts.at(-1);
+    if (last && last.url === undefined) last.text += value;
+    else parts.push({ text: value });
+  };
+  let cursor = 0;
+  for (const match of text.matchAll(LINK_PLACEHOLDER_RE)) {
+    pushText(text.slice(cursor, match.index));
+    const link = links[Number(match[1])];
+    if (link) parts.push({ text: link.label, url: link.url });
+    cursor = (match.index ?? 0) + match[0].length;
+  }
+  pushText(text.slice(cursor));
+  return parts;
+}
 
 /** Strip HTML comments but preserve standalone `<!-- icon: X -->` markers so the parser can read the icon. */
 function stripHtmlComments(text: string): string {
@@ -146,7 +212,9 @@ export function parseHighlightEntries(body: string | null | undefined): ParsedHi
     const iconComment = combined.match(ICON_COMMENT_RE);
     if (iconComment) icon = iconComment[1];
 
-    let text = htmlToPlainText(entry.text).replace(MEDIA_LINK_RE, '').replace(BARE_URL_RE, '').trim();
+    const extracted = extractTextLinks(htmlToPlainText(entry.text));
+    const links = extracted.links;
+    let text = extracted.text.trim();
 
     const tokenMatch = text.match(ICON_TOKEN_RE);
     if (tokenMatch) {
@@ -164,9 +232,14 @@ export function parseHighlightEntries(body: string | null | undefined): ParsedHi
       title = text.replace(/\*\*/g, '').replace(LEADING_SEP_RE, '').trim();
     }
 
+    title = withLinkLabels(title, links).trim();
     if (!title) continue;
 
-    result.push({ highlight: { icon, title, body: highlightBody, media }, mediaCount: allMedia.length });
+    const bodyParts = toTextParts(highlightBody, links);
+    result.push({
+      highlight: { icon, title, body: bodyParts.map((part) => part.text).join(''), bodyParts, media },
+      mediaCount: allMedia.length,
+    });
     if (result.length >= MAX_HIGHLIGHTS_PER_RELEASE) break;
   }
 

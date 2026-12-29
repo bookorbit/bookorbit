@@ -307,6 +307,30 @@ describe('Bulk file rename (e2e)', { timeout: SUITE_TIMEOUT_MS }, () => {
       await expect(pathExists(expected)).resolves.toBe(true);
     });
 
+    it('files an issue under its volume and a collected volume without one', async () => {
+      const lib = await createLibrary(ctx, {
+        mode: 'book_per_file',
+        fileRenameEnabled: true,
+        fileNamingPattern: '{series}/<Volume {volume}/>{series}< - Volume {volume}> - {seriesIndex}',
+      });
+      await createEpubFile(join(lib.folderPath, 'issue.epub'), 'issue');
+      await createEpubFile(join(lib.folderPath, 'collected.epub'), 'collected');
+      await triggerAndWaitForScan(ctx, lib.libraryId);
+      const [issue, collected] = await findAllBooksInLibrary(ctx, lib.libraryId);
+      await setBookMetadata(ctx, issue.bookId, {
+        title: 'Issue',
+        seriesMemberships: [{ seriesName: 'SuperHero', seriesIndex: '3', unit: 'issue', volumeIndex: '1' }],
+      });
+      await setBookMetadata(ctx, collected.bookId, {
+        title: 'Collected',
+        seriesMemberships: [{ seriesName: 'SuperHero', seriesIndex: '3', unit: 'volume' }],
+      });
+
+      expect(getDoneEvent((await executeBulkRename(ctx, lib.libraryId)).events)).toMatchObject({ succeeded: 2, failed: 0 });
+      const paths = (await findAllBooksInLibrary(ctx, lib.libraryId)).map((book) => book.relPath).sort();
+      expect(paths).toEqual(['SuperHero/SuperHero - 03.epub', 'SuperHero/Volume 01/SuperHero - Volume 01 - 03.epub']);
+    });
+
     it('organises books under series subfolder with index prefix', async () => {
       const lib = await createLibrary(ctx, {
         mode: 'book_per_file',
@@ -1082,8 +1106,7 @@ describe('Bulk file rename (e2e)', { timeout: SUITE_TIMEOUT_MS }, () => {
       await expect(pathExists(join(lib.folderPath, 'Frank Herbert/Dune Messiah/Dune Messiah.epub'))).resolves.toBe(true);
     });
 
-    it('still merges another format of the same work into the folder that work holds', async () => {
-      const lib = await createLibrary(ctx, { mode: 'book_per_folder', fileRenameEnabled: false, fileNamingPattern: '{authors}/{title}/{title}' });
+    async function scanTwoCopies(lib: Awaited<ReturnType<typeof createLibrary>>) {
       await createEpubFile(join(lib.folderPath, 'Frank Herbert/Dune/Dune.epub'), 'Dune');
       await createPdfFile(join(lib.folderPath, 'Incoming/scan.pdf'), 'Dune');
       await triggerAndWaitForScan(ctx, lib.libraryId);
@@ -1092,42 +1115,35 @@ describe('Bulk file rename (e2e)', { timeout: SUITE_TIMEOUT_MS }, () => {
       const ebook = books.find((b) => b.absolutePath.endsWith('Dune.epub'))!;
       const pdf = books.find((b) => b.absolutePath.endsWith('scan.pdf'))!;
       for (const book of [ebook, pdf]) await setBookMetadata(ctx, book.bookId, { title: 'Dune', authors: ['Frank Herbert'] });
+      return { ebook, pdf };
+    }
+
+    async function expectBothCopiesKept(libraryId: number, folderPath: string, bookIds: number[]) {
+      const after = await findAllBooksInLibrary(ctx, libraryId);
+      expect(new Set(after.map((b) => b.bookId))).toEqual(new Set(bookIds));
+      await expect(pathExists(join(folderPath, 'Incoming/scan.pdf'))).resolves.toBe(true);
+    }
+
+    it('refuses to move a copy into the folder its work holds, and merges nothing', async () => {
+      const lib = await createLibrary(ctx, { mode: 'book_per_folder', fileRenameEnabled: false, fileNamingPattern: '{authors}/{title}/{title}' });
+      const { ebook, pdf } = await scanTwoCopies(lib);
 
       const result = await writeAndRename(ctx, pdf.bookId);
 
-      expect(result.rename.status).toBe('success');
-      const after = await findAllBooksInLibrary(ctx, lib.libraryId);
-      expect(after.map((b) => b.bookId)).toEqual([ebook.bookId, ebook.bookId]);
-      expect(after.map((b) => b.relPath).sort()).toEqual(['Frank Herbert/Dune/Dune.epub', 'Frank Herbert/Dune/Dune.pdf']);
+      expect(result.rename).toEqual(expect.objectContaining({ status: 'skipped', code: 'target_folder_has_copy' }));
+      await expectBothCopiesKept(lib.libraryId, lib.folderPath, [ebook.bookId, pdf.bookId]);
     });
 
-    it('a rename that folds a format into its work keeps that book’s reading status, annotations, shelves and alias', async () => {
-      const lib = await createLibrary(ctx, { mode: 'book_per_folder', fileRenameEnabled: false, fileNamingPattern: '{authors}/{title}/{title}' });
-      await createEpubFile(join(lib.folderPath, 'Ursula K. Le Guin/The Dispossessed/The Dispossessed.epub'), 'The Dispossessed');
-      await createPdfFile(join(lib.folderPath, 'Incoming/scan.pdf'), 'The Dispossessed');
-      await triggerAndWaitForScan(ctx, lib.libraryId);
+    it('bulk rename holds back that copy, and the run leaves both books', async () => {
+      const lib = await createLibrary(ctx, { mode: 'book_per_folder', fileRenameEnabled: true, fileNamingPattern: '{authors}/{title}/{title}' });
+      const { ebook, pdf } = await scanTwoCopies(lib);
 
-      const books = await findAllBooksInLibrary(ctx, lib.libraryId);
-      const ebook = books.find((b) => b.absolutePath.endsWith('.epub'))!;
-      const pdf = books.find((b) => b.absolutePath.endsWith('scan.pdf'))!;
-      for (const book of [ebook, pdf]) await setBookMetadata(ctx, book.bookId, { title: 'The Dispossessed', authors: ['Ursula K. Le Guin'] });
+      const preview = await getBulkRenamePreview(ctx, lib.libraryId);
+      expect(preview.items.find((item) => item.bookId === pdf.bookId)).toMatchObject({ status: 'collision', copyBookId: ebook.bookId });
 
-      const [admin] = await ctx.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.isSuperuser, true)).limit(1);
-      await ctx.db.insert(schema.userBookStatus).values({ userId: admin.id, bookId: pdf.bookId, status: 'read', source: 'manual' });
-      await ctx.db.insert(schema.annotations).values({ userId: admin.id, bookId: pdf.bookId, text: 'Anarres' });
-      const [shelf] = await ctx.db.insert(schema.collections).values({ userId: admin.id, name: 'Rename merge shelf' }).returning();
-      await ctx.db.insert(schema.collectionBooks).values({ collectionId: shelf.id, bookId: pdf.bookId });
-
-      expect((await writeAndRename(ctx, pdf.bookId)).rename.status).toBe('success');
-
-      const [status] = await ctx.db.select().from(schema.userBookStatus).where(eq(schema.userBookStatus.bookId, ebook.bookId));
-      expect(status).toMatchObject({ userId: admin.id, status: 'read' });
-      const notes = await ctx.db.select().from(schema.annotations).where(eq(schema.annotations.bookId, ebook.bookId));
-      expect(notes.map((note) => note.text)).toEqual(['Anarres']);
-      const shelved = await ctx.db.select().from(schema.collectionBooks).where(eq(schema.collectionBooks.collectionId, shelf.id));
-      expect(shelved.map((row) => row.bookId)).toEqual([ebook.bookId]);
-      const [alias] = await ctx.db.select().from(schema.bookMerges).where(eq(schema.bookMerges.sourceBookId, pdf.bookId));
-      expect(alias).toMatchObject({ targetBookId: ebook.bookId, mergedByUserId: admin.id });
+      const done = getDoneEvent((await executeBulkRename(ctx, lib.libraryId)).events);
+      expect(done!.processed).toBe(0);
+      await expectBothCopiesKept(lib.libraryId, lib.folderPath, [ebook.bookId, pdf.bookId]);
     });
 
     it('bulk preview holds back series volumes that would share one folder, and the run renames none of them', async () => {

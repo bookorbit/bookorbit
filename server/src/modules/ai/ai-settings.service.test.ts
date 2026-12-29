@@ -21,7 +21,9 @@ describe('AiSettingsService', () => {
       limits: { maxWords: 400_000, concurrentBuilds: 1 },
       monthlyBudget: null,
       buildsPerMonth: null,
+      allowedHours: null,
     });
+    expect(snapshot.features['reading-help']).not.toHaveProperty('allowedHours');
     expect(snapshot.budget).toEqual({ monthlyBudget: null, buildsPerMonth: null });
     expect(snapshot.slotHealth).toEqual({});
     expect(snapshot.privacy).toEqual({});
@@ -47,6 +49,17 @@ describe('AiSettingsService', () => {
     expect(snapshot.features['story-guides']).toMatchObject({ enabled: true, limits: { maxWords: 400_000, concurrentBuilds: 2 } });
     expect(snapshot.slotHealth.fast).toMatchObject({ code: 'provider-error', model: 'm' });
     expect(snapshot.budget).toEqual({ monthlyBudget: null, buildsPerMonth: null });
+  });
+
+  it.each([
+    ['hours it understands', { from: '22:00', to: '06:00', days: [1] }, { from: '22:00', to: '06:00' }],
+    ['a time it does not', { from: '22:00', to: '6am' }, null],
+    ['only one end', { from: '22:00' }, null],
+    ['ends that are the same', { from: '22:00', to: '22:00' }, null],
+    ['something else', 'nights', null],
+  ])('reads allowed hours: %s', async (_label, allowedHours, expected) => {
+    const { service } = setup({ [AI_SETTING_KEYS.FEATURES]: JSON.stringify({ 'story-guides': { enabled: true, allowedHours } }) });
+    expect((await service.features())['story-guides']).toMatchObject({ enabled: true, allowedHours: expected });
   });
 
   it('reads a slot effort level it knows', async () => {

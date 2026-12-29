@@ -1,38 +1,31 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { X, RefreshCw } from '@lucide/vue'
-import { toast } from 'vue-sonner'
-import type { AuthorEnrichmentFailedPage } from '@bookorbit/types'
-import { api } from '@/lib/api'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { X, RefreshCw } from '@lucide/vue'
+import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
+import { toast } from 'vue-sonner'
+import { Permission } from '@bookorbit/types'
+import { usePermissions } from '@/features/auth/composables/usePermissions'
+import { Button } from '@/components/ui/button'
+import { formatNumber } from '@/i18n/formatters'
 import { useAuthorEnrichmentActions } from '@/features/settings/composables/useAuthorEnrichmentActions'
-
-const { t } = useI18n()
+import { useAuthorEnrichmentReport } from '../composables/useAuthorEnrichmentReport'
 
 const emit = defineEmits<{ close: [] }>()
-
+const { t } = useI18n()
+const { hasPermission } = usePermissions()
 const { retryFailed } = useAuthorEnrichmentActions()
-
-const page = ref(1)
-const limit = 50
-const data = ref<AuthorEnrichmentFailedPage | null>(null)
-const loading = ref(false)
+const { data, loading, loadFailed, page, pageCount, reload, previousPage, nextPage } = useAuthorEnrichmentReport()
 const retrying = ref(false)
 
-async function loadPage(p: number) {
-  loading.value = true
-  try {
-    const res = await api(`/api/v1/authors/enrichment/failed?page=${p}&limit=${limit}`)
-    if (res.ok) {
-      data.value = await res.json()
-      page.value = p
-    }
-  } finally {
-    loading.value = false
-  }
+function handleOpenChange(open: boolean) {
+  if (!open) emit('close')
 }
 
+watch(() => hasPermission(Permission.ManageMetadataConfig), handleOpenChange)
+
 async function handleRetryAll() {
+  if (retrying.value) return
   retrying.value = true
   try {
     await retryFailed()
@@ -44,72 +37,76 @@ async function handleRetryAll() {
     retrying.value = false
   }
 }
-
-onMounted(() => loadPage(1))
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-scrim" @click.self="emit('close')">
-    <div class="bg-background border border-border rounded-lg shadow-xl w-full max-w-2xl max-h-[80vh] flex flex-col">
-      <div class="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
-        <h2 class="text-sm font-semibold">{{ t('bookMetadataFetch.report.authorTitle') }}</h2>
-        <button class="text-muted-foreground hover:text-foreground" @click="emit('close')">
-          <X :size="16" />
-        </button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto">
-        <div v-if="loading" class="p-6 text-center text-sm text-muted-foreground">{{ t('common.loading') }}</div>
-
-        <div v-else-if="!data || data.items.length === 0" class="p-6 text-center text-sm text-muted-foreground">
-          {{ t('bookMetadataFetch.report.noFailedItems') }}
+  <DialogRoot open @update:open="handleOpenChange">
+    <DialogPortal>
+      <DialogOverlay class="fixed inset-0 z-[70] bg-scrim" />
+      <DialogContent
+        class="fixed inset-0 z-[70] m-auto flex h-fit max-h-[85dvh] w-[calc(100%-2rem)] max-w-2xl flex-col rounded-lg border border-border bg-background shadow-xl"
+      >
+        <div class="flex shrink-0 items-start justify-between gap-3 border-b border-border px-4 py-3">
+          <div>
+            <DialogTitle class="text-sm font-semibold">{{ t('bookMetadataFetch.report.authorTitle') }}</DialogTitle>
+            <DialogDescription class="mt-1 text-xs text-muted-foreground">{{ t('bookMetadataFetch.report.authorScope') }}</DialogDescription>
+          </div>
+          <DialogClose as-child>
+            <Button type="button" variant="ghost" size="icon-sm" :aria-label="t('common.close')">
+              <X aria-hidden="true" />
+            </Button>
+          </DialogClose>
         </div>
 
-        <table v-else class="w-full text-xs">
-          <thead class="sticky top-0 bg-background border-b border-border">
-            <tr>
-              <th class="text-left px-4 py-2 text-muted-foreground font-medium">{{ t('bookMetadataFetch.report.columns.author') }}</th>
-              <th class="text-left px-4 py-2 text-muted-foreground font-medium">{{ t('bookMetadataFetch.report.columns.error') }}</th>
-              <th class="text-right px-4 py-2 text-muted-foreground font-medium">{{ t('bookMetadataFetch.report.columns.http') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="item in data.items" :key="item.authorId" class="border-b border-border/50 hover:bg-muted/40">
-              <td class="px-4 py-2 max-w-[200px] truncate">{{ item.name ?? t('bookMetadataFetch.report.authorFallback', { id: item.authorId }) }}</td>
-              <td class="px-4 py-2 text-muted-foreground max-w-[320px] truncate" :title="item.error ?? ''">{{ item.error ?? '-' }}</td>
-              <td class="px-4 py-2 text-right text-muted-foreground">{{ item.httpStatus ?? '-' }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div v-if="data && data.total > 0" class="flex items-center justify-between px-4 py-3 border-t border-border shrink-0">
-        <div class="flex items-center gap-2">
-          <button
-            :disabled="page <= 1"
-            class="px-2 py-1 text-xs border border-border rounded-xs hover:bg-muted disabled:opacity-40"
-            @click="loadPage(page - 1)"
-          >
-            {{ t('common.previous') }}
-          </button>
-          <span class="text-xs text-muted-foreground">{{ page }} / {{ Math.ceil(data.total / limit) }}</span>
-          <button
-            :disabled="page >= Math.ceil(data.total / limit)"
-            class="px-2 py-1 text-xs border border-border rounded-xs hover:bg-muted disabled:opacity-40"
-            @click="loadPage(page + 1)"
-          >
-            {{ t('common.next') }}
-          </button>
-        </div>
-        <button
-          :disabled="retrying"
-          class="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-xs hover:bg-primary/90 disabled:opacity-50"
-          @click="handleRetryAll"
+        <div
+          :tabindex="data?.items.length ? 0 : undefined"
+          class="min-h-0 overflow-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          <RefreshCw :size="12" :class="retrying ? 'animate-spin' : ''" />
-          {{ t('bookMetadataFetch.report.retryAllFailed') }}
-        </button>
-      </div>
-    </div>
-  </div>
+          <div v-if="loading" role="status" class="p-6 text-center text-sm text-muted-foreground">{{ t('common.loading') }}</div>
+          <div v-else-if="loadFailed" role="alert" class="flex flex-col items-center gap-3 p-6 text-sm">
+            {{ t('bookMetadataFetch.report.authorLoadFailed') }}
+            <Button type="button" variant="outline" size="sm" @click="reload">{{ t('common.retry') }}</Button>
+          </div>
+          <div v-else-if="!data?.items.length" role="status" class="p-6 text-center text-sm text-muted-foreground">
+            {{ t('bookMetadataFetch.report.noFailedItems') }}
+          </div>
+          <table v-else class="w-full text-xs">
+            <thead class="sticky top-0 border-b border-border bg-background">
+              <tr>
+                <th scope="col" class="px-3 py-2 text-start font-medium text-muted-foreground">{{ t('bookMetadataFetch.report.columns.author') }}</th>
+                <th scope="col" class="px-3 py-2 text-start font-medium text-muted-foreground">{{ t('bookMetadataFetch.report.columns.error') }}</th>
+                <th scope="col" class="px-3 py-2 text-end font-medium text-muted-foreground">{{ t('bookMetadataFetch.report.columns.http') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in data.items" :key="item.authorId" class="border-b border-border/50 align-top hover:bg-muted/40">
+                <td class="wrap-anywhere px-3 py-2">{{ item.name ?? t('bookMetadataFetch.report.authorFallback', { id: item.authorId }) }}</td>
+                <td class="wrap-anywhere px-3 py-2 text-muted-foreground">{{ item.error ?? '-' }}</td>
+                <td class="px-3 py-2 text-end text-muted-foreground">{{ item.httpStatus ?? '-' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div
+          v-if="data && data.total > 0 && !loadFailed"
+          class="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border px-4 py-3"
+        >
+          <div v-if="pageCount > 1" class="me-auto flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" :disabled="loading || retrying || page <= 1" @click="previousPage">
+              {{ t('common.previous') }}
+            </Button>
+            <span role="status" class="text-xs text-muted-foreground">{{ formatNumber(page) }} / {{ formatNumber(pageCount) }}</span>
+            <Button type="button" variant="outline" size="sm" :disabled="loading || retrying || page >= pageCount" @click="nextPage">
+              {{ t('common.next') }}
+            </Button>
+          </div>
+          <Button type="button" size="sm" :disabled="loading || retrying" @click="handleRetryAll">
+            <RefreshCw :class="retrying ? 'animate-spin motion-reduce:animate-none' : ''" aria-hidden="true" />
+            {{ t('bookMetadataFetch.report.retryAllFailed') }}
+          </Button>
+        </div>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
 </template>

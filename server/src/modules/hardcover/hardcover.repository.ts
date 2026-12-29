@@ -13,6 +13,7 @@ import { HARDCOVER_EXTERNAL_PROVIDER } from './hardcover-read-selection';
 type Db = NodePgDatabase<typeof schema>;
 
 const READING_ATTEMPT_EXTERNAL_CONSTRAINT = 'reading_attempts_external_uidx';
+const HARDCOVER_CLIENT_LABEL = 'Hardcover';
 
 export type HardcoverLinkOutcome = 'linked' | 'conflict';
 
@@ -309,7 +310,7 @@ export class HardcoverRepository {
         status: includeUnread ? sql<string>`coalesce(${schema.userBookStatus.status}, 'unread')` : schema.userBookStatus.status,
         startedAt: schema.userBookStatus.startedAt,
         finishedAt: schema.userBookStatus.finishedAt,
-        rating: schema.userBookRatings.rating,
+        rating: sql<number | null>`coalesce(${schema.userBookRatings.ratingExact}, ${schema.userBookRatings.rating})`,
         readingProgress: maxProgressSq.maxProgress,
         audioProgress: schema.audiobookProgress.percentage,
         attemptsUpdatedAt: attemptsSq.updatedAt,
@@ -523,6 +524,7 @@ export class HardcoverRepository {
         koboLocationValue: null,
         koboContentSourceProgressPercent: null,
         koreaderProgress: null,
+        savedFrom: HARDCOVER_CLIENT_LABEL,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -538,6 +540,7 @@ export class HardcoverRepository {
           koboLocationValue: null,
           koboContentSourceProgressPercent: null,
           koreaderProgress: null,
+          savedFrom: HARDCOVER_CLIENT_LABEL,
           updatedAt: now,
         },
       })

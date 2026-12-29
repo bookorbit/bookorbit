@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { ReadingHistoryItem, ReadingHistoryMarks } from '@bookorbit/types'
+import type { ReadingHistoryItem, ReadingHistoryMarks, SaveCawpileRequest } from '@bookorbit/types'
 import HistoryMonthHeader from './HistoryMonthHeader.vue'
 import HistoryReadRow from './HistoryReadRow.vue'
 import type { ReadingHistoryAnchor, ReadingHistoryRow } from '../composables/useReadingHistoryList'
@@ -14,6 +14,7 @@ const props = defineProps<{
   openId: number | null
   marksFor: (attemptId: number) => MarksState
   ratingBusyId: number | null
+  persistCawpile?: (attemptId: number, request: SaveCawpileRequest | null) => Promise<boolean>
 }>()
 
 const emit = defineEmits<{
@@ -168,6 +169,7 @@ defineExpose({ scrollToMonth, topAnchor, scrollToAnchor })
           :open="openId === entry.item.id"
           :marks="marksFor(entry.item.id)"
           :rating-busy="ratingBusyId === entry.item.id"
+          :persist-cawpile="persistCawpile"
           class="border-t border-border/50"
           @toggle="handleToggle"
           @load-marks="handleLoadMarks"

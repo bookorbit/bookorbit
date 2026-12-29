@@ -42,6 +42,7 @@ describe('RequestAutomationSettingsService.get', () => {
       [KEYS.AUTO_GRAB_MIN_SCORE]: '90',
       [KEYS.AUTO_RETRY_ENABLED]: 'false',
       [KEYS.MAX_AUTO_GRAB_ATTEMPTS]: '2',
+      [KEYS.HOLD_FOR_NARRATOR]: 'true',
       [KEYS.VERIFICATION_ENABLED]: 'false',
       [KEYS.VERIFICATION_THRESHOLD]: '85',
       [KEYS.IMPORT_FORMATS]: 'preferred',
@@ -55,6 +56,7 @@ describe('RequestAutomationSettingsService.get', () => {
       autoGrabMinScore: 90,
       autoRetryEnabled: false,
       maxAutoGrabAttempts: 2,
+      holdForNarrator: true,
       autoSearchEnabled: true,
       autoSearchIntervalHours: 12,
       autoSearchMaxAgeDays: 90,
@@ -189,6 +191,43 @@ describe('RequestAutomationSettingsService destinations', () => {
 
     expect(appSettings.setValue).toHaveBeenCalledWith(bookRequestDefaultLibraryKey('audiobook'), '');
     expect(appSettings.setValue).toHaveBeenCalledWith(bookRequestDefaultFolderKey('audiobook'), '');
+  });
+});
+
+describe('RequestAutomationSettingsService.defaultFolderIn', () => {
+  const stored = { [bookRequestDefaultLibraryKey('ebook')]: '4', [bookRequestDefaultFolderKey('ebook')]: '12' };
+
+  it('names the default folder for the library the default points at', async () => {
+    const { service } = makeService(stored);
+
+    await expect(service.defaultFolderIn('ebook', 4)).resolves.toBe(12);
+  });
+
+  it('has no opinion about any other library', async () => {
+    const { service } = makeService(stored);
+
+    await expect(service.defaultFolderIn('ebook', 5)).resolves.toBeNull();
+  });
+
+  it('reads the medium it was asked about, not another one', async () => {
+    const { service } = makeService(stored);
+
+    await expect(service.defaultFolderIn('audiobook', 4)).resolves.toBeNull();
+  });
+
+  it('has no opinion when the medium has no default', async () => {
+    const { service } = makeService();
+
+    await expect(service.defaultFolderIn('ebook', 4)).resolves.toBeNull();
+  });
+
+  it('names the first folder when the stored folder is gone, as the resolved destination does', async () => {
+    const { service } = makeService(stored, {
+      folderBelongsToLibrary: vi.fn().mockResolvedValue(false),
+      findFirstFolderId: vi.fn().mockResolvedValue(9),
+    });
+
+    await expect(service.defaultFolderIn('ebook', 4)).resolves.toBe(9);
   });
 });
 

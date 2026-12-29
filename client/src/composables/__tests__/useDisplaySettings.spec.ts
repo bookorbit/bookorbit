@@ -267,3 +267,19 @@ describe('useDisplaySettings preferences helpers', () => {
     localStorage.clear()
   })
 })
+
+describe('the story guide card overlay', () => {
+  it('is a known overlay a person can turn on, and survives being saved and read back', () => {
+    expect(sanitizeDisplayPreferences({ cardOverlays: ['rating', 'story-guide', 'story-guide'] })).toEqual({
+      cardOverlays: ['rating', 'story-guide'],
+    })
+  })
+
+  it('is not on by default, so no library changes until someone turns it on', async () => {
+    vi.resetModules()
+    localStorage.clear()
+    const fresh = (await import('../useDisplaySettings')).useDisplaySettings()
+    expect(fresh.cardOverlays.value).not.toContain('story-guide')
+    expect(fresh.cardOverlays.value).toContain('rating')
+  })
+})

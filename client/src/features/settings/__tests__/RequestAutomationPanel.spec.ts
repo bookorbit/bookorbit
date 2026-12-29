@@ -271,6 +271,18 @@ describe('RequestAutomationPanel', () => {
     expect(lastBody()).toEqual({ verificationEnabled: false })
   })
 
+  it('sends the narrator hold on its own, and only offers it while unattended grabbing is on', async () => {
+    const hold = (wrapper: ReturnType<typeof mount>) => wrapper.find('[role="switch"][aria-label="Hold audiobooks with several narrators"]')
+    expect(hold(await mountPanel()).exists()).toBe(false)
+
+    const wrapper = await mountPanel(settings({ autoGrabEnabled: true }))
+    expect(hold(wrapper).attributes('aria-checked')).toBe('false')
+    await hold(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(lastBody()).toEqual({ holdForNarrator: true })
+  })
+
   it('adopts whatever the server reports back rather than what was typed', async () => {
     const wrapper = await mountPanel(settings({ autoGrabEnabled: true }))
     apiMock.mockResolvedValue(response(settings({ autoGrabEnabled: true, verificationThreshold: 85 })))

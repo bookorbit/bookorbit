@@ -17,7 +17,8 @@ vi.mock('../useFoliateAnnotations', () => ({
   }),
 }))
 
-vi.mock('../useFoliateSelection', () => ({
+vi.mock('../useFoliateSelection', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../useFoliateSelection')>()),
   useFoliateSelection: () => ({
     setHandler: vi.fn<() => void>(),
     setInteractionStartHandler: vi.fn<() => void>(),
@@ -46,6 +47,7 @@ vi.mock('../../lib/book-alignment', () => alignmentMock)
 
 import { api, getAccessToken } from '@/lib/api'
 import { useFoliate } from '../useFoliate'
+import type { SelectionDetail } from '../useFoliateSelection'
 
 describe('useFoliate.open', () => {
   let container: HTMLDivElement
@@ -116,6 +118,33 @@ describe('useFoliate.open', () => {
 
     expect(mockGoTo).toHaveBeenCalledWith('epubcfi(/6/2!)')
     expect(mockGoToFraction).not.toHaveBeenCalled()
+  })
+
+  it('tells whether a place is on the page, and does not mistake another chapter for this one', async () => {
+    const foliate = useFoliate(() => container)
+    expect(foliate.isShowing('any')).toBe(false)
+    await foliate.open(1, 1, 'epub', 'epubcfi(/6/2!)', undefined)
+
+    const text = document.createTextNode('One page. Another page.')
+    container.append(text)
+    const rangeFrom = (from: number, to: number) => {
+      const range = document.createRange()
+      range.setStart(text, from)
+      range.setEnd(text, to)
+      return range
+    }
+    Object.assign(viewEl!, {
+      lastLocation: { range: rangeFrom(0, 9) },
+      resolveCFI: (cfi: string) => {
+        const [index, offset] = cfi.split(':').map(Number)
+        return { index, anchor: () => rangeFrom(offset!, offset! + 1) }
+      },
+    })
+    Object.assign((viewEl as unknown as { renderer: object }).renderer, { getContents: () => [{ index: 3, doc: document }] })
+
+    expect(foliate.isShowing('3:4')).toBe(true)
+    expect(foliate.isShowing('3:12')).toBe(false)
+    expect(foliate.isShowing('4:4')).toBe(false)
   })
 
   it('passes the authenticated api fetcher to the streaming book loader', async () => {
@@ -219,6 +248,18 @@ describe('useFoliate.open', () => {
     const detail = { data: 'body { font-size: medium }' }
     book.transformTarget.dispatchEvent(new CustomEvent('css', { detail }))
     expect(detail.data).toBe('body { font-size: medium }')
+  })
+
+  it.each(['reflowable', 'pre-paginated'])('adds px to unitless publisher lengths in a %s EPUB', async (layout) => {
+    const book = { type: 'book', rendition: { layout }, transformTarget: new EventTarget() }
+    ;(window as unknown as { makeStreamingBook: ReturnType<typeof vi.fn> }).makeStreamingBook.mockResolvedValueOnce(book)
+    const foliate = useFoliate(() => container)
+
+    await foliate.open(1, 2, 'epub', null, undefined)
+
+    const detail = { data: '.page { width: 600; height: 770 }' }
+    book.transformTarget.dispatchEvent(new CustomEvent('css', { detail }))
+    expect(detail.data).toBe('.page { width: 600px; height: 770px }')
   })
 
   it('marks the book alignment in each loaded chapter of a reflowable EPUB', async () => {
@@ -353,14 +394,15 @@ describe('useFoliate.open', () => {
 
   it('suppresses tap navigation when an annotation is shown', async () => {
     const foliate = useFoliate(() => container)
-    const onAnnotationClick = vi.fn<(cfi: string, popupPosition: { x: number; y: number; showBelow: boolean }) => void>()
+    const onAnnotationClick = vi.fn<(cfi: string, getAnchor: SelectionDetail['getAnchor']) => void>()
     foliate.setAnnotationClickHandler(onAnnotationClick)
 
     await foliate.open(1, 1, 'epub', null, undefined)
     viewEl?.dispatchEvent(new CustomEvent('show-annotation', { detail: { value: 'epubcfi(/6/4)' } }))
 
     expect(inputMock.suppressNextTapNavigation).toHaveBeenCalledTimes(1)
-    expect(onAnnotationClick).toHaveBeenCalledWith('epubcfi(/6/4)', expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }))
+    expect(onAnnotationClick).toHaveBeenCalledWith('epubcfi(/6/4)', expect.any(Function))
+    expect(onAnnotationClick.mock.calls[0]?.[1]()).toEqual({ x: window.innerWidth / 2, top: 0, bottom: 100 })
     expect(inputMock.suppressNextTapNavigation.mock.invocationCallOrder[0]!).toBeLessThan(onAnnotationClick.mock.invocationCallOrder[0]!)
   })
 

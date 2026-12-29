@@ -25,7 +25,7 @@ import {
   type SmartScope,
   type SortSpec,
 } from '@bookorbit/types'
-import { isRuleComplete, NO_VALUE_OPERATORS } from '@/features/book/lib/filter-fields'
+import { cawpileValueCheck, isRuleComplete, NO_VALUE_OPERATORS } from '@/features/book/lib/filter-fields'
 import { resolveLucideIconFile } from '@/lib/lucide-icons'
 
 export const MAX_TEMPLATE_BYTES = 128 * 1024
@@ -117,6 +117,8 @@ function parseRule(node: Record<string, unknown>, customFields: readonly CustomF
 
   if ((field === 'library' || field === 'collection') && !isNameList(rule.value)) return invalid()
   if (reference && Array.isArray(rule.value)) return invalid()
+  const cawpileCheck = cawpileValueCheck(field)
+  if (cawpileCheck && (!cawpileCheck(rule.value) || (rule.valueTo !== undefined && !cawpileCheck(rule.valueTo)))) return invalid()
   if (!isRuleComplete(rule)) return invalid()
   return rule
 }

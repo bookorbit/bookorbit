@@ -17,7 +17,7 @@ export const MAX_TITLE_LENGTH = 120;
 export const MAX_BODY_LENGTH = 400;
 
 /** Max concurrent media content-type probes, so a media-heavy page doesn't fan out unbounded. */
-export const MEDIA_PROBE_CONCURRENCY = 6;
+export const MEDIA_PROBE_CONCURRENCY = 12;
 
 /** Cap the in-memory caches so repeated paging or media-heavy bodies can't grow memory unbounded. */
 export const PAGE_CACHE_MAX = 10;

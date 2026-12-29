@@ -16,6 +16,10 @@ vi.mock('@/lib/api', () => ({
   api: mockState.api,
 }))
 
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: { value: false } }),
+}))
+
 const SHARING_SWITCH = 'button[aria-label="Visible to all users"]'
 const KOBO_SWITCH = 'button[aria-label="Sync to Kobo"]'
 const TALL_SHAPE = 'input[name="smart-scope-grid-shape"][value="2/3"]'

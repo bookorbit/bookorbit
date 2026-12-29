@@ -1,7 +1,7 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { defineComponent, reactive, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BookDockFile, Library, MetadataCandidate } from '@bookorbit/types'
+import type { BookDockFile, BookDockMetadata, Library, MetadataCandidate } from '@bookorbit/types'
 import { i18n } from '@/i18n'
 import ChipInput from '@/components/ui/ChipInput.vue'
 import InputWithSuggestions from '@/components/ui/InputWithSuggestions.vue'
@@ -372,6 +372,24 @@ describe('BookDockFileSheet', () => {
     await wrapper.setProps({ file: { ...pending, status: 'ready', embeddedMetadata } })
     workspace.vm.$emit('apply', { formPatch: {}, coverUrl: 'https://covers.example/dune.jpg' })
     expect(mocks.saveMetadata).toHaveBeenCalledWith(1, expect.objectContaining({ ...embeddedMetadata, coverUrl: 'https://covers.example/dune.jpg' }))
+  })
+
+  it('replaces an external ID and its link together, including when the next match has no link', async () => {
+    const wrapper = mountSheet(makeFile())
+    const apply = async (formPatch: object) => {
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text().trim() === 'Search')!
+        .trigger('click')
+      wrapper.getComponent(WorkspaceStub).vm.$emit('apply', { formPatch })
+      await flushPromises()
+      return mocks.saveMetadata.mock.lastCall?.[1] as BookDockMetadata
+    }
+    const first = { externalProviderIds: { douban: '42' }, externalProviderLinks: { douban: 'https://example.test/42' } }
+    expect(await apply(first)).toMatchObject(first)
+    const next = await apply({ externalProviderIds: { douban: '43' } })
+    expect(next.externalProviderIds).toEqual({ douban: '43' })
+    expect(next.externalProviderLinks?.douban).toBeUndefined()
   })
 
   it('persists every metadata field emitted by the search diff', async () => {

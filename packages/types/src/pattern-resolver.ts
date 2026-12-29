@@ -2,6 +2,8 @@ export const DEFAULT_UPLOAD_PATTERN_BOOK_PER_FILE =
   "<{authors:first}|Unknown Author>/<{series}/><{seriesIndex}. ><{title}|{originalFilename}>< ({year})>";
 export const DEFAULT_UPLOAD_PATTERN_BOOK_PER_FOLDER =
   "<{authors:first}|Unknown Author>/<{series}/><{seriesIndex}. ><{title}|{originalFilename}>< ({year})>/<{seriesIndex}. ><{title}|{originalFilename}>< ({year})>";
+/** For a library of magazines: an issue keeps the name that says which one it is, in a folder per magazine. */
+export const DEFAULT_UPLOAD_PATTERN_MAGAZINES = "<{series}/>{originalFilename}";
 export const DEFAULT_DOWNLOAD_PATTERN = "{originalFilename}";
 export const DEFAULT_KOREADER_DEVICE_PATTERN = "<Series/{series}/|Standalone/{authors:first} - |Standalone/><{seriesIndex:fixed2} - >{title}";
 
@@ -32,8 +34,10 @@ export const PATTERN_TOKENS = [
   { token: "firstPublishedYear", description: "Year the work was first published" },
   { token: "series", description: "Series name" },
   { token: "seriesIndex", description: "Series index (zero-padded)" },
+  { token: "volume", description: "Volume of a chapter or issue (zero-padded)" },
   { token: "series[1]", description: "Second series name ([0] is the primary series)" },
   { token: "seriesIndex[1]", description: "Book number in the second series ([2] selects the third)" },
+  { token: "volume[1]", description: "Volume of a chapter or issue in the second series" },
   { token: "publisher", description: "Publisher" },
   { token: "isbn", description: "ISBN-13" },
   { token: "language", description: "Language" },
@@ -122,6 +126,7 @@ export function applyModifier(value: string, modifier: string, fieldName: string
 function patternValue(values: Record<string, string>, field: string): string {
   if (field === "series[0]") return values.series ?? "";
   if (field === "seriesIndex[0]") return values.seriesIndex ?? "";
+  if (field === "volume[0]") return values.volume ?? "";
   const value = Object.hasOwn(values, field) ? (values[field] ?? "") : "";
   // Each additional membership supplies one name, even when portable filename sanitization is off.
   if (field.startsWith("series[")) {

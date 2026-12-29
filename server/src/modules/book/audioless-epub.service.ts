@@ -4,7 +4,7 @@ import type { ConfigType } from '@nestjs/config';
 import { ZipArchive } from 'archiver';
 import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 import { Transform } from 'stream';
-import { readEpubEntry, validateEpubEntries } from './epub-delivery-validation';
+import { isNarrationEntry, readEpubEntry, validateEpubEntries } from './epub-delivery-validation';
 import * as unzipper from 'unzipper';
 
 import { audiolessEpubConfig } from '../../config/config';
@@ -192,8 +192,9 @@ async function readRootfilePath(zip: unzipper.CentralDirectory, maxMetadataBytes
 /**
  * Rebuilds a read-along EPUB without its narration audio, keeping the sentence anchors that
  * KOReader needs to report a fragment-accurate position. Audio is identified by manifest
- * media-type, so an EPUB that also plays audio from its own XHTML (rather than through a media
- * overlay) is left with dangling references; Storyteller output never does this.
+ * media-type, plus any audio or SMIL entry the manifest never mentions, so an EPUB that also plays
+ * audio from its own XHTML (rather than through a media overlay) is left with dangling references;
+ * Storyteller output never does this.
  */
 @Injectable()
 export class AudiolessEpubService {
@@ -245,7 +246,7 @@ export class AudiolessEpubService {
 
     const opfXml = (await readBoundedEntry(opfEntry, this.config.maxMetadataBytes, 'OPF')).toString('utf-8');
     const parsedOpf = opfParser.parse(opfXml) as OrderedNode[];
-    const removeEntryPaths = await this.collectMediaOverlayEntryPaths(epubPath, opfPath, parsedOpf);
+    const removeEntryPaths = await this.collectMediaOverlayEntryPaths(epubPath, opfPath, parsedOpf, zip.files);
     this.assertOutputWithinLimit(zip.files, removeEntryPaths);
     const patchedOpf = this.stripMediaOverlayFromOpf(parsedOpf, opfPath, removeEntryPaths);
 
@@ -303,8 +304,14 @@ export class AudiolessEpubService {
     return { archive, removedEntries, sanitizedEntries };
   }
 
-  private async collectMediaOverlayEntryPaths(epubPath: string, opfPath: string, parsedOpf: OrderedNode[]): Promise<Set<string>> {
+  private async collectMediaOverlayEntryPaths(
+    epubPath: string,
+    opfPath: string,
+    parsedOpf: OrderedNode[],
+    files: unzipper.File[],
+  ): Promise<Set<string>> {
     const result = new Set<string>();
+    const declared = new Set<string>();
     const opfDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
     let declaresAudio = false;
 
@@ -313,10 +320,19 @@ export class AudiolessEpubService {
       const mediaType = attr(attrs, '@_media-type');
       const href = attr(attrs, '@_href');
       if (!href) continue;
+      const key = removalKey(resolveEpubHref(href, opfDir).split('#')[0]);
+      declared.add(key);
       if (isAudioMediaType(mediaType) || isSmilMediaType(mediaType)) {
         if (isAudioMediaType(mediaType)) declaresAudio = true;
-        result.add(removalKey(resolveEpubHref(href, opfDir).split('#')[0]));
+        result.add(key);
       }
+    }
+
+    // A producer can pack audiobook tracks it never aligned (an intro, an interview) without a
+    // manifest item. No reader plays them, but they would ship as bytes and count as retained text.
+    for (const file of files) {
+      const key = removalKey(file.path);
+      if (isNarrationEntry(key) && !declared.has(key)) result.add(key);
     }
 
     // EPUB 3 requires every resource to appear in the manifest, so the scan above is normally

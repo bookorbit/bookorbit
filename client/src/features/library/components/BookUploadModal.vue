@@ -12,8 +12,10 @@ import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { SUPPORTED_FORMATS, SUPPORTED_FORMATS_ACCEPT, useBookUpload, type FileUploadStatus } from '../composables/useBookUpload'
 import { emitLibraryUploadCompleted } from '../composables/useLibraryUploadEvents'
 import { useBookDestination } from '../composables/useBookDestination'
+import { useLibraryPermissions } from '../composables/useLibraryPermissions'
 import BookDestinationFields from './BookDestinationFields.vue'
 import { formatBytes } from '@/lib/formatting'
+import { droppedBookFiles, pickedBookFiles, uploadableSize } from '@/lib/packaged-epub'
 const props = defineProps<{
   libraryId?: number
 }>()
@@ -25,7 +27,11 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const { t } = useI18n()
-const destination = useBookDestination({ libraryId: props.libraryId })
+const { hasLibraryPermission } = useLibraryPermissions()
+const destination = useBookDestination({
+  libraryId: props.libraryId,
+  filterLibrary: (library) => hasLibraryPermission(Permission.LibraryUpload, library.id, 'editor'),
+})
 const { libraryId: selectedLibraryId, folderId: selectedFolderId, selectedLibrary, hasDestination, fetchLibraries } = destination
 const { maxUploadSizeMb } = useAppInfo()
 
@@ -95,7 +101,9 @@ const headerTitle = computed(() => {
 
 const fileSummary = computed(() => {
   if (!hasFiles.value) return null
-  const totalBytes = files.value.reduce((sum, f) => sum + f.file.size, 0)
+  const sizes = files.value.map(uploadableSize)
+  // An EPUB folder has no size until it is packed, and a total without it would be wrong.
+  const totalBytes = sizes.includes(null) ? null : sizes.reduce<number>((sum, size) => sum + (size ?? 0), 0)
   const byFormat: Record<string, number> = {}
   for (const f of files.value) {
     const ext = f.file.name.split('.').pop()?.toUpperCase() ?? '?'
@@ -144,7 +152,7 @@ function onDragLeave() {
 function onDrop(e: DragEvent) {
   e.preventDefault()
   isDragging.value = false
-  const dropped = Array.from(e.dataTransfer?.files ?? [])
+  const dropped = droppedBookFiles(e.dataTransfer)
   if (dropped.length > 0) addFiles(dropped)
 }
 
@@ -154,7 +162,7 @@ function openFilePicker() {
 
 function onFileInputChange(e: Event) {
   const input = e.target as HTMLInputElement
-  const picked = Array.from(input.files ?? [])
+  const picked = pickedBookFiles(input.files ?? [])
   if (picked.length > 0) addFiles(picked)
   input.value = ''
 }
@@ -327,8 +335,10 @@ function formatPillClass(filename: string): string {
             <div v-if="fileSummary" class="flex items-center gap-1.5 flex-wrap text-xs text-muted-foreground">
               <span class="font-medium text-foreground tabular-nums">{{ t('library.upload.fileCount', { count: fileSummary.total }) }}</span>
               <span>·</span>
-              <span>{{ formatBytes(fileSummary.totalBytes) }}</span>
-              <span>·</span>
+              <template v-if="fileSummary.totalBytes !== null">
+                <span>{{ formatBytes(fileSummary.totalBytes) }}</span>
+                <span>·</span>
+              </template>
               <span>{{ fileSummary.formatParts.join(', ') }}</span>
               <div class="flex-1" />
               <button v-if="!isUploading" class="hover:text-foreground transition-colors" @click="reset">{{ t('library.upload.clearAll') }}</button>
@@ -353,7 +363,9 @@ function formatPillClass(filename: string): string {
                 <div class="flex-1 min-w-0">
                   <p class="text-xs font-medium text-foreground truncate">{{ item.file.name }}</p>
                   <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                    <span class="text-[11px] text-muted-foreground">{{ formatBytes(item.file.size) }}</span>
+                    <span v-if="uploadableSize(item) !== null" class="text-[11px] text-muted-foreground">{{
+                      formatBytes(uploadableSize(item)!)
+                    }}</span>
                     <span class="text-[10px] font-semibold px-1.5 py-px rounded-xs uppercase tracking-wide" :class="formatPillClass(item.file.name)">
                       {{ getFormat(item.file.name) }}
                     </span>

@@ -100,7 +100,7 @@ async function fetchProvider(request: AiHttpRequest, options: AiHttpOptions): Pr
     response = await safeFetch(
       request.url,
       { method: request.method, headers: request.headers, body: request.body, redirect: 'manual', signal },
-      { allowPrivate: true, blockLinkLocal: true, pinResolvedAddress: true, profile: options.networkProfile },
+      { allowPrivate: true, blockLinkLocal: true, pinResolvedAddress: true, profile: options.networkProfile, responseTimeoutMs: options.timeoutMs },
     );
   } catch (err) {
     throw classify(err, options.signal);
@@ -157,7 +157,9 @@ function classify(err: unknown, jobSignal?: AbortSignal): AiNetworkError {
   }
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return new AiNetworkError('unreachable', 'The host name could not be found');
   if (code === 'ECONNREFUSED') return new AiNetworkError('unreachable', 'Nothing is listening at this address and port');
-  if (code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT') return new AiNetworkError('timeout', 'The provider did not answer in time');
+  if (code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'UND_ERR_HEADERS_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT' || code === 'ETIMEDOUT') {
+    return new AiNetworkError('timeout', 'The provider did not answer in time');
+  }
   const message = chain.find((entry): entry is Error => entry instanceof Error)?.message ?? String(err);
   return new AiNetworkError('unreachable', message);
 }

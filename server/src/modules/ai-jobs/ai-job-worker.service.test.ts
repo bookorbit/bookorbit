@@ -4,6 +4,7 @@ import { AI_JOB_CHANGED, AiJobChanges, type AiJobChangeKind } from './ai-job-cha
 import type { AiArtifactValues, AiRunOutcome, AiStepTiming } from './ai-job-runner.service';
 import { AiJobWorker } from './ai-job-worker.service';
 import { AI_JOBS_LEASE_MS, AI_JOBS_RENEW_MS } from './ai-jobs.constants';
+import { hoursAround } from './testing/allowed-hours';
 import { createRunnerHarness } from './testing/in-memory-ai-jobs';
 
 const ARTIFACT = { format: 2, coverage: 0.95 } as unknown as AiArtifactValues;
@@ -31,6 +32,7 @@ function makeWorker(
     renewLease: vi.fn(() => Promise.resolve(true)),
     complete: vi.fn((id: string) => Promise.resolve({ id, status: 'completed' } as AiJobRow)),
     pause: vi.fn((id: string) => Promise.resolve({ id, status: 'paused' } as AiJobRow)),
+    requeue: vi.fn((id: string) => Promise.resolve({ id, status: 'queued' } as AiJobRow)),
     fail: vi.fn((id: string, _owner: string, reason: string) => Promise.resolve({ id, status: 'failed', reason } as AiJobRow)),
   };
   const runner = {
@@ -171,15 +173,91 @@ describe('AiJobWorker', () => {
     expect(w.notifier.notify).toHaveBeenCalledTimes(1);
   });
 
+  describe('with allowed hours', () => {
+    it('claims nothing outside them, and looks again only after the idle wait', async () => {
+      vi.useFakeTimers();
+      const w = makeWorker();
+      w.queue.push(w.h.job());
+      w.h.portsState.settings.allowedHours = hoursAround(60, 120);
+
+      await w.worker.tick();
+      await w.worker.tick();
+      expect(w.jobs.hasDueJob).toHaveBeenCalledOnce();
+      expect(w.jobs.claimNext).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(61 * 60_000);
+      await w.worker.tick();
+      await w.worker.idle();
+      expect(w.runner.run).toHaveBeenCalledOnce();
+    });
+
+    it('claims as usual inside them', async () => {
+      const w = makeWorker();
+      w.queue.push(w.h.job());
+      w.h.portsState.settings.allowedHours = hoursAround(-60, 60);
+      await w.worker.tick();
+      await w.worker.idle();
+      expect(w.runner.run).toHaveBeenCalledOnce();
+    });
+
+    it('starts a waiting job at the next tick once woken for changed hours', async () => {
+      const w = makeWorker();
+      w.queue.push(w.h.job());
+      w.h.portsState.settings.allowedHours = hoursAround(60, 120);
+      await w.worker.tick();
+
+      w.h.portsState.settings.allowedHours = null;
+      await w.worker.tick();
+      expect(w.runner.run).not.toHaveBeenCalled();
+      w.worker.wake();
+      await w.worker.tick();
+      await w.worker.idle();
+      expect(w.runner.run).toHaveBeenCalledOnce();
+    });
+
+    it('puts a job they ended back in the queue, keeping its reservation and telling nobody', async () => {
+      const w = makeWorker({ kind: 'outside-hours' });
+      const row = w.h.job();
+      w.queue.push(row);
+      await w.worker.tick();
+      await w.worker.idle();
+      expect(w.jobs.requeue).toHaveBeenCalledWith(row.id, w.jobs.claimNext.mock.calls[0]![1]);
+      expect(w.activity.record).toHaveBeenCalledWith(row.id, 'info', null, 'outside_hours');
+      expect(w.release).not.toHaveBeenCalled();
+      expect(w.notifier.notify).not.toHaveBeenCalled();
+    });
+
+    it('records nothing when the job left this owner first', async () => {
+      const w = makeWorker({ kind: 'outside-hours' });
+      w.jobs.requeue.mockResolvedValueOnce(null as never);
+      w.queue.push(w.h.job());
+      await w.worker.tick();
+      await w.worker.idle();
+      expect(w.activity.record).not.toHaveBeenCalledWith(expect.anything(), 'info', null, 'outside_hours');
+    });
+  });
+
   it('pauses without notifying', async () => {
     const w = makeWorker({ kind: 'paused', reason: 'budget', detail: null });
     const row = w.h.job();
     w.queue.push(row);
     await w.worker.tick();
     await w.worker.idle();
-    expect(w.jobs.pause).toHaveBeenCalledWith(row.id, expect.any(String), 'budget');
+    expect(w.jobs.pause).toHaveBeenCalledWith(row.id, expect.any(String), 'budget', { stalled: undefined });
     expect(w.activity.record).toHaveBeenCalledWith(row.id, 'warn', null, 'paused', { reason: 'budget' });
     expect(w.release).not.toHaveBeenCalled();
+    expect(w.notifier.notify).not.toHaveBeenCalled();
+  });
+
+  it('counts a stalled run toward the limit and logs how many in a row', async () => {
+    const w = makeWorker({ kind: 'paused', reason: 'provider-down', detail: 'The provider did not answer in time', stalled: true });
+    const row = w.h.job();
+    w.jobs.pause.mockResolvedValueOnce({ id: row.id, status: 'paused', stalledRuns: 2 } as AiJobRow);
+    w.queue.push(row);
+    await w.worker.tick();
+    await w.worker.idle();
+    expect(w.jobs.pause).toHaveBeenCalledWith(row.id, expect.any(String), 'provider-down', { stalled: true });
+    expect(w.activity.record).toHaveBeenCalledWith(row.id, 'warn', null, 'paused', { reason: 'provider-down', stalledRuns: 2 });
     expect(w.notifier.notify).not.toHaveBeenCalled();
   });
 
