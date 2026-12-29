@@ -5,6 +5,8 @@ import { BookModule } from '../book/book.module';
 import { LibraryModule } from '../library/library.module';
 import { NotificationModule } from '../notification/notification.module';
 import { EmailAdminLogController } from './email-admin-log.controller';
+import { EmailChannelAdapter } from './email-channel.adapter';
+import { EmailChannelController } from './email-channel.controller';
 import { EmailBookAccessService } from './email-book-access.service';
 import { EmailBookReadRepository } from './email-book-read.repository';
 import { EmailEncryptionService } from './email-encryption.service';
@@ -46,6 +48,7 @@ import { SystemMailService } from './system-mail.service';
     EmailSendController,
     EmailSendLogController,
     EmailAdminLogController,
+    EmailChannelController,
   ],
   providers: [
     EmailBookReadRepository,
@@ -70,6 +73,7 @@ import { SystemMailService } from './system-mail.service';
     EmailSendLogService,
     EmailSendOrchestrator,
     SystemMailService,
+    EmailChannelAdapter,
   ],
   exports: [EmailSendOrchestrator, EmailTransportService, EmailEncryptionService, SystemMailService],
 })

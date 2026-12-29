@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DB } from '../../../db/db.module';
 import * as schema from '../../../db/schema';
@@ -17,8 +17,8 @@ export class OidcSessionRepository {
         .where(
           and(
             eq(schema.oidcSessions.oidcIssuer, issuer),
+            // Also one that ran out: alerts may still go to its browser.
             eq(schema.oidcSessions.revoked, false),
-            gt(schema.oidcSessions.expiresAt, now),
             'sid' in selector ? eq(schema.oidcSessions.oidcSessionId, selector.sid) : eq(schema.oidcSessions.oidcSubject, selector.subject),
           ),
         );

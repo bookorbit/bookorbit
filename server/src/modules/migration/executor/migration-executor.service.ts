@@ -125,6 +125,7 @@ export class MigrationExecutorService {
             message: `Matched ${planned.plan.matchedBooks.length} books, ${planned.plan.unresolvedBooks.length} unresolved`,
             scope: { kind: 'user', userId: run.triggeredByUserId },
             meta: { runId, matchedBooks: planned.plan.matchedBooks.length, unresolvedBooks: planned.plan.unresolvedBooks.length },
+            facts: { matched: planned.plan.matchedBooks.length, unresolved: planned.plan.unresolvedBooks.length },
           })
           .catch(() => {});
       }

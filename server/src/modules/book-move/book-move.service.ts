@@ -766,6 +766,7 @@ export class BookMoveService implements OnApplicationBootstrap {
         message: `${movedCount} moved to ${target.libraryName}, ${failed} failed`,
         scope: { kind: 'user', userId },
         meta: { targetLibraryId: target.libraryId, targetLibraryName: target.libraryName, moved: movedCount, failed },
+        facts: { moved: true, library: { id: target.libraryId, name: target.libraryName }, succeeded: movedCount, failed },
       })
       .catch(() => {});
   }

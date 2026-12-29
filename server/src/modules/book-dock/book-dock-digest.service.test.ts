@@ -44,6 +44,7 @@ describe('BookDockDigestService', () => {
       actionUrl: '/book-dock',
       scope: { kind: 'permission', permission: Permission.ManageBookDock },
       meta: { dockId: 11, libraryId: 4, libraryName: 'Fiction', filed: 3, held: 1 },
+      facts: { library: { id: 4, name: 'Fiction' }, filed: 3, held: 1 },
     });
   });
 
@@ -60,6 +61,7 @@ describe('BookDockDigestService', () => {
       message: `"${row.fileName}" was added to your library`,
       scope: { kind: 'user', userId: 5 },
       meta: { fileId: row.id, bookId: 77, fileName: row.fileName },
+      facts: { library: { id: 4, name: 'Fiction' }, filed: 1, held: 0 },
     });
   });
 
@@ -77,6 +79,7 @@ describe('BookDockDigestService', () => {
         title: 'Library Dock: Unsorted',
         message: '2 books filed.',
         meta: { dockId: null, libraryId: null, libraryName: null, filed: 2, held: 0 },
+        facts: { library: null, filed: 2, held: 0 },
       }),
     );
     expect(notificationService.notify).toHaveBeenCalledWith(

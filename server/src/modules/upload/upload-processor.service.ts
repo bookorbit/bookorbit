@@ -21,6 +21,7 @@ import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 import { CoverSlotReconciler } from '../metadata/cover-slot-reconciler.service';
 import { MetadataService } from '../metadata/metadata.service';
 import type { FiledSeriesVolume } from '../metadata/regex/regex-metadata.service';
+import { NewBooksAnnouncer } from '../notification/channels/new-books-announcer.service';
 import { ScannerService } from '../scanner/scanner.service';
 import { METADATA_AUDIO_FORMATS } from '../metadata/metadata-extraction.service';
 import { computeFileHash } from '../scanner/lib/hash';
@@ -114,6 +115,7 @@ export class UploadProcessorService {
     @Optional() private readonly coverReconciler?: CoverSlotReconciler,
     @Optional() private readonly scanner?: ScannerService,
     @Optional() private readonly bookChanges?: BookChangesService,
+    @Optional() private readonly newBooks?: NewBooksAnnouncer,
   ) {}
 
   /**
@@ -202,6 +204,7 @@ export class UploadProcessorService {
       return upserted;
     });
     this.bookChanges?.notify({ bookIds: [result.bookId] });
+    if (result.createdBook) this.newBooks?.record(libraryId, [result.bookId]);
     return { bookId: result.bookId, created: result.createdBook };
   }
 
@@ -257,6 +260,7 @@ export class UploadProcessorService {
       return { bookIds, createdBookIds, attachedFileIds, replacedPrimaries };
     });
     this.bookChanges?.notify({ bookIds: records.bookIds });
+    this.newBooks?.record(libraryId, records.createdBookIds);
     return records;
   }
 

@@ -248,6 +248,13 @@
   --pattern-modifier: oklch(0.47 0.17 305);
   --pattern-optional: oklch(0.46 0.1 195);
   --pattern-fallback: oklch(0.48 0.13 68);
+
+  /* JSON that is shown or typed: names, values, and what is wrong. Tuned like the pattern hues,
+     also on the light wash of their own color that marks a variable. */
+  --code-name: oklch(0.48 0.15 245);
+  --code-value: oklch(0.44 0.12 160);
+  --code-fault: oklch(0.47 0.19 27);
+
   /* Release chips. Protocol is a fact about the release and keeps fixed hues; the source hues
      below are the operator's to assign. */
   --pill-torrent: oklch(0.52 0.2 295);
@@ -506,6 +513,9 @@
   --pattern-modifier: oklch(0.8 0.11 305);
   --pattern-optional: oklch(0.82 0.09 195);
   --pattern-fallback: oklch(0.82 0.12 75);
+  --code-name: oklch(0.72 0.14 245);
+  --code-value: oklch(0.75 0.13 160);
+  --code-fault: oklch(0.704 0.191 22.216);
   --pill-torrent: oklch(0.74 0.17 295);
   --pill-usenet: oklch(0.75 0.12 235);
   --pill-direct: oklch(0.78 0.11 195);

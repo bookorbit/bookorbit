@@ -943,6 +943,7 @@ describe('BulkRenameService', () => {
         expect.objectContaining({
           type: 'bulk_rename_completed',
           title: 'Bulk rename completed',
+          facts: { succeeded: 1, failed: 0 },
         }),
       );
     });

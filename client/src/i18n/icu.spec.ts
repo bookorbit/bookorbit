@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
-import type { Locale } from '@bookorbit/types'
+import { isIcuPluralMessage, type Locale } from '@bookorbit/types'
 import cs from '@/locales/cs.json'
 import da from '@/locales/da.json'
 import de from '@/locales/de.json'
@@ -26,7 +26,7 @@ import turkish from '@/locales/tr.json'
 import uk from '@/locales/uk.json'
 import zh from '@/locales/zh.json'
 import traditionalChinese from '@/locales/zh-Hant.json'
-import { compileIcuCatalog, icuCountValues, isIcuPluralMessage, splitIcuCount } from './icu'
+import { compileIcuCatalog, icuCountValues, splitIcuCount } from './icu'
 import { i18n as applicationI18n } from './index'
 
 afterEach(() => vi.restoreAllMocks())

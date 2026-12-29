@@ -426,6 +426,7 @@ export class BulkRenameService {
         message,
         scope: { kind: 'user', userId },
         meta: { libraryId, succeeded, failed },
+        facts: { succeeded, failed },
       })
       .catch(() => {});
   }

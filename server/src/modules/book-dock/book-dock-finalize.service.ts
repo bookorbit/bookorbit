@@ -586,6 +586,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
         message: `${succeeded} succeeded, ${failed} failed`,
         scope: { kind: 'user', userId },
         meta: { total: results.length, succeeded, failed },
+        facts: { succeeded, failed },
       })
       .catch(() => {});
 

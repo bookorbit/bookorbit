@@ -325,6 +325,7 @@ export class FileWriteService implements OnModuleDestroy {
               message: `Updated ${result.fieldsWritten.length} fields`,
               scope: { kind: 'user', userId },
               meta: { bookId, fieldsWritten: result.fieldsWritten },
+              facts: { bookId },
             })
             .catch(() => {});
         }
@@ -881,6 +882,7 @@ export class FileWriteService implements OnModuleDestroy {
         message: reason.slice(0, 200),
         scope: { kind: 'user', userId },
         meta: { bookId },
+        facts: { bookId },
       })
       .catch(() => {});
   }

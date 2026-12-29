@@ -185,8 +185,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: 'account/notifications',
             name: 'settings-notifications',
-            component: () => import('@/features/notifications/components/NotificationPreferences.vue'),
-            props: { embedded: true },
+            component: () => import('@/features/notification-channels/components/NotificationSettings.vue'),
             meta: {
               requiredPermission: Permission.NotificationAccess,
               forbiddenPermission: Permission.DemoRestricted,
@@ -547,6 +546,17 @@ export const routes: RouteRecordRaw[] = [
             component: () => import('@/features/settings/RequestsSettings.vue'),
             props: { embedded: true },
             meta: { maxWidth: 'max-w-5xl', title: () => t('titles.system.bookRadar') },
+          },
+          {
+            path: 'admin/notification-channels',
+            name: 'settings-admin-notification-channels',
+            component: () => import('@/features/notification-channels/components/NotificationChannelsSettings.vue'),
+            meta: {
+              maxWidth: 'max-w-[72rem]',
+              requiredPermission: Permission.ManageAppSettings,
+              permissionFallback: 'settings-account-profile',
+              title: () => t('titles.admin.notification-channels'),
+            },
           },
           {
             path: 'admin/audit-log',

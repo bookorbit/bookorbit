@@ -663,6 +663,7 @@ describe('FileWriteService', () => {
         message: 'post-write file state refresh failed',
         scope: { kind: 'user', userId: 3 },
         meta: { bookId: 5 },
+        facts: { bookId: 5 },
       }),
     );
   });

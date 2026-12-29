@@ -117,6 +117,14 @@ export const aiConfig = registerAs('ai', () => ({
   encryptionKey: process.env.AI_ENCRYPTION_KEY ?? '',
 }));
 
+/**
+ * Addresses, tokens and keys of notification channels. Optional: without it the server makes a key
+ * of its own and keeps it under the data folder.
+ */
+export const notificationConfig = registerAs('notification', () => ({
+  encryptionKey: process.env.NOTIFICATION_ENCRYPTION_KEY ?? '',
+}));
+
 /** How many bulk runs the server works through at once, across every account. */
 export const bulkRunsConfig = registerAs('bulkRuns', () => ({
   maxConcurrent: Number(process.env.BULK_RUNS_MAX_CONCURRENT ?? 3),

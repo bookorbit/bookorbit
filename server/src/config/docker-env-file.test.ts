@@ -47,6 +47,7 @@ describe('Docker file-backed environment values', () => {
     'JWT_SECRET',
     'MAGIC_LINK_TURNSTILE_SECRET_KEY',
     'MIGRATION_ENCRYPTION_KEY',
+    'NOTIFICATION_ENCRYPTION_KEY',
     'READ_ALOUD_WORKER_TOKEN',
     'POSTGRES_PASSWORD',
     'SETUP_BOOTSTRAP_TOKEN',

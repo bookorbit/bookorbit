@@ -3,7 +3,15 @@ import { computed } from 'vue'
 import { setI18nLocale } from '@/i18n'
 import { formatBytes } from '@/lib/formatting'
 import { setClockFormat } from './clock-format'
-import { formatCompactNumber, formatDate, formatDateRange, formatLanguageName, formatListParts, formatNumber } from './formatters'
+import {
+  formatCompactNumber,
+  formatConjunctionList,
+  formatDate,
+  formatDateRange,
+  formatLanguageName,
+  formatListParts,
+  formatNumber,
+} from './formatters'
 
 describe('locale formatters', () => {
   afterEach(async () => {
@@ -73,6 +81,12 @@ describe('locale formatters', () => {
         .map((part) => part.value)
         .join(''),
     ).toBe('Comics en Novels')
+  })
+
+  it('joins a list in another language than the page', async () => {
+    await setI18nLocale('en')
+    expect(formatConjunctionList(['Comics', 'Novels'])).toBe('Comics and Novels')
+    expect(formatConjunctionList(['Comics', 'Novels'], 'nl')).toBe('Comics en Novels')
   })
 })
 

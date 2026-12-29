@@ -59,6 +59,7 @@ const ACTION_LABELS: Partial<Record<NotificationType, string>> = {
   read_aloud_failed: 'openBook',
   story_guide_failed: 'openBook',
   story_guides_imported_needs_review: 'review',
+  notification_channel_paused: 'channelSettings',
 }
 
 /** For types the server sends without a link but that have an obvious place to go. */

@@ -3,6 +3,7 @@ import {
   Activity,
   AudioLines,
   Bell,
+  BellRing,
   BookMarked,
   BookOpen,
   BrainCircuit,
@@ -242,7 +243,7 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
         labelKey: 'settings.account.tabs.notifications',
         descriptionKey: 'settings.nav.descriptions.notifications',
         icon: Bell,
-        keywords: 'notify email digest alerts events',
+        keywords: 'notify email digest alerts events channels push phone ntfy telegram pushover apprise webhook',
         isVisible: (context) => !context.isDemoRestricted && (context.isSuperuser || context.permissions.includes(Permission.NotificationAccess)),
       },
       {
@@ -559,6 +560,15 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
         icon: DownloadCloud,
         keywords: 'request download client qbittorrent torrent magnet path mapping hardlink',
         isVisible: (context) => context.showBookRequests !== false && anyPermission(Permission.ManageAppSettings)(context),
+      },
+      {
+        id: 'notification-channels',
+        routeName: 'settings-admin-notification-channels',
+        labelKey: 'notificationChannels.title',
+        descriptionKey: 'notificationChannels.navDescription',
+        icon: BellRing,
+        keywords: 'notification channels ntfy telegram discord pushover email apprise webhook push home assistant n8n alerts messages delivery log',
+        isVisible: anyPermission(Permission.ManageAppSettings),
       },
       {
         id: 'admin-tts',

@@ -45,9 +45,9 @@
     "type-check": "tsc --noEmit -p tsconfig.build.json",
     "lint": "pnpm run lint:check",
     "prelint:check": "pnpm --filter @bookorbit/types build && pnpm --filter @bookorbit/plugin-api build",
-    "lint:check": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js \"{src,apps,libs,test}/**/*.ts\"",
+    "lint:check": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js \"{src,apps,libs,test}/**/*.ts\"",
     "prelint:fix": "pnpm --filter @bookorbit/types build && pnpm --filter @bookorbit/plugin-api build",
-    "lint:fix": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "lint:fix": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js \"{src,apps,libs,test}/**/*.ts\" --fix",
     "test": "node ../scripts/dev/with-test-lock.mjs -- vitest run --exclude test/scanner-scenarios.e2e-spec.ts --exclude test/scanner-file-operations.e2e-spec.ts",
     "test:watch": "vitest",
     "test:cov": "node ../scripts/dev/with-test-lock.mjs -- vitest run --coverage",
@@ -89,6 +89,7 @@
     "fastest-levenshtein": "^1.0.16",
     "fastify": "^5.12.10",
     "iconv-lite": "^0.7.3",
+    "intl-messageformat": "^12.2.1",
     "jose": "^6.3.1",
     "jsdom": "~31.3.0",
     "langs": "^2.0.0",
@@ -110,6 +111,7 @@
     "socket.io": "^4.8.4",
     "undici": "^8.14.1",
     "unzipper": "^0.12.5",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

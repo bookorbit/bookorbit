@@ -20,3 +20,9 @@ Use scheduled scans to discover new or changed files. **Watch folders** uses pol
 Metadata and cover edits in a read-only library stay in BookOrbit. Deleting a book removes its records and cached covers. The source files stay on the share, so a later scan can rediscover them.
 
 On writable libraries, manual **Write & Rename** remains available when automatic file updates are disabled. The **Read-only library** setting blocks manual writes and renames as well.
+
+## What to back up
+
+Back up the PostgreSQL database and the application data folder together: `data/app` on the host, `/data` in the Docker image. Keep the `.env` file with its encryption keys as well.
+
+The data folder has a `secrets` folder with keys that are nowhere else, such as those of [notification channels](NOTIFICATION_CHANNELS.md#keys-and-backups). Its files can only be read by the user BookOrbit runs as, so run the backup as that user or as root.

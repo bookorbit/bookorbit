@@ -778,6 +778,7 @@ export class FileRenameService implements OnModuleDestroy {
         message: `Renamed to: ${basename(newPath)}`,
         scope: { kind: 'user', userId },
         meta: { bookId, oldPath, newPath },
+        facts: { bookId },
       })
       .catch(() => {});
   }
@@ -791,6 +792,7 @@ export class FileRenameService implements OnModuleDestroy {
         message: reason.slice(0, 200),
         scope: { kind: 'user', userId },
         meta: { bookId },
+        facts: { bookId },
       })
       .catch(() => {});
   }

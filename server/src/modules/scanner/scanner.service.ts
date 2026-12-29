@@ -1,5 +1,5 @@
 import { isTransientRegexFailure, RegexMetadataService } from '../metadata/regex/regex-metadata.service';
-import type { RegexMetadataConfig, RegexMetadataPreview } from '@bookorbit/types';
+import type { ChannelFacts, RegexMetadataConfig, RegexMetadataPreview } from '@bookorbit/types';
 import { ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { mapWithConcurrency, pipelineWithConcurrency } from '../../common/utils/batch.utils';
@@ -36,7 +36,8 @@ import { JobChangesService } from '../jobs/job-changes.service';
 import { CoverSlotReconciler } from '../metadata/cover-slot-reconciler.service';
 import type { AudioChapterProbe } from '../metadata/extractors/audio.extractor';
 import { MetadataService } from '../metadata/metadata.service';
-import { NotificationService } from '../notification/notification.service';
+import { NewBooksAnnouncer } from '../notification/channels/new-books-announcer.service';
+import { NotificationService, type NotifyPayload } from '../notification/notification.service';
 import type { BookFile } from '../../db/schema';
 import { ScanGateway } from './scan.gateway';
 import { ScanJobStore } from './scan-job-store.service';
@@ -359,6 +360,7 @@ export class ScannerService implements OnApplicationBootstrap {
     @Optional() private readonly autoFetchOrchestrator?: BookMetadataFetchOrchestratorService,
     @Optional() private readonly achievementEvents?: AchievementEventsService,
     @Optional() private readonly coverReconciler?: CoverSlotReconciler,
+    @Optional() private readonly newBooks?: NewBooksAnnouncer,
   ) {}
 
   /**
@@ -695,16 +697,17 @@ export class ScannerService implements OnApplicationBootstrap {
     if (bookIds.length === 0) return;
 
     const count = bookIds.length;
-    this.notificationService
-      .notify({
+    void this.notifyAboutLibrary(
+      libraryId,
+      {
         type: NotificationType.BooksUnavailable,
         title: count === 1 ? 'Book unavailable' : 'Books unavailable',
         message: formatBooksUnavailableMessage(count),
         actionUrl: `/library/${libraryId}`,
-        scope: { kind: 'library', libraryId },
         meta: { libraryId, count },
-      })
-      .catch(() => {});
+      },
+      { count },
+    );
 
     this.emitLibraryCatalogChangedForLibrary(libraryId);
   }
@@ -735,16 +738,17 @@ export class ScannerService implements OnApplicationBootstrap {
     if (bookIds.length === 0) return;
 
     const count = bookIds.length;
-    this.notificationService
-      .notify({
+    void this.notifyAboutLibrary(
+      libraryId,
+      {
         type: NotificationType.BooksRestored,
         title: count === 1 ? 'Book restored' : 'Books restored',
         message: formatBooksRestoredMessage(count),
         actionUrl: `/library/${libraryId}`,
-        scope: { kind: 'library', libraryId },
         meta: { libraryId, count },
-      })
-      .catch(() => {});
+      },
+      { count },
+    );
 
     this.emitLibraryCatalogChangedForLibrary(libraryId);
   }
@@ -768,11 +772,20 @@ export class ScannerService implements OnApplicationBootstrap {
           message: parts.join(', '),
           scope: { kind: 'library', libraryId },
           meta: { libraryId, libraryName: name ?? null, added: delta.added, removed: delta.removed },
+          facts: { library: { id: libraryId, name: name ?? null }, added: delta.added, removed: delta.removed },
         });
       })
       .catch(() => {});
 
     this.emitLibraryCatalogChangedForLibrary(libraryId);
+  }
+
+  /** Best effort. The library's name is for notification channels, so a failed look-up only leaves it out. */
+  private async notifyAboutLibrary(libraryId: number, payload: Omit<NotifyPayload, 'scope' | 'facts'>, facts: ChannelFacts = {}): Promise<void> {
+    const name = await this.scannerRepo.findLibraryName(libraryId).catch(() => null);
+    await this.notificationService
+      .notify({ ...payload, scope: { kind: 'library', libraryId }, facts: { library: { id: libraryId, name: name ?? null }, ...facts } })
+      .catch(() => {});
   }
 
   private emitLibraryCatalogChangedForUsers(libraryId: number, userIds: number[]): void {
@@ -1502,6 +1515,7 @@ export class ScannerService implements OnApplicationBootstrap {
   private emitTargetedScanResult(libraryId: number, result: { becameVisible: boolean; added: number; bookId: number }): void {
     if (result.becameVisible) {
       this.bufferBookForEmit(libraryId, result.bookId);
+      this.newBooks?.record(libraryId, [result.bookId]);
     }
     if (result.added > 0) {
       this.bufferWatcherNotification(libraryId, { added: result.added });
@@ -1792,6 +1806,7 @@ export class ScannerService implements OnApplicationBootstrap {
 
     const totals: ScanCounts = { addedCount: 0, updatedCount: 0, missingCount: 0 };
 
+    this.newBooks?.scanStarted(libraryId);
     try {
       this.scanJobStore.setTotal(libraryId, 0);
       this.emitFromStore(libraryId, jobId, 'running');
@@ -1910,15 +1925,16 @@ export class ScannerService implements OnApplicationBootstrap {
       // the user asked a question and the live progress toast only fires when books were added.
       const triggeredBy = this.scanJobStore.get(libraryId)?.triggeredBy ?? 'manual';
       if (scanChangedSomething || triggeredBy === 'manual') {
-        this.notificationService
-          .notify({
+        void this.notifyAboutLibrary(
+          libraryId,
+          {
             type: NotificationType.ScanCompleted,
             title: 'Library scan completed',
             message: `Added ${totals.addedCount} books, updated ${totals.updatedCount}, ${totals.missingCount} missing`,
-            scope: { kind: 'library', libraryId },
             meta: { libraryId, jobId, ...totals, triggeredBy },
-          })
-          .catch(() => {});
+          },
+          { added: totals.addedCount, updated: totals.updatedCount, missing: totals.missingCount },
+        );
       }
 
       if (scanChangedSomething) {
@@ -1934,16 +1950,14 @@ export class ScannerService implements OnApplicationBootstrap {
       );
       this.emitFromStore(libraryId, jobId, 'failed', { errorMessage: message });
 
-      this.notificationService
-        .notify({
-          type: NotificationType.ScanFailed,
-          title: 'Library scan failed',
-          message: message.slice(0, 200),
-          scope: { kind: 'library', libraryId },
-          meta: { libraryId, jobId },
-        })
-        .catch(() => {});
+      void this.notifyAboutLibrary(libraryId, {
+        type: NotificationType.ScanFailed,
+        title: 'Library scan failed',
+        message: message.slice(0, 200),
+        meta: { libraryId, jobId },
+      });
     } finally {
+      this.newBooks?.scanEnded(libraryId);
       this.flushBookEmitBuffer(libraryId);
       this.flushBooksUnavailableNotification(libraryId);
       this.flushBooksRestoredNotification(libraryId);
@@ -2016,6 +2030,7 @@ export class ScannerService implements OnApplicationBootstrap {
           counts.updatedCount += result.updated;
           if (result.becameVisible) {
             this.bufferBookForEmit(libraryId, result.bookId);
+            this.newBooks?.record(libraryId, [result.bookId]);
           }
 
           const entry = this.scanJobStore.increment(libraryId, { processed: 1 });

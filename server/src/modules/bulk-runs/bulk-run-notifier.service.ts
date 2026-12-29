@@ -81,6 +81,7 @@ export class BulkRunNotifier {
           skipped: run.skipped,
           code: run.errorCode ?? null,
         },
+        facts: { kind: run.kind, total: run.total, succeeded: run.succeeded, failed: run.failed, skipped: run.skipped },
         scope: { kind: 'user', userId: run.requestedBy },
       });
     } catch (error) {

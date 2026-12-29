@@ -40,6 +40,7 @@ describe('ReadAloudNotifier.notify', () => {
         actionUrl: '/book/12/files',
         scope: { kind: 'user', userId: OWNER.id },
         meta: { jobId: JOB_ID, bookId: 12, bookTitle: 'The Hobbit', errorCode: 'inference_failed', output: 'read_along' },
+        facts: { book: { id: 12, title: 'The Hobbit' }, cover: { bookId: 12 } },
       }),
     );
   });

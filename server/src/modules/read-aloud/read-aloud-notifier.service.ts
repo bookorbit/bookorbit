@@ -82,6 +82,7 @@ export class ReadAloudNotifier {
         message: this.message(row, outcome, output),
         actionUrl: `/book/${row.bookId}/files`,
         meta: { jobId: row.id, bookId: row.bookId, bookTitle, errorCode: row.errorCode ?? null, output },
+        facts: { book: { id: row.bookId, title: bookTitle }, cover: { bookId: row.bookId } },
         scope: { kind: 'user', userId: row.requestedByUserId },
       });
     } catch (error) {

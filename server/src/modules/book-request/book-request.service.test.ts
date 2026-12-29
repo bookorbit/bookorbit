@@ -120,6 +120,15 @@ function makeService(
     restore: vi.fn().mockResolvedValue(undefined),
     remove: vi.fn().mockResolvedValue(true),
     findInterestedUserIds: vi.fn().mockResolvedValue([1]),
+    findAnnounced: vi.fn().mockResolvedValue({
+      id: 10,
+      status: 'pending',
+      mediaKind: 'ebook',
+      title: 'Dune',
+      authors: ['Frank Herbert'],
+      coverUrl: null,
+      requesterName: 'Reader',
+    }),
     countLiveSelfServeForUser: vi.fn().mockResolvedValue(0),
     countByStatuses: vi.fn().mockResolvedValue(0),
     countForUser: vi.fn().mockResolvedValue(0),
@@ -154,12 +163,20 @@ function makeService(
       subject.isSuperuser ? Promise.resolve(null) : libraryService.findAccessibleLibraryIds(subject),
     ),
   };
-  const notifications = { notify: vi.fn().mockResolvedValue(undefined) };
+  const notifications = { notify: vi.fn().mockResolvedValue(undefined), tellChannels: vi.fn() };
   const contentFilterRepo = {
     hasAnyContentFilters: vi.fn().mockResolvedValue(new Set<number>()),
     findExemptUserIds: vi.fn().mockResolvedValue(new Set<number>()),
   };
-  const notifier = new BookRequestNotifier(notifications as never, repo as never, libraryService as never, contentFilterRepo as never);
+  const notifier = new BookRequestNotifier(
+    notifications as never,
+    repo as never,
+    libraryService as never,
+    contentFilterRepo as never,
+    {
+      requestArrived: vi.fn(),
+    } as never,
+  );
   const downloads = {
     findLatestForRequests: vi.fn().mockResolvedValue(new Map()),
     findById: vi.fn().mockResolvedValue({ id: 11, requestId: 10, status: 'downloading' }),
@@ -228,10 +245,50 @@ describe('BookRequestService.submit', () => {
     expect(notifications.notify).toHaveBeenCalledWith(
       expect.objectContaining({
         type: NotificationType.BookRequestSubmitted,
-        actionUrl: '/requests?tab=all',
+        actionUrl: '/requests/10?tab=all',
+        causedByUserId: 1,
         scope: { kind: 'permission', permission: Permission.ManageBookRequests },
       }),
     );
+  });
+
+  describe('that nobody has to decide on', () => {
+    const announced = (notifications: ReturnType<typeof makeService>['notifications']) =>
+      notifications.tellChannels.mock.calls.map(([event, { causedByUserId, facts }]) => [event, causedByUserId, facts?.request?.formats]);
+
+    it.each([
+      ['approved by itself', { ...dto, targetLibraryId: 5 }, [Permission.BookRequestAccess, Permission.BookRequestAutoApprove]],
+      [
+        'fetched by the one who asks',
+        { ...dto, targetLibraryId: 5, selfServe: true },
+        [Permission.BookRequestAccess, Permission.BookRequestSelfFulfill],
+      ],
+    ])('tells the channels when it was %s, and leaves the bell alone', async (_, given, permissions) => {
+      const { service, notifications } = makeService();
+      await service.submit(given, user({ permissions }));
+      expect(announced(notifications)).toEqual([['book_request_auto_approved', 1, ['ebook']]]);
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it('names the reader it is for as the one who caused it, not the account that filed it', async () => {
+      const auto = user({ id: 42, name: 'Bob', permissions: [Permission.BookRequestAccess, Permission.BookRequestAutoApprove] });
+      const { service, notifications } = makeService({ actingUser: auto });
+      await service.submit({ ...dto, userId: 42, targetLibraryId: 5 }, user({ id: 2, permissions: [Permission.ManageBookRequests] }));
+      expect(announced(notifications)).toEqual([['book_request_auto_approved', 42, ['ebook']]]);
+    });
+
+    it('says nothing of the sort about a request that waits, or a book that was there already', async () => {
+      const waiting = makeService();
+      await waiting.service.submit(dto, user());
+      expect(waiting.notifications.tellChannels).not.toHaveBeenCalled();
+
+      const there = makeService({ dedupe: { findOwnedBookFor: vi.fn().mockResolvedValue(42) } });
+      there.repo.create.mockResolvedValue(row({ status: 'available', matchedBookId: 42 }));
+      there.repo.findById.mockResolvedValue(joined({ status: 'available', matchedBookId: 42 }));
+      const exempt = { includeTagIds: [9], excludeTagIds: [], includeGenreIds: [], excludeGenreIds: [], exemptRequestsFromUserId: 1 };
+      await there.service.submit(dto, user({ contentFilters: exempt }));
+      expect(there.notifications.tellChannels).not.toHaveBeenCalled();
+    });
   });
 
   it('rejects a blank title rather than storing one', async () => {
@@ -1340,10 +1397,7 @@ describe('BookRequestService.approve', () => {
 
     expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ status: 'approved', decidedByUserId: 1 }));
     const approvals = notifications.notify.mock.calls.filter(([p]) => p.type === NotificationType.BookRequestApproved);
-    expect(approvals.map(([p]) => p.scope)).toEqual([
-      { kind: 'user', userId: 1 },
-      { kind: 'user', userId: 2 },
-    ]);
+    expect(approvals.map(([p]) => p.scope)).toEqual([{ kind: 'users', userIds: [1, 2] }]);
   });
 
   it('refuses to approve anything that is not pending', async () => {
@@ -1648,7 +1702,7 @@ describe('BookRequestService.markFulfilled', () => {
     expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ status: 'available', matchedBookId: 42 }));
     expect(notifications.notify).toHaveBeenCalledWith(
       // `/book/:bookId`, singular: the plural spelling is not a route and 404s from the notification.
-      expect.objectContaining({ type: NotificationType.BookRequestAvailable, actionUrl: '/book/42' }),
+      expect.objectContaining({ type: NotificationType.BookRequestAvailable, actionUrlFor: new Map([[1, '/book/42']]) }),
     );
   });
 
@@ -2484,6 +2538,43 @@ describe('BookRequestService.submitPair', () => {
     const submitted = notifications.notify.mock.calls.filter(([payload]) => payload.type === NotificationType.BookRequestSubmitted);
     expect(submitted).toHaveLength(1);
     expect(submitted[0]![0]).toMatchObject({ message: 'Reader requested "Dune" as an ebook and an audiobook', meta: { requestId: 10 } });
+  });
+
+  it('tells the channels once when nobody has to decide on either half', async () => {
+    const { ebook, audiobook } = pairRows({ ebook: { status: 'approved' }, audiobook: { status: 'approved' } });
+    const { service, notifications } = makeService({
+      repo: { createPair: vi.fn().mockResolvedValue([ebook, audiobook]), findById: findByIdFor([ebook, audiobook]) },
+    });
+
+    await service.submitPair(pairDto, user({ permissions: [Permission.BookRequestAccess, Permission.BookRequestAutoApprove] }));
+
+    expect(notifications.notify).not.toHaveBeenCalled();
+    expect(notifications.tellChannels).toHaveBeenCalledExactlyOnceWith(
+      'book_request_auto_approved',
+      expect.objectContaining({
+        causedByUserId: 1,
+        actionUrl: '/requests/10?tab=all',
+        facts: expect.objectContaining({ request: expect.objectContaining({ formats: ['ebook', 'audiobook'] }) }),
+      }),
+    );
+  });
+
+  it('names only the half that is fetched when the other one is on the shelf', async () => {
+    const { ebook, audiobook } = pairRows({ ebook: { status: 'available', matchedBookId: 42 }, audiobook: { status: 'approved' } });
+    const { service, notifications } = makeService({
+      dedupe: { findOwnedBookFor: vi.fn((work: { mediaKind: string }) => Promise.resolve(work.mediaKind === 'ebook' ? 42 : null)) },
+      repo: { createPair: vi.fn().mockResolvedValue([ebook, audiobook]), findById: findByIdFor([ebook, audiobook]) },
+    });
+
+    await service.submitPair(
+      pairDto,
+      user({
+        permissions: [Permission.BookRequestAccess, Permission.BookRequestAutoApprove],
+        contentFilters: { includeTagIds: [], excludeTagIds: [], includeGenreIds: [], excludeGenreIds: [], exemptRequestsFromUserId: 1 },
+      }),
+    );
+
+    expect(notifications.tellChannels.mock.calls.map(([, { actionUrl }]) => actionUrl)).toEqual(['/requests/11?tab=all']);
   });
 
   it('joins a half somebody already asked for, creates the other, and links the two', async () => {

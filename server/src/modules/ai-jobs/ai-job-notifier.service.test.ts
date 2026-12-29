@@ -36,6 +36,14 @@ describe('AiJobNotifier.notify', () => {
     );
   });
 
+  it('hands on what a channel may say, when the feature names it', async () => {
+    const n = makeNotifier();
+    const facts = { book: { id: 5, title: 'Dune' } };
+    n.h.feature.notice = () => Promise.resolve({ type: NotificationType.ReadAloudReady, title: 'Done', meta: {}, facts });
+    await n.notifier.notify(n.h.job(), 'completed');
+    expect(n.notifications.notify).toHaveBeenCalledWith(expect.objectContaining({ facts }));
+  });
+
   it('includes a message only when the notice has one', async () => {
     const n = makeNotifier();
     n.h.feature.notice = () => Promise.resolve({ type: NotificationType.ReadAloudReady, title: 'Done', message: 'All set', meta: {} });

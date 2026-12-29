@@ -46,6 +46,7 @@ describe('BulkRunNotifier', () => {
         skipped: 2,
         code: null,
       },
+      facts: { kind: 'book-refresh-metadata', total: 40, succeeded: 38, failed: 0, skipped: 2 },
       scope: { kind: 'user', userId: 7 },
     });
   });

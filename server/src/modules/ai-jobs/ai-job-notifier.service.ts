@@ -42,6 +42,7 @@ export class AiJobNotifier {
         ...(notice.message ? { message: notice.message } : {}),
         ...(notice.actionUrl ? { actionUrl: notice.actionUrl } : {}),
         meta: { ...notice.meta, jobId: row.id, feature: row.feature, kind: row.kind, reason },
+        ...(notice.facts ? { facts: notice.facts } : {}),
         scope: { kind: 'user', userId: row.requestedBy },
       });
     } catch (error) {

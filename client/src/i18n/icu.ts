@@ -1,16 +1,11 @@
 import IntlMessageFormat from 'intl-messageformat'
 import { TYPE, type MessageFormatElement } from '@formatjs/icu-messageformat-parser'
 import type { MessageContext, MessageFunction } from 'vue-i18n'
-import type { Locale } from '@bookorbit/types'
+import { isIcuPluralMessage, type Locale } from '@bookorbit/types'
 
-const ICU_PLURAL_PATTERN = /\{\s*[\w.-]+\s*,\s*(?:plural|selectordinal)\s*,/
 const ICU_COUNT_MARKER_ARGUMENT = '__bookorbitIcuCountMarker'
 const ICU_COUNT_START = '\uE000'
 const ICU_COUNT_END = '\uE001'
-
-export function isIcuPluralMessage(message: string): boolean {
-  return ICU_PLURAL_PATTERN.test(message)
-}
 
 export interface IcuCountPart {
   isCount: boolean

@@ -201,6 +201,10 @@ export interface BookRequestJoinedRow {
   targetLibraryReadOnly?: boolean | null;
 }
 
+export type AnnouncedBookRequest = Pick<BookRequestRow, 'id' | 'status' | 'mediaKind' | 'title' | 'authors' | 'coverUrl'> & {
+  requesterName: string;
+};
+
 /** A book that shares a title with a search candidate, plus the authors that decide the match. */
 export interface OwnedTitleMatch {
   bookId: number;
@@ -534,6 +538,25 @@ export class BookRequestRepository {
 
     const [withDecider] = await this.withDecidedBy([row]);
     return withDecider;
+  }
+
+  /** What an announcement says about a request, in one query. */
+  async findAnnounced(id: number): Promise<AnnouncedBookRequest | undefined> {
+    const [row] = await this.db
+      .select({
+        id: bookRequests.id,
+        status: bookRequests.status,
+        mediaKind: bookRequests.mediaKind,
+        title: bookRequests.title,
+        authors: bookRequests.authors,
+        coverUrl: bookRequests.coverUrl,
+        requesterName: users.name,
+      })
+      .from(bookRequests)
+      .innerJoin(users, eq(users.id, bookRequests.userId))
+      .where(eq(bookRequests.id, id))
+      .limit(1);
+    return row;
   }
 
   private async findDeciders(ids: Array<number | null>): Promise<Map<number, { username: string; name: string }>> {

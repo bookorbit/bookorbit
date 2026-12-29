@@ -65,6 +65,23 @@ export class AuthSessionRepository {
     return row ?? null;
   }
 
+  /** Of these sign-ins of one user on the web, those nobody ended, and that ran out after `ranOutAfter` if they did. Never lets anybody in. */
+  async findForDeviceAlerts(ids: readonly number[], userId: number, tokenVersion: number, ranOutAfter: Date) {
+    return this.db
+      .select({ id: schema.authSessions.id, authenticationMethod: schema.authSessions.authenticationMethod })
+      .from(schema.authSessions)
+      .where(
+        and(
+          inArray(schema.authSessions.id, [...ids]),
+          eq(schema.authSessions.userId, userId),
+          eq(schema.authSessions.tokenVersion, tokenVersion),
+          eq(schema.authSessions.clientKind, 'web'),
+          isNull(schema.authSessions.revokedAt),
+          gt(schema.authSessions.expiresAt, ranOutAfter),
+        ),
+      );
+  }
+
   async exchange(params: {
     sessionId: number;
     userId: number;

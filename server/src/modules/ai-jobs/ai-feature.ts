@@ -8,6 +8,7 @@ import type {
   AiJobSkipReason,
   AiJobSubjectRef,
   AuditResource,
+  ChannelFacts,
   NotificationType,
   Permission,
 } from '@bookorbit/types';
@@ -106,6 +107,8 @@ export interface AiNotice {
   message?: string;
   actionUrl?: string;
   meta?: Record<string, unknown>;
+  /** What a notification channel may say about it. */
+  facts?: ChannelFacts;
 }
 
 export type AiJobOutcome = 'completed' | 'failed';

@@ -45,6 +45,7 @@ const domainByResource: Record<AuditResource, AuditResourceDomain> = {
   [AuditResource.ReadingInsightsProfile]: 'insights',
   [AuditResource.AiConnection]: 'integrations',
   [AuditResource.AiSettings]: 'settings',
+  [AuditResource.NotificationChannel]: 'integrations',
 }
 
 const badgeClassByDomain: Record<AuditResourceDomain, string> = {

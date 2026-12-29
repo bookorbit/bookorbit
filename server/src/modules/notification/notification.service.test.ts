@@ -1,4 +1,4 @@
-import { NotificationType, Permission } from '@bookorbit/types';
+import { ChannelOnlyEvent, NotificationType, Permission } from '@bookorbit/types';
 
 import type { NotifyPayload } from './notification.service';
 import { NotificationService } from './notification.service';
@@ -19,6 +19,7 @@ describe('NotificationService', () => {
     findAllActiveUserIds: ReturnType<typeof vi.fn>;
     findUserSettings: ReturnType<typeof vi.fn>;
   };
+  let channels: { dispatch: ReturnType<typeof vi.fn> };
   let gateway: {
     emitNew: ReturnType<typeof vi.fn>;
     emitUpdated: ReturnType<typeof vi.fn>;
@@ -55,7 +56,16 @@ describe('NotificationService', () => {
       emitAllRead: vi.fn(),
       emitCleared: vi.fn(),
     };
-    service = new NotificationService(repo as never, gateway as never);
+    channels = { dispatch: vi.fn() };
+    service = new NotificationService(repo as never, gateway as never, channels as never);
+  });
+
+  it('tells channels of what the bell never shows, without a notification, a number or a word to open pages', () => {
+    const payload = { scope: { kind: 'permission' as const, permission: Permission.ManageBookRequests }, causedByUserId: 7 };
+    service.tellChannels(ChannelOnlyEvent.BookRequestAutoApproved, payload);
+
+    expect(channels.dispatch).toHaveBeenCalledExactlyOnceWith({ ...payload, event: ChannelOnlyEvent.BookRequestAutoApproved });
+    for (const untouched of [...Object.values(repo), ...Object.values(gateway)]) expect(untouched).not.toHaveBeenCalled();
   });
 
   function makeInserted(userId: number, overrides?: Partial<{ id: number; type: string; title: string; count: number }>) {
@@ -243,6 +253,57 @@ describe('NotificationService', () => {
   });
 
   // ---------- notification levels ----------
+
+  describe('notification channels', () => {
+    const payload: NotifyPayload = {
+      type: NotificationType.BookRequestAvailable,
+      title: 'Your requested book is available',
+      actionUrl: '/requests',
+      actionUrlFor: new Map([[3, '/book/42']]),
+      sharedActionUrl: '/book/42',
+      causedByUserId: 9,
+      facts: { book: { title: 'Dune' }, requestedBy: 'Reader' },
+      scope: { kind: 'users', userIds: [3, 4] },
+    };
+
+    beforeEach(() => {
+      repo.findUserSettings.mockResolvedValue(new Map());
+      repo.insertOrCollapse.mockResolvedValue([makeInserted(3), makeInserted(4)]);
+      repo.countUnread.mockResolvedValue(1);
+    });
+
+    it('stores one bell row per person, each with their own link, and none of what is for channels', async () => {
+      await service.notify(payload);
+
+      const [rows] = repo.insertOrCollapse.mock.calls[0];
+      expect(rows.map((row: { userId: number; actionUrl: string }) => [row.userId, row.actionUrl])).toEqual([
+        [3, '/book/42'],
+        [4, '/requests'],
+      ]);
+      for (const row of rows) {
+        expect(Object.keys(row)).not.toEqual(expect.arrayContaining(['facts']));
+        expect(JSON.stringify(row)).not.toMatch(/Reader|causedBy|shared/);
+      }
+      for (const [, item] of gateway.emitNew.mock.calls) expect(item).not.toHaveProperty('facts');
+    });
+
+    it('announces an event once, with all that decides who hears of it and where it leads', async () => {
+      await service.notify({ ...payload, causedByUserId: 4 });
+
+      const { type, facts, scope, actionUrl, sharedActionUrl } = payload;
+      expect(channels.dispatch).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ event: type, facts, scope, actionUrl, sharedActionUrl, causedByUserId: 4 }),
+      );
+    });
+
+    it('announces also what nobody hears of in the bell', async () => {
+      repo.findAllActiveUserIds.mockResolvedValue([]);
+      await service.notify({ ...payload, scope: { kind: 'all' } });
+
+      expect(repo.insertOrCollapse).not.toHaveBeenCalled();
+      expect(channels.dispatch).toHaveBeenCalledTimes(1);
+    });
+  });
 
   describe('notification levels', () => {
     it('delivers a success at level "all"', async () => {

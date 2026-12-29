@@ -648,6 +648,7 @@ export class BookMetadataFetchOrchestratorService implements OnApplicationBootst
             message: `Processed ${snapshot.sessionDone} of ${snapshot.sessionTotal} books` + (hasFailed ? `, ${summary.failed} failed` : ''),
             scope: { kind: 'permission', permission: Permission.ManageMetadataConfig },
             meta: { sessionTotal: snapshot.sessionTotal, sessionDone: snapshot.sessionDone, failed: summary.failed },
+            facts: { done: snapshot.sessionDone, total: snapshot.sessionTotal, failed: summary.failed },
           })
           .catch(() => {});
       }

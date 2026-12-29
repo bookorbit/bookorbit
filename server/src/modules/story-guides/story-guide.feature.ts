@@ -154,10 +154,11 @@ export class StoryGuideFeature implements AiFeature<StoryGuideSubject, unknown> 
     const title = (await this.repository.titles([bookId])).get(bookId) ?? null;
     const name = title ?? 'Untitled book';
     const meta = { bookId, fileId, bookTitle: title, kind: job.kind, reason };
+    const facts = { book: { id: bookId, title }, cover: { bookId } };
     if (outcome === 'completed') {
-      return { type: NotificationType.StoryGuideReady, title: `Story guide ready: ${name}`, actionUrl: `/book/${bookId}`, meta };
+      return { type: NotificationType.StoryGuideReady, title: `Story guide ready: ${name}`, actionUrl: `/book/${bookId}`, meta, facts };
     }
-    return { type: NotificationType.StoryGuideFailed, title: `Story guide failed: ${name}`, actionUrl: `/book/${bookId}`, meta };
+    return { type: NotificationType.StoryGuideFailed, title: `Story guide failed: ${name}`, actionUrl: `/book/${bookId}`, meta, facts };
   }
 
   auditTarget(ref: AiJobSubjectRef): { resource: AuditResource; resourceId: number } | null {

@@ -103,6 +103,10 @@ export class BookDockDigestService implements OnModuleDestroy {
 
   private async payloadFor(digest: Digest): Promise<NotifyPayload> {
     const { filed, held, first, scope } = digest;
+    const dock = digest.dockId === null ? undefined : await this.dockRegistry.findById(digest.dockId);
+    // Null for the unsorted dock, which belongs to no library.
+    const library = digest.dockId === null ? null : dock && { id: dock.libraryId, name: dock.libraryName };
+    const facts = { library, filed, held };
     // A single filed book is told about as it always was, by name (D32).
     if (filed === 1 && held === 0 && first) {
       return {
@@ -111,9 +115,9 @@ export class BookDockDigestService implements OnModuleDestroy {
         message: `"${first.fileName}" was added to your library`,
         scope,
         meta: { fileId: first.fileId, bookId: first.bookId, fileName: first.fileName },
+        facts,
       };
     }
-    const dock = digest.dockId === null ? undefined : await this.dockRegistry.findById(digest.dockId);
     const dockName = digest.dockId === null ? 'Unsorted' : (dock?.libraryName ?? 'a library');
     return {
       type: held > 0 ? NotificationType.BookDockDigestNeedsReview : NotificationType.BookDockDigest,
@@ -122,6 +126,7 @@ export class BookDockDigestService implements OnModuleDestroy {
       actionUrl: '/book-dock',
       scope,
       meta: { dockId: digest.dockId, libraryId: dock?.libraryId ?? null, libraryName: dock?.libraryName ?? null, filed, held },
+      facts,
     };
   }
 }

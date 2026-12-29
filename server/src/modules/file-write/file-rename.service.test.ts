@@ -244,6 +244,7 @@ describe('FileRenameService', () => {
         type: NotificationType.FileRenameFailed,
         scope: { kind: 'user', userId: 12 },
         meta: { bookId: 5 },
+        facts: { bookId: 5 },
       }),
     );
   });
@@ -293,6 +294,8 @@ describe('FileRenameService', () => {
           oldPath: '/library/Old Title.epub',
           newPath: '/library/Frank Herbert/Dune.epub',
         },
+        // Never the paths: they would leave the server.
+        facts: { bookId: 5 },
       }),
     );
   });

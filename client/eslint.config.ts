@@ -41,6 +41,7 @@ export default defineConfigWithVueTs(
       'src/features/book/components/DeleteBookDialog.vue',
       'src/components/browse-header/*.vue',
       'src/features/api-keys/**/*.vue',
+      'src/features/notification-channels/**/*.vue',
     ],
     rules: { 'vue/v-on-handler-style': ['error', ['method', 'inline']] },
   },

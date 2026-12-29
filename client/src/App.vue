@@ -11,6 +11,7 @@ import ServerReconnectScreen from '@/features/auth/components/ServerReconnectScr
 import TtsMiniPlayer from '@/features/tts/components/TtsMiniPlayer.vue'
 import MediaOverlayMiniPlayer from '@/features/reader/media-overlay/components/MediaOverlayMiniPlayer.vue'
 import PlayerDock from '@/features/audio-player/components/PlayerDock.vue'
+import { useDeviceAlertsSync } from '@/features/notification-channels/composables/useDeviceAlertsSync'
 import { useNowPlayingSlot } from '@/features/audio-player/composables/useNowPlayingSlot'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -35,6 +36,7 @@ const route = useRoute()
 const { user } = useAuth()
 const { unreachable: serverUnreachable } = useSessionBootstrap()
 const { popupOpen, evaluate, syncPopup } = useWhatsNew()
+useDeviceAlertsSync()
 // The app shell hosts the players in its now-playing slot; pages without the shell get floating bars.
 const { slotMounted, fullPlayerOpen } = useNowPlayingSlot()
 

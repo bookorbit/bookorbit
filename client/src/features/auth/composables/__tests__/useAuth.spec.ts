@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type VoidFn = () => void
 
@@ -185,6 +185,28 @@ describe('useAuth', () => {
     expect(routerPushMock).toHaveBeenCalledWith('/login')
   })
 
+  it('ends the alerts of this browser before it tells the server, which may not be there', async () => {
+    const steps: string[] = []
+    const unsubscribe = () => Promise.resolve(steps.push('browser')).then(() => true)
+    const registration = { pushManager: { getSubscription: () => Promise.resolve({ endpoint: 'https://push.example.com/1', unsubscribe }) } }
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration: () => Promise.resolve(registration) },
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => {
+        steps.push('server')
+        return Promise.reject(new TypeError('network unavailable'))
+      }),
+    )
+    const { useAuth } = await import('../useAuth')
+    await useAuth().logout()
+    Reflect.deleteProperty(navigator, 'serviceWorker')
+    expect(steps).toEqual(['browser', 'server'])
+    expect(routerPushMock).toHaveBeenCalledWith('/login')
+  })
+
   it('uses the local login route after successful logout', async () => {
     const readBody = vi.fn<() => unknown>()
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue({ ok: true, json: readBody } as unknown as Response))
@@ -202,6 +224,50 @@ describe('useAuth', () => {
 
     expect(setAccessTokenMock).toHaveBeenCalledWith(null)
     expect(routerPushMock).toHaveBeenCalledWith('/login')
+  })
+
+  describe('the alerts of this browser', () => {
+    const unsubscribe = vi.fn<() => Promise<boolean>>(() => Promise.resolve(true))
+    beforeEach(() => {
+      unsubscribe.mockClear()
+      const registration = { pushManager: { getSubscription: () => Promise.resolve({ endpoint: 'https://push.example.com/1', unsubscribe }) } }
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: () => Promise.resolve(registration) } })
+    })
+    afterEach(() => Reflect.deleteProperty(navigator, 'serviceWorker'))
+    const settled = () => new Promise((resolve) => setTimeout(resolve))
+
+    it('end when BookOrbit starts and nobody is signed in', async () => {
+      refreshAccessTokenMock.mockRejectedValue(new Error('refresh failed'))
+      const { useAuth } = await import('../useAuth')
+      await useAuth().init()
+      await settled()
+      expect(unsubscribe).toHaveBeenCalledOnce()
+    })
+
+    it('end when the sign-in is found to be over, also on a public page', async () => {
+      currentRouteMock.value = { query: {}, meta: { public: true } }
+      await import('../useAuth')
+      setOnAuthFailureMock.mock.calls[0]![0]()
+      await settled()
+      expect(unsubscribe).toHaveBeenCalledOnce()
+    })
+
+    it.each([
+      ['the server cannot be reached', () => refreshAccessTokenMock.mockRejectedValue(new NetworkErrorMock('offline'))],
+      [
+        'the reader is signed in',
+        () => {
+          refreshAccessTokenMock.mockResolvedValue('token')
+          apiMock.mockResolvedValue(new Response(JSON.stringify({ id: 7, settings: {} }), { status: 200 }))
+        },
+      ],
+    ])('stay when %s', async (_, given) => {
+      given()
+      const { useAuth } = await import('../useAuth')
+      await useAuth().init()
+      await settled()
+      expect(unsubscribe).not.toHaveBeenCalled()
+    })
   })
 
   describe('init', () => {

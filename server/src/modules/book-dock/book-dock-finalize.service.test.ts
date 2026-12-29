@@ -1098,6 +1098,7 @@ describe('BookDockFinalizeService', () => {
         expect.objectContaining({
           type: NotificationType.BookDockFinalizedWithErrors,
           title: 'Library Dock finalization completed with errors',
+          facts: { succeeded: 1, failed: 1 },
         }),
       );
     });

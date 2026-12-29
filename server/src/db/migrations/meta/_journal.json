@@ -1380,6 +1380,13 @@
       "when": 1798480371437,
       "tag": "0196_add_name_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1798494612317,
+      "tag": "0197_add_notification_channels",
+      "breakpoints": true
     }
   ]
 }

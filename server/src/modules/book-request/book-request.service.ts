@@ -63,7 +63,7 @@ import { LibraryService } from '../library/library.service';
 import { BookRequestAttributionService } from './book-request-attribution.service';
 import { BookRequestDedupeService, dedupeKeyCandidates, primaryDedupeKey, type WorkIdentity } from './book-request-dedupe.service';
 import { BookRequestGateway } from './book-request.gateway';
-import { BookRequestNotifier } from './book-request-notifier.service';
+import { BookRequestNotifier, requestLink } from './book-request-notifier.service';
 import { downloadAlwaysDeletesRemote, mapBookRequestRow } from './book-request.mapper';
 import { BookRequestDownloadRepository } from './fulfillment/book-request-download.repository';
 import { DownloadRemovalService } from './fulfillment/download-removal.service';
@@ -373,9 +373,12 @@ export class BookRequestService {
       await this.notifier.notifyApprovers(NotificationType.BookRequestSubmitted, {
         title: 'New book request',
         message: `${subject.name} requested "${row.title}"`,
-        actionUrl: '/requests?tab=all',
+        actionUrl: requestLink(row.id, false),
+        causedByUserId: subject.id,
         meta: { requestId: row.id, bookTitle: row.title, requesterName: subject.name },
       });
+    } else if (!plan.availableOnCreate) {
+      await this.notifier.announceAutoApproved(row.id, { requesterId: subject.id, bothFormats: false });
     }
 
     const joined = await this.repo.findById(row.id);
@@ -709,15 +712,25 @@ export class BookRequestService {
    * one ask is the queue counting the same person twice.
    */
   private async announcePair(subject: RequestUser, plans: CreatePlan[], rows: BookRequestRow[]): Promise<void> {
-    const waiting = rows.filter((row) => plans.some((plan) => plan.insert.mediaKind === row.mediaKind && !plan.settledOnCreate));
+    const rowsOf = (matches: (plan: CreatePlan) => boolean) =>
+      rows.filter((row) => plans.some((plan) => plan.insert.mediaKind === row.mediaKind && matches(plan)));
+    const leadOf = (asked: BookRequestRow[]) => asked.find((row) => row.mediaKind === 'ebook') ?? asked[0]!;
+
+    const settled = rowsOf((plan) => plan.settledOnCreate && !plan.availableOnCreate);
+    if (settled.length > 0) {
+      await this.notifier.announceAutoApproved(leadOf(settled).id, { requesterId: subject.id, bothFormats: settled.length > 1 });
+    }
+
+    const waiting = rowsOf((plan) => !plan.settledOnCreate);
     if (waiting.length === 0) return;
 
-    const lead = waiting.find((row) => row.mediaKind === 'ebook') ?? waiting[0]!;
+    const lead = leadOf(waiting);
     await this.notifier.notifyApprovers(NotificationType.BookRequestSubmitted, {
       title: 'New book request',
       message:
         waiting.length > 1 ? `${subject.name} requested "${lead.title}" as an ebook and an audiobook` : `${subject.name} requested "${lead.title}"`,
-      actionUrl: '/requests?tab=all',
+      actionUrl: requestLink(lead.id, false),
+      causedByUserId: subject.id,
       meta: { requestId: lead.id, bookTitle: lead.title, requesterName: subject.name, bothFormats: waiting.length > 1 },
     });
   }
@@ -782,6 +795,7 @@ export class BookRequestService {
       title: 'Book request approved',
       message: `"${existing.title}" was approved: ${user.name} is fetching it`,
       actionUrl: '/requests',
+      causedByUserId: user.id,
       meta: { requestId: existing.id, bookTitle: existing.title, fetcherName: user.name },
     });
 
@@ -1307,6 +1321,7 @@ export class BookRequestService {
       title: 'Book request approved',
       message: `"${joined.request.title}" was approved`,
       actionUrl: '/requests',
+      causedByUserId: user.id,
       meta: { requestId: id, bookTitle: joined.request.title },
     });
 
@@ -1499,6 +1514,7 @@ export class BookRequestService {
       title: 'Book request rejected',
       message: dto.decisionNote?.trim() ? `"${joined.request.title}": ${dto.decisionNote.trim()}` : `"${joined.request.title}" was rejected`,
       actionUrl: `/requests/${id}?tab=mine`,
+      causedByUserId: user.id,
       meta: { requestId: id, bookTitle: joined.request.title, note: dto.decisionNote?.trim() || null },
     });
 

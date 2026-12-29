@@ -25,6 +25,17 @@ function mountSheet(
   })
 }
 
+/** One press of a mouse as the browser reports it. `nth` counts the clicks that belong together. */
+function pressWithMouse(target: Element, nth: number, button = 0) {
+  const event = { bubbles: true, cancelable: true, button, detail: nth }
+  // Reka prevents the press of a click beside a sheet that stays open, and with it the mouse events, but not the click.
+  const isMouse = target.dispatchEvent(new PointerEvent('pointerdown', { ...event, detail: 0, pointerType: 'mouse' }))
+  const down = new MouseEvent('mousedown', event)
+  if (isMouse) target.dispatchEvent(down)
+  if (button === 0) target.dispatchEvent(new MouseEvent('click', event))
+  return { movesFocus: !down.defaultPrevented }
+}
+
 function textOf(selector: string): string {
   return [...document.body.querySelectorAll(selector)].map((el) => el.textContent ?? '').join(' ')
 }
@@ -132,6 +143,24 @@ describe('SettingsEditorSheet', () => {
     expect(document.body.querySelector('[role="alert"]')).toBeNull()
   })
 
+  it.each(['Enter', ' '])('does not take the held key that asked the question (%j) for the answer to it', async (key) => {
+    const wrapper = mountSheet({ removable: true, armedAction: 'remove' })
+    await flushPromises()
+    const answer = confirmation().querySelector('button')!
+    /** As a browser does it: a key on a button is a click, unless somebody prevents it. */
+    const keyDown = (repeat: boolean) => {
+      if (answer.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true }))) answer.click()
+    }
+
+    for (let held = 0; held < 20; held += 1) keyDown(true)
+    await flushPromises()
+    expect(wrapper.emitted('remove')).toBeUndefined()
+    expect(document.body.contains(answer)).toBe(true)
+
+    keyDown(false)
+    expect(wrapper.emitted('remove')).toHaveLength(1)
+  })
+
   /**
    * Anything acting on what the record is built on rather than on the record itself, such as the
    * plugin behind a source. It is one menu so the form keeps a single row of buttons under it.
@@ -170,5 +199,88 @@ describe('SettingsEditorSheet', () => {
     await flushPromises()
 
     expect(wrapper.emitted('action')).toEqual([['plugin-remove']])
+  })
+
+  it('keeps the place of a notice, so that what appears in it is announced', async () => {
+    const wrapper = mount(SettingsEditorSheet, {
+      props: { open: true, title: 'Home', description: 'A channel.', saveLabel: 'Save anyway' },
+      slots: { notice: '<p>It did not arrive.</p>' },
+      global: { stubs: DROPDOWN_STUBS },
+    })
+    await flushPromises()
+    expect(textOf('footer [role="status"]')).toBe('It did not arrive.')
+
+    clickByText('Save anyway')
+    expect(wrapper.emitted('save')).toHaveLength(1)
+    wrapper.unmount()
+
+    mountSheet()
+    await flushPromises()
+    expect(document.body.querySelector('footer [role="status"]')?.childElementCount).toBe(0)
+  })
+
+  describe('a double click', () => {
+    const button = (text: string) => [...document.body.querySelectorAll('button')].find((each) => each.textContent?.trim() === text)!
+    const overlay = () => document.body.querySelector('[data-slot="sheet-overlay"]')!
+    /** Listeners for presses outside start a moment after the sheet is there. */
+    const opened = async (props: { step?: string } = {}) => {
+      const wrapper = mountSheet(props as never)
+      await flushPromises()
+      await new Promise((resolve) => setTimeout(resolve))
+      return wrapper
+    }
+
+    it('does nothing in a step it did not begin in', async () => {
+      const wrapper = await opened({ step: 'form' })
+      pressWithMouse(button('Save'), 1)
+      await wrapper.setProps({ step: 'confirm' })
+      expect(pressWithMouse(button('Cancel'), 2)).toEqual({ movesFocus: false })
+      expect(wrapper.emitted('cancel')).toBeUndefined()
+
+      pressWithMouse(button('Cancel'), 1)
+      expect(wrapper.emitted('cancel')).toHaveLength(1)
+    })
+
+    it('is two clicks within a step', async () => {
+      const wrapper = await opened({ step: 'form' })
+      pressWithMouse(button('Save'), 1)
+      expect(pressWithMouse(button('Save'), 2)).toEqual({ movesFocus: true })
+      expect(wrapper.emitted('save')).toHaveLength(2)
+    })
+
+    it('does nothing in a sheet that is closing, or was opened by its first half', async () => {
+      const wrapper = await opened({ step: 'form' })
+      pressWithMouse(button('Save'), 1)
+      const save = button('Save')
+      await wrapper.setProps({ open: false })
+      pressWithMouse(save, 2)
+      expect(wrapper.emitted('save')).toHaveLength(1)
+
+      await wrapper.setProps({ open: true })
+      pressWithMouse(button('Save'), 2)
+      expect(wrapper.emitted('save')).toHaveLength(1)
+    })
+
+    it('leaves the sheet open that its first half opened, which a click beside it closes', async () => {
+      const wrapper = await opened({ step: 'pick' })
+      pressWithMouse(overlay(), 2)
+      pressWithMouse(overlay(), 1, 2)
+      // Let go outside the window, so no click comes of it.
+      overlay().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'mouse' }))
+      pressWithMouse(button('Save'), 1)
+      expect(wrapper.emitted('cancel')).toBeUndefined()
+
+      pressWithMouse(overlay(), 1)
+      expect(wrapper.emitted('cancel')).toHaveLength(1)
+    })
+
+    it('is nothing special for a sheet without steps', async () => {
+      const wrapper = await opened()
+      pressWithMouse(button('Save'), 2)
+      expect(wrapper.emitted('save')).toHaveLength(1)
+      pressWithMouse(overlay(), 2)
+      await flushPromises()
+      expect(wrapper.emitted('cancel')).toHaveLength(1)
+    })
   })
 })
