@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import { isIP } from 'net';
 
 const SAFE_PROTOCOLS = new Set(['http:', 'https:']);
+const CLEARTEXT_PROTOCOLS = new Set(['http:']);
 
 export class PrivateAddressException extends BadRequestException {
   constructor(message = 'URL resolves to a private or local address') {
@@ -32,6 +33,7 @@ export interface SafeRemoteHostOptions {
    * metadata service.
    */
   blockLinkLocal?: boolean;
+  blockCleartextProtocols?: boolean;
 }
 
 export async function ensureSafeUrl(rawUrl: string, options?: SafeRemoteHostOptions): Promise<URL> {
@@ -43,6 +45,10 @@ export async function ensureSafeUrl(rawUrl: string, options?: SafeRemoteHostOpti
     parsed = new URL(candidate);
   } catch {
     throw new BadRequestException('Invalid URL');
+  }
+
+  if (CLEARTEXT_PROTOCOLS.has(parsed.protocol) && options?.blockCleartextProtocols) {
+    throw new BadRequestException('URL may not use cleartext protocols');
   }
 
   if (!SAFE_PROTOCOLS.has(parsed.protocol)) {

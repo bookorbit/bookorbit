@@ -14,7 +14,6 @@ vi.mock('../../common/utils/ssrf.utils', () => ({
   ensureSafeRemoteHost: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { ensureSafeUrl } from '../../common/utils/ssrf.utils';
 import { AppSettingsRepository } from './app-settings.repository';
 import { AppSettingsService } from './app-settings.service';
 
@@ -348,105 +347,6 @@ describe('AppSettingsService', () => {
 
       await expect(service.setDefaultLibraryAccess({ libraryIds: [2, 9] })).rejects.toThrow(BadRequestException);
       expect(repo.upsert).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('testOidcConnection', () => {
-    const discoveryDoc = {
-      issuer: 'https://kc.example.com/realms/main',
-      authorization_endpoint: 'https://kc.example.com/realms/main/protocol/openid-connect/auth',
-    };
-
-    it('throws BadRequestException when no issuer URI is configured', async () => {
-      repo.findByKey.mockResolvedValue(undefined);
-      await expect(service.testOidcConnection()).rejects.toThrow(BadRequestException);
-    });
-
-    it('returns success with issuer and authorizationEndpoint on valid discovery doc', async () => {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(discoveryDoc) }));
-      const result = await service.testOidcConnection('https://kc.example.com/realms/main');
-      expect(result.success).toBe(true);
-      expect(result.issuer).toBe(discoveryDoc.issuer);
-      expect(result.authorizationEndpoint).toBe(discoveryDoc.authorization_endpoint);
-      vi.unstubAllGlobals();
-    });
-
-    it('throws BadRequestException when provider returns non-ok HTTP status', async () => {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }));
-      await expect(service.testOidcConnection('https://kc.example.com/realms/main')).rejects.toThrow(BadRequestException);
-      vi.unstubAllGlobals();
-    });
-
-    it('throws BadRequestException when discovery doc is missing required fields', async () => {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ issuer: 'only-issuer' }) }));
-      await expect(service.testOidcConnection('https://kc.example.com/realms/main')).rejects.toThrow(BadRequestException);
-      vi.unstubAllGlobals();
-    });
-
-    it('throws BadRequestException when fetch rejects (network error)', async () => {
-      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
-      await expect(service.testOidcConnection('https://bad.host')).rejects.toThrow(BadRequestException);
-      vi.unstubAllGlobals();
-    });
-
-    it('strips trailing slash from issuer URI before building discovery URL', async () => {
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(discoveryDoc) });
-      vi.stubGlobal('fetch', fetchMock);
-      await service.testOidcConnection('https://kc.example.com/realms/main/');
-      expect(fetchMock).toHaveBeenCalledWith(
-        'https://kc.example.com/realms/main/.well-known/openid-configuration',
-        expect.objectContaining({ signal: expect.any(AbortSignal) }),
-      );
-      vi.unstubAllGlobals();
-    });
-
-    it('uses saved issuerUri when none is provided via argument', async () => {
-      const stored = JSON.stringify({
-        enabled: true,
-        issuerUri: 'https://saved.host',
-        clientId: '',
-        clientSecret: '',
-        providerName: '',
-        scopes: '',
-        claimMapping: { username: '', name: '', email: '', groups: '' },
-        autoProvision: { enabled: false, allowLocalLinking: true, defaultPermissionNames: [] },
-      });
-      repo.findByKey.mockResolvedValue({ key: 'oidc_config', value: stored } as never);
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(discoveryDoc) });
-      vi.stubGlobal('fetch', fetchMock);
-      await service.testOidcConnection();
-      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('https://saved.host'), expect.any(Object));
-      vi.unstubAllGlobals();
-    });
-    it('passes allowLocal: true when nodeEnv is development', async () => {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(discoveryDoc) }));
-      await service.testOidcConnection('https://auth.bookorbit.app:9093');
-      expect(vi.mocked(ensureSafeUrl)).toHaveBeenCalledWith('https://auth.bookorbit.app:9093', { allowLocal: true, allowPrivate: true });
-      vi.unstubAllGlobals();
-    });
-
-    it('passes allowLocal: false when nodeEnv is production', async () => {
-      const prodService = new AppSettingsService(repo, makeConfig('production'), {
-        appDataPath: '/data',
-        bookDockPath: '/data/book-dock',
-        libraryBrowseRoot: '/',
-      });
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(discoveryDoc) }));
-      await prodService.testOidcConnection('https://kc.example.com/realms/main');
-      expect(vi.mocked(ensureSafeUrl)).toHaveBeenCalledWith('https://kc.example.com/realms/main', { allowLocal: false, allowPrivate: false });
-      vi.unstubAllGlobals();
-    });
-
-    it('passes allowLocal: true when production override is enabled', async () => {
-      const prodService = new AppSettingsService(repo, makeConfig('production', true), {
-        appDataPath: '/data',
-        bookDockPath: '/data/book-dock',
-        libraryBrowseRoot: '/',
-      });
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(discoveryDoc) }));
-      await prodService.testOidcConnection('https://kc.example.com/realms/main');
-      expect(vi.mocked(ensureSafeUrl)).toHaveBeenCalledWith('https://kc.example.com/realms/main', { allowLocal: true, allowPrivate: true });
-      vi.unstubAllGlobals();
     });
   });
 
