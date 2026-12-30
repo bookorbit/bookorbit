@@ -37,4 +37,9 @@ return {
             return 3
         end,
     },
+    zh_CN = {
+        forms = 1,
+        plural_forms = "nplurals=1; plural=0;",
+        plural = function() return 0 end,
+    },
 }
