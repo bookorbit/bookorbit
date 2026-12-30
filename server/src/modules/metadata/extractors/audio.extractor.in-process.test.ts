@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { resolve, join } from 'path';
@@ -9,12 +9,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { LyricsContentType, parseFile, TimestampFormat, TrackType, type IAudioMetadata, type ICommonTagsResult, type IFormat } from 'music-metadata';
 import { extractAudioCover, extractAudioMetadata, probeAudioChapters, probeAudioFile } from './audio.extractor';
 
-// Without ffprobe, a hand-over to it shows up as a failed read.
+// Without ffprobe, a hand-over to it shows up as a failed read. ffmpeg still runs, but is counted.
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>();
   return {
     ...actual,
     execFile: vi.fn((...args: unknown[]) => (args.at(-1) as (error: Error) => void)(new Error('ffprobe is not available in this test'))),
+    spawn: vi.fn(actual.spawn),
   };
 });
 
@@ -32,6 +33,7 @@ function metadata(tags: Record<string, string> = {}, common: Partial<ICommonTags
     nativeTyped: {},
     common: { ...common, getArtist: () => common.artist, getArtists: () => common.artists },
     quality: { warnings: [] },
+    tracks: [],
   };
 }
 
@@ -349,16 +351,17 @@ describe('audio metadata field policies', () => {
     expect(await extract({}, common)).toMatchObject({ publishedDate, publishedYear });
   });
 
-  it('prefers the ID3v2.4 release frame to the recording frame', async () => {
+  it.each([
+    ['an ID3v2.4 tag, which maps the recording time to date, by its release date', ['ID3v2.4'], '2021-03-02'],
+    ['an ID3v2.4 tag with an ID3v1 footer by its release date', ['ID3v2.4', 'ID3v1'], '2021-03-02'],
+    ['an ID3v2.3 tag by its date', ['ID3v2.3'], '2019-05-01'],
+    ['Vorbis comments by their date', ['vorbis'], '2019-05-01'],
+    ['an ID3v2.4 tag in front of Vorbis comments by the date, as the release date may be a Vorbis one', ['ID3v2.4', 'vorbis'], '2019-05-01'],
+  ])('dates %s', async (_case, tagTypes, publishedDate) => {
     const input = metadata({}, { date: '2019-05-01', releaseDate: '2021-03-02' });
-    input.native = {
-      'ID3v2.4': [
-        { id: 'TDRC', value: '2019-05-01' },
-        { id: 'TDRL', value: '2021-03-02' },
-      ],
-    };
+    input.format.tagTypes = tagTypes as IFormat['tagTypes'];
     mockParseFile.mockResolvedValue(input);
-    expect(await extractAudioMetadata('/books/book.mp3')).toMatchObject({ publishedDate: '2021-03-02', publishedYear: 2021 });
+    expect(await extractAudioMetadata('/books/book.mp3')).toMatchObject({ publishedDate });
   });
 
   it('takes the language of the audio track when no tag names one', async () => {
@@ -455,7 +458,7 @@ describe('duration and chapter reads', () => {
     await extractAudioMetadata('/books/book');
     expect(mockParseFile).toHaveBeenLastCalledWith(
       '/books/book',
-      expect.objectContaining({ duration: false, estimateCbrDuration: true, includeChapters: true, maxChapterCount: 1000, skipCovers: false }),
+      expect.objectContaining({ duration: true, estimateDuration: true, includeChapters: true, maxChapterCount: 1000, skipCovers: false }),
     );
     await extractAudioMetadata('/books/book', { cover: false });
     expect(mockParseFile).toHaveBeenLastCalledWith('/books/book', expect.objectContaining({ skipCovers: true }));
@@ -565,21 +568,50 @@ describe('real audio metadata', () => {
     });
   });
 
-  it('uses ffprobe for a binary FLAC cue sheet while retaining repeated credits from the parser', async () => {
+  it('reads the chapters of a FLAC cue sheet, from index 1 of each audio track, without ffprobe', async () => {
     const file = join(dir, 'cue.flac');
     const flac = await readFile(fixture('person-tags-repeated.flac'));
-    // Insert a CUESHEET block after STREAMINFO. Only ffprobe interprets its payload.
+    // 8 kHz, 800 samples: track 1 at 0, track 2 with a pre-gap until 400 samples (50 ms), a data track, the lead-out at the end.
+    const tracks: [number: number, offset: number, indexes: [number, number][], isData?: boolean][] = [
+      [1, 0, [[1, 0]]],
+      [
+        2,
+        200,
+        [
+          [0, 0],
+          [1, 200],
+        ],
+      ],
+      [3, 600, [[1, 0]], true],
+      [170, 800, []],
+    ];
+    const header = Buffer.alloc(396);
+    header[136] = 0x80;
+    header[395] = tracks.length;
+    const payload = Buffer.concat([
+      header,
+      ...tracks.flatMap(([number, offset, indexes, isData]) => {
+        const track = Buffer.alloc(36);
+        track.writeBigUInt64BE(BigInt(offset), 0);
+        track[8] = number;
+        track[21] = isData ? 0x80 : 0;
+        track[35] = indexes.length;
+        return [
+          track,
+          ...indexes.map(([indexNumber, indexOffset]) => {
+            const index = Buffer.alloc(12);
+            index.writeBigUInt64BE(BigInt(indexOffset), 0);
+            index[8] = indexNumber;
+            return index;
+          }),
+        ];
+      }),
+    ]);
+    const block = Buffer.concat([Buffer.from([5, 0, 0, 0]), payload]);
+    block.writeUIntBE(payload.length, 1, 3);
     const streamInfoEnd = 8 + flac.readUIntBE(5, 3);
-    const cue = Buffer.alloc(4 + 396);
-    cue[0] = 5;
-    cue.writeUIntBE(cue.length - 4, 1, 3);
-    await writeFile(file, Buffer.concat([flac.subarray(0, streamInfoEnd), cue, flac.subarray(streamInfoEnd)]));
-    const report = (...args: unknown[]) => {
-      const callback = args.at(-1) as (error: null, result: { stdout: string }) => void;
-      callback(null, { stdout: JSON.stringify({ chapters: [{ start_time: '0' }, { start_time: '0.05' }] }) });
-      return {} as ReturnType<typeof execFile>;
-    };
-    vi.mocked(execFile).mockImplementationOnce(report).mockImplementationOnce(report);
+    await writeFile(file, Buffer.concat([flac.subarray(0, streamInfoEnd), block, flac.subarray(streamInfoEnd)]));
+    vi.mocked(execFile).mockClear();
     const chapters = [
       { title: '', startMs: 0 },
       { title: '', startMs: 50 },
@@ -587,6 +619,56 @@ describe('real audio metadata', () => {
 
     expect(await extractAudioMetadata(file)).toMatchObject({ chapters, authors: [{ name: 'First Author' }, { name: 'Second Author' }] });
     expect((await probeAudioFile(file, 'builtin'))?.chapters).toEqual(chapters);
+    expect(vi.mocked(execFile)).not.toHaveBeenCalled();
+  });
+
+  // Cut from the LibriVox recording of The Happy Prince and Other Tales (public domain): the opening of each story.
+  const happyPrinceTags = {
+    title: 'The Happy Prince and Other Tales',
+    subtitle: 'Five stories for children',
+    authors: [{ name: 'Oscar Wilde', sortName: null }],
+    narrators: ['Phil Chenevert'],
+    publisher: 'LibriVox',
+    publishedDate: '2014-11-08',
+    publishedYear: 2014,
+    description: expect.stringMatching(/^A collection of five stories by Oscar Wilde/),
+    seriesName: 'Fairy Tales of Oscar Wilde',
+    seriesIndex: '1',
+    genres: ['Fairy Tales'],
+    language: 'eng',
+  };
+  const happyPrinceChapters = (secondsEach: number) =>
+    ['The Happy Prince', 'The Nightingale and the Rose', 'The Selfish Giant', 'The Devoted Friend', 'The Remarkable Rocket'].map((title, index) => ({
+      title,
+      startMs: index * secondsEach * 1000,
+    }));
+
+  it.each([
+    // 6 s of each story as VBR without a Xing header, tagged as ID3v2.3; ffprobe estimates 29.07 s from the file size.
+    // A full decode: 1151 frames of 576 samples at 22.05 kHz.
+    ['a VBR MP3 without a Xing header', 'vbr-without-header.mp3', (1151 * 576 * 1000) / 22_050, 6],
+    // 2 s of each story written to a pipe, so that STREAMINFO states 0 samples; ffprobe states no length.
+    // A full decode: 80,000 samples at 8 kHz.
+    ['a FLAC without a sample count', 'flac-without-sample-count.flac', (80_000 * 1000) / 8000, 2],
+    // 2 s of each story as AAC, with the cover only as a track of JPEG images, not as a covr atom.
+    // A full decode: 220,500 samples at 22.05 kHz.
+    ['an M4B with its cover as a track of JPEG images', 'cover-image-track.m4b', (220_500 * 1000) / 22_050, 2],
+  ])('reads the length, tags, chapters and cover of %s without ffprobe or ffmpeg', async (_case, name, exactMs, secondsEach) => {
+    const file = fixture(name);
+    const toleranceMs = 500;
+    const chapters = happyPrinceChapters(secondsEach);
+    vi.mocked(execFile).mockClear();
+    vi.mocked(spawn).mockClear();
+
+    const result = await extractAudioMetadata(file);
+    expect(result).toMatchObject({ ...happyPrinceTags, durationSeconds: Math.round(exactMs / 1000), chapters });
+    // The same generated 5,218-byte JPEG in each file, kept as stored.
+    expect(result?.coverBytes?.length).toBe(5218);
+    const probe = await probeAudioFile(file, 'builtin');
+    expect(probe).toMatchObject({ durationSeconds: Math.round(exactMs / 1000), chapters });
+    expect(Math.abs(probe!.durationMs! - exactMs)).toBeLessThanOrEqual(toleranceMs);
+    expect(vi.mocked(execFile)).not.toHaveBeenCalled();
+    expect(vi.mocked(spawn)).not.toHaveBeenCalled();
   });
 
   it('reads ID3v2 chapter starts in seconds and names untitled chapters after their element ID', async () => {

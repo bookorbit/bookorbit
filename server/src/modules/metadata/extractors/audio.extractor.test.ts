@@ -5,8 +5,8 @@ vi.mock('child_process', async (importOriginal) => {
   return { ...actual, execFile: vi.fn(), spawn: vi.fn() };
 });
 vi.mock('music-metadata', async (importOriginal) => {
-  const { selectCover, TrackType } = await importOriginal<typeof import('music-metadata')>();
-  return { selectCover, TrackType, parseFile: vi.fn() };
+  const { getCover, TrackType } = await importOriginal<typeof import('music-metadata')>();
+  return { getCover, TrackType, parseFile: vi.fn() };
 });
 
 import { execFile as execFileCallback, spawn } from 'child_process';
@@ -14,6 +14,7 @@ import { parseFile, TrackType } from 'music-metadata';
 import { pngClaimingSize, progressiveJpeg } from '../lib/cover-test-fixtures';
 import { extractAudioCover, extractAudioMetadata, probeAudioChapters, probeAudioFile } from './audio.extractor';
 import { EventEmitter } from 'events';
+import sharp from 'sharp';
 
 const mockExecFile = execFileCallback as unknown as Mock;
 const mockSpawn = spawn as unknown as Mock;
@@ -86,7 +87,7 @@ function resetMocks() {
 }
 
 function makeParsed(format: Record<string, unknown>) {
-  mockParseFile.mockResolvedValue({ format, common: {}, native: {}, quality: { warnings: [] } });
+  mockParseFile.mockResolvedValue({ format, common: {}, native: {}, quality: { warnings: [] }, tracks: [] });
 }
 
 describe('extractAudioMetadata falling back to ffprobe', () => {
@@ -120,37 +121,39 @@ describe('extractAudioMetadata falling back to ffprobe', () => {
     await expect(extractAudioMetadata('/path/book.m4b')).resolves.toMatchObject({ title: 'From ffprobe' });
   });
 
-  it('keeps the tags the parser read and takes only the length from ffprobe when the parser has none', async () => {
-    mockParseFile.mockResolvedValue({ format: {}, common: { album: 'From the parser' }, native: {}, quality: { warnings: [] } });
+  it('reads the whole file with ffprobe when the parser states no length', async () => {
+    mockParseFile.mockResolvedValue({ format: {}, common: { album: 'From the parser' }, native: {}, quality: { warnings: [] }, tracks: [] });
     makeExecFileSuccess(makeProbeOutput({ format: { duration: '542.1', tags: { album: 'From ffprobe' } } }));
 
-    await expect(extractAudioMetadata('/path/book.mp3', { cover: false })).resolves.toMatchObject({ title: 'From the parser', durationSeconds: 542 });
+    await expect(extractAudioMetadata('/path/book.mp3', { cover: false })).resolves.toMatchObject({ title: 'From ffprobe', durationSeconds: 542 });
     expect(mockExecFile).toHaveBeenCalledOnce();
-    expect(mockExecFile).toHaveBeenCalledWith(
-      'ffprobe',
-      expect.arrayContaining(['-show_entries', 'format=duration']),
-      expect.any(Object),
-      expect.any(Function),
-    );
   });
 
   it('validates chapters against the fractional length before rounding to stored seconds', async () => {
-    makeParsed({ chapters: [{ title: 'Closing', start: 11.3 }] });
-    makeExecFileSuccess(makeProbeOutput({ format: { duration: '10.4' } }));
-    expect(await extractAudioMetadata('/path/book.mp3')).toMatchObject({ durationSeconds: 10, chapters: [{ title: 'Closing', startMs: 11300 }] });
-    expect(mockExecFile).toHaveBeenCalledOnce();
+    makeParsed({ duration: 10.4, chapters: [{ title: 'Closing', start: 11.3 }] });
+    expect(await extractAudioMetadata('/path/book.mp3', { cover: false })).toMatchObject({
+      durationSeconds: 10,
+      chapters: [{ title: 'Closing', startMs: 11300 }],
+    });
+    expect(mockExecFile).not.toHaveBeenCalled();
   });
 
-  it('reads the file with ffprobe when neither the parser nor ffprobe states a length', async () => {
+  it('keeps the tags ffprobe read when neither the parser nor ffprobe states a length', async () => {
     makeParsed({});
     makeExecFileSuccess(makeProbeOutput({ format: { duration: undefined, tags: { album: 'From ffprobe' } } }));
 
     await expect(extractAudioMetadata('/path/book.mp3', { cover: false })).resolves.toMatchObject({ title: 'From ffprobe', durationSeconds: null });
-    expect(mockExecFile).toHaveBeenCalledTimes(2);
+    expect(mockExecFile).toHaveBeenCalledOnce();
   });
 
   it('keeps what the parser read without starting ffprobe', async () => {
-    mockParseFile.mockResolvedValue({ format: { duration: 60 }, common: { album: 'From the parser' }, native: {}, quality: { warnings: [] } });
+    mockParseFile.mockResolvedValue({
+      format: { duration: 60 },
+      common: { album: 'From the parser' },
+      native: {},
+      quality: { warnings: [] },
+      tracks: [],
+    });
 
     await expect(extractAudioMetadata('/path/book.m4b', { cover: false })).resolves.toMatchObject({ title: 'From the parser', durationSeconds: 60 });
     expect(mockExecFile).not.toHaveBeenCalled();
@@ -163,7 +166,7 @@ describe('extractAudioMetadata cover from ffmpeg after the parser', () => {
   const frame = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
 
   function parsedWith(format: Record<string, unknown>, picture?: { format: string; data: Uint8Array }[]) {
-    mockParseFile.mockResolvedValue({ format: { duration: 60, ...format }, common: { picture }, native: {}, quality: { warnings: [] } });
+    mockParseFile.mockResolvedValue({ format: { duration: 60, ...format }, common: { picture }, native: {}, quality: { warnings: [] }, tracks: [] });
   }
 
   it.each([
@@ -180,6 +183,24 @@ describe('extractAudioMetadata cover from ffmpeg after the parser', () => {
     expect((await extractAudioMetadata('/path/book.m4b'))?.coverBytes).toEqual(frame);
     expect(mockSpawn).toHaveBeenCalledOnce();
     expect(mockExecFile).not.toHaveBeenCalled();
+  });
+
+  it('takes the cover from an MP4 track of JPEG images without ffmpeg', async () => {
+    const cover = Buffer.from(
+      await sharp({ create: { width: 8, height: 8, channels: 3, background: '#336699' } })
+        .jpeg()
+        .toBuffer(),
+    );
+    mockParseFile.mockResolvedValue({
+      format: { duration: 60, container: 'M4A/mp42/isom', trackInfo: [{ type: TrackType.audio }, { type: TrackType.video }] },
+      common: {},
+      native: {},
+      quality: { warnings: [] },
+      tracks: [{ common: {}, video: { picture: { format: 'image/jpeg', data: new Uint8Array(cover) } } }],
+    });
+
+    expect((await extractAudioMetadata('/path/book.m4b'))?.coverBytes).toEqual(cover);
+    expect(mockSpawn).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -206,12 +227,12 @@ describe('extractAudioMetadata cover from ffmpeg after the parser', () => {
     expect(mockExecFile).not.toHaveBeenCalled();
   });
 
-  it('reads the length to the end only for formats which keep it there', async () => {
+  it('asks for the length in every format, estimated where a full read would be needed', async () => {
     parsedWith({});
-    await extractAudioMetadata('/path/book.mp3', { cover: false });
-    expect(mockParseFile).toHaveBeenLastCalledWith('/path/book.mp3', expect.objectContaining({ duration: false, estimateCbrDuration: true }));
-    await extractAudioMetadata('/path/book.opus', { cover: false });
-    expect(mockParseFile).toHaveBeenLastCalledWith('/path/book.opus', expect.objectContaining({ duration: true }));
+    for (const path of ['/path/book.mp3', '/path/book.opus', '/path/book.m4b', '/path/book.flac']) {
+      await extractAudioMetadata(path, { cover: false });
+      expect(mockParseFile).toHaveBeenLastCalledWith(path, expect.objectContaining({ duration: true, estimateDuration: true }));
+    }
   });
 });
 
@@ -1033,7 +1054,8 @@ describe('probeAudioFile with the built-in reader', () => {
     });
     expect(mockExecFile).not.toHaveBeenCalled();
     expect(mockParseFile).toHaveBeenCalledWith('/books/Book/book.m4b', {
-      duration: false,
+      duration: true,
+      estimateDuration: true,
       includeChapters: true,
       maxChapterCount: 1000,
       signal: expect.any(AbortSignal),
@@ -1070,16 +1092,6 @@ describe('probeAudioFile with the built-in reader', () => {
     makeParsed({ duration: 180.023, containerDuration: 180 });
 
     expect(await probeAudioFile('/books/Book/book.m4b', 'builtin')).toMatchObject({ durationSeconds: 180, durationMs: 180_000 });
-  });
-
-  it('asks for the end-of-file read only for Ogg, whose length is in its last page', async () => {
-    makeParsed({ duration: 228.107 });
-
-    await probeAudioFile('/books/Book/part.opus', 'builtin');
-    await probeAudioFile('/books/Book/part.OGG', 'builtin');
-    await probeAudioFile('/books/Book/part.flac', 'builtin');
-
-    expect(mockParseFile.mock.calls.map(([, options]) => (options as { duration: boolean }).duration)).toEqual([true, true, false]);
   });
 
   it('falls back to ffprobe when the parser states no length', async () => {
