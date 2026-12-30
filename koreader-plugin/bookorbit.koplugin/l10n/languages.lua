@@ -22,6 +22,11 @@ return {
         plural_forms = "nplurals=2; plural=n != 1;",
         plural = function(n) return n ~= 1 and 1 or 0 end,
     },
+    fr = {
+        forms = 2,
+        plural_forms = "nplurals=2; plural=n > 1;",
+        plural = function(n) return n > 1 and 1 or 0 end,
+    },
     it_IT = {
         forms = 2,
         plural_forms = "nplurals=2; plural=n != 1;",
