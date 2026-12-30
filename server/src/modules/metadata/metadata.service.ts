@@ -905,12 +905,15 @@ export class MetadataService {
     const sources: AudioChapterSource[] = [];
     await onProgress?.(0, orderedAudioPaths.length);
     for (const absolutePath of orderedAudioPaths) {
-      const { chapters, durationMs } = await probeAudioChapters(absolutePath);
+      const hint = byPath.get(absolutePath);
+      const stamp = hint?.chapterWriteProvenance;
+      // Read as a scan does, so that a revert restores the chapters the scan found.
+      const { chapters, durationMs } = stamp
+        ? await probeAudioChapters(absolutePath)
+        : await probeAudioChapters(absolutePath, this.audioTools.scanReader);
       // A failed probe also reads as "no chapters", so a missing or unreadable file would otherwise
       // pass for a chapterless one and a revert would clear the stored list.
       if (durationMs === null) return null;
-      const hint = byPath.get(absolutePath);
-      const stamp = hint?.chapterWriteProvenance;
       const stats = stamp ? await stat(absolutePath) : null;
       const verified =
         stamp &&

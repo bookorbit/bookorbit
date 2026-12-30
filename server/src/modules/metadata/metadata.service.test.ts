@@ -2910,6 +2910,45 @@ describe('MetadataService', () => {
       await expect(service.readEmbeddedChapters([partTwo])).resolves.toBeNull();
       await expect(service.readEmbeddedChapters([partOne])).resolves.toEqual([]);
     });
+
+    it('reads the files with the scan reader, so that a revert restores the chapters the scan found', async () => {
+      const service = makeService(makeDb().db);
+      mockProbeAudioChapters.mockResolvedValue({ chapters: [{ title: 'Opening', startMs: 0 }], durationMs: 100_000 });
+
+      await expect(service.readEmbeddedChapters([partOne])).resolves.toEqual([{ title: 'Opening', startMs: 0 }]);
+      expect(mockProbeAudioChapters).toHaveBeenCalledExactlyOnceWith(partOne, 'builtin');
+    });
+
+    it('re-reads a file holding a chapter write with ffprobe, the reading that write was verified against', async () => {
+      const service = makeService(makeDb().db);
+      const written = [
+        { title: 'Chapter 1', startMs: 0 },
+        { title: 'Chapter 2', startMs: 61_000 },
+      ];
+      audiobookChapters.fileChapterHints.mockResolvedValue([
+        {
+          absolutePath: partOne,
+          durationSeconds: 360,
+          chapterWriteProvenance: { mtimeMs: 1_000, sizeBytes: 2_048, chapters: written, startsMs: [0, 61_250], continuation: false },
+        },
+      ]);
+      vi.mocked(stat).mockResolvedValue({ size: 2_048, mtime: new Date(1_000) } as never);
+      mockProbeAudioChapters.mockImplementation((absolutePath: string) =>
+        Promise.resolve(
+          absolutePath === partOne
+            ? { chapters: written, durationMs: 360_000 }
+            : { chapters: [{ title: 'Chapter 3', startMs: 0 }], durationMs: 240_000 },
+        ),
+      );
+
+      await expect(service.readEmbeddedChapters([partOne, partTwo], 42)).resolves.toEqual([
+        { title: 'Chapter 1', startMs: 0 },
+        { title: 'Chapter 2', startMs: 61_250 },
+        { title: 'Chapter 3', startMs: 360_000 },
+      ]);
+      expect(mockProbeAudioChapters).toHaveBeenCalledWith(partOne);
+      expect(mockProbeAudioChapters).toHaveBeenCalledWith(partTwo, 'builtin');
+    });
   });
 
   describe('fixed-layout persistence', () => {

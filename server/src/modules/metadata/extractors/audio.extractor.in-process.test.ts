@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { resolve, join } from 'path';
@@ -9,12 +9,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { LyricsContentType, parseFile, TimestampFormat, TrackType, type IAudioMetadata, type ICommonTagsResult, type IFormat } from 'music-metadata';
 import { extractAudioCover, extractAudioMetadata, probeAudioChapters, probeAudioFile } from './audio.extractor';
 
-// Without ffprobe, a hand-over to it shows up as a failed read.
+// Without ffprobe, a hand-over to it shows up as a failed read. ffmpeg still runs, but is counted.
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>();
   return {
     ...actual,
     execFile: vi.fn((...args: unknown[]) => (args.at(-1) as (error: Error) => void)(new Error('ffprobe is not available in this test'))),
+    spawn: vi.fn(actual.spawn),
   };
 });
 
@@ -619,6 +620,55 @@ describe('real audio metadata', () => {
     expect(await extractAudioMetadata(file)).toMatchObject({ chapters, authors: [{ name: 'First Author' }, { name: 'Second Author' }] });
     expect((await probeAudioFile(file, 'builtin'))?.chapters).toEqual(chapters);
     expect(vi.mocked(execFile)).not.toHaveBeenCalled();
+  });
+
+  // Cut from the LibriVox recording of The Happy Prince and Other Tales (public domain): the opening of each story.
+  const happyPrinceTags = {
+    title: 'The Happy Prince and Other Tales',
+    subtitle: 'Five stories for children',
+    authors: [{ name: 'Oscar Wilde', sortName: null }],
+    narrators: ['Phil Chenevert'],
+    publisher: 'LibriVox',
+    publishedDate: '2014-11-08',
+    publishedYear: 2014,
+    description: expect.stringMatching(/^A collection of five stories by Oscar Wilde/),
+    seriesName: 'Fairy Tales of Oscar Wilde',
+    seriesIndex: '1',
+    genres: ['Fairy Tales'],
+    language: 'eng',
+  };
+  const happyPrinceChapters = (secondsEach: number) =>
+    ['The Happy Prince', 'The Nightingale and the Rose', 'The Selfish Giant', 'The Devoted Friend', 'The Remarkable Rocket'].map((title, index) => ({
+      title,
+      startMs: index * secondsEach * 1000,
+    }));
+
+  it.each([
+    // 6 s of each story as VBR without a Xing header, tagged as ID3v2.3; ffprobe estimates 29.07 s from the file size.
+    // A full decode: 1151 frames of 576 samples at 22.05 kHz.
+    ['a VBR MP3 without a Xing header', 'vbr-without-header.mp3', (1151 * 576 * 1000) / 22_050, 6],
+    // 2 s of each story written to a pipe, so that STREAMINFO states 0 samples; ffprobe states no length.
+    // A full decode: 80,000 samples at 8 kHz.
+    ['a FLAC without a sample count', 'flac-without-sample-count.flac', (80_000 * 1000) / 8000, 2],
+    // 2 s of each story as AAC, with the cover only as a track of JPEG images, not as a covr atom.
+    // A full decode: 220,500 samples at 22.05 kHz.
+    ['an M4B with its cover as a track of JPEG images', 'cover-image-track.m4b', (220_500 * 1000) / 22_050, 2],
+  ])('reads the length, tags, chapters and cover of %s without ffprobe or ffmpeg', async (_case, name, exactMs, secondsEach) => {
+    const file = fixture(name);
+    const toleranceMs = 500;
+    const chapters = happyPrinceChapters(secondsEach);
+    vi.mocked(execFile).mockClear();
+    vi.mocked(spawn).mockClear();
+
+    const result = await extractAudioMetadata(file);
+    expect(result).toMatchObject({ ...happyPrinceTags, durationSeconds: Math.round(exactMs / 1000), chapters });
+    // The same generated 5,218-byte JPEG in each file, kept as stored.
+    expect(result?.coverBytes?.length).toBe(5218);
+    const probe = await probeAudioFile(file, 'builtin');
+    expect(probe).toMatchObject({ durationSeconds: Math.round(exactMs / 1000), chapters });
+    expect(Math.abs(probe!.durationMs! - exactMs)).toBeLessThanOrEqual(toleranceMs);
+    expect(vi.mocked(execFile)).not.toHaveBeenCalled();
+    expect(vi.mocked(spawn)).not.toHaveBeenCalled();
   });
 
   it('reads ID3v2 chapter starts in seconds and names untitled chapters after their element ID', async () => {
