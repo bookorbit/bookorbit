@@ -17,13 +17,14 @@ The web app is translated separately, in Crowdin; see [LOCALIZATION.md](../../do
 
 ## Languages
 
-| Language | Catalog    | Reviewers       |
-| -------- | ---------- | --------------- |
-| Spanish  | `es.po`    | Reviewer wanted |
-| Russian  | `ru.po`    | Reviewer wanted |
-| Italian  | `it_IT.po` | Topolynx        |
+| Language           | Catalog    | Reviewers       |
+| ------------------ | ---------- | --------------- |
+| Spanish            | `es.po`    | Reviewer wanted |
+| Russian            | `ru.po`    | Reviewer wanted |
+| Italian            | `it_IT.po` | Topolynx        |
+| Simplified Chinese | `zh_CN.po` | RyanStarFox     |
 
-The Spanish catalog was first translated by zeedif, the Russian one by ezhkov-ph and the Italian by Topolynx.
+The Spanish catalog was first translated by zeedif, the Russian one by ezhkov-ph, the Italian by Topolynx and the Simplified Chinese by RyanStarFox.
 
 ## Update a language
 
