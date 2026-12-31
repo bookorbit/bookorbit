@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { Permission } from '@bookorbit/types';
-import type { ContentFilterRules } from '@bookorbit/types';
+import type { ContentFilterRules, UserSettings } from '@bookorbit/types';
 import { PermissionService } from '../../common/services/permission.service';
 import { OpdsUserService } from './opds-user.service';
 import { AuthService } from '../auth/auth.service';
@@ -16,9 +16,14 @@ export interface OpdsRequestUser {
   username: string;
   sortOrder: 'recent' | 'title_asc' | 'title_desc' | 'author_asc' | 'author_desc' | 'series_asc' | 'series_desc';
   readAloudDelivery?: 'original' | 'audioless_epub' | null;
+  collapseAuthorSeries?: boolean;
   isSuperuser: boolean;
   coverToken: string;
   contentFilters: ContentFilterRules;
+}
+
+function isAuthorSeriesCollapsed(settings: unknown): boolean {
+  return (settings as UserSettings | null | undefined)?.seriesCollapsePreferences?.authorPages === true;
 }
 
 export function createCoverToken(userId: number, secret: string): string {
@@ -85,6 +90,7 @@ export class OpdsAuthGuard implements CanActivate {
         userId: fullUser.id,
         username: fullUser.username,
         sortOrder: 'recent',
+        collapseAuthorSeries: isAuthorSeriesCollapsed(fullUser.settings),
         isSuperuser: fullUser.isSuperuser,
         coverToken: tokenParam,
         contentFilters: fullUser.contentFilters,
@@ -136,6 +142,7 @@ export class OpdsAuthGuard implements CanActivate {
       username: result.opdsUser.username,
       sortOrder: result.opdsUser.sortOrder,
       readAloudDelivery: result.opdsUser.readAloudDelivery,
+      collapseAuthorSeries: isAuthorSeriesCollapsed(fullUser.settings),
       isSuperuser: fullUser.isSuperuser,
       coverToken: createCoverToken(result.parentUser.id, secret),
       contentFilters: fullUser.contentFilters,

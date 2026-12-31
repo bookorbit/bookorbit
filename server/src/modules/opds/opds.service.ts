@@ -91,10 +91,24 @@ export class OpdsService {
 
   // Author entries link by id. ?author=<name> still filters, so links clients
   // saved before the switch keep working, but new links never depend on a name.
-  generateAuthorsNavigation(items: { id: number; name: string; bookCount: number }[], page = 1, size = 50, hasNext = false, total?: number): string {
+  generateAuthorsNavigation(
+    items: { id: number; name: string; bookCount: number }[],
+    page = 1,
+    size = 50,
+    hasNext = false,
+    total?: number,
+    collapseSeries = false,
+  ): string {
     const now = new Date().toISOString();
     const entries = items.map((a) =>
-      this.navEntry(`urn:bookorbit:author:${a.id}`, a.name, `${a.bookCount} books`, `${BASE}/catalog?authorId=${a.id}`, now, OPDS_MIME_ACQ),
+      this.navEntry(
+        `urn:bookorbit:author:${a.id}`,
+        a.name,
+        `${a.bookCount} books`,
+        collapseSeries ? `${BASE}/authors/${a.id}` : `${BASE}/catalog?authorId=${a.id}`,
+        now,
+        collapseSeries ? OPDS_MIME_NAV : OPDS_MIME_ACQ,
+      ),
     );
 
     const pageUrl = (p: number) => `${BASE}/authors?page=${p}&size=${size}`;
@@ -112,6 +126,42 @@ export class OpdsService {
     }
 
     return this.wrapFeed('Authors', 'urn:bookorbit:authors', now, links, entries);
+  }
+
+  generateAuthorSeriesNavigation(
+    author: { id: number; name: string },
+    series: { id: number; name: string; bookCount: number }[],
+    totalBooks: number,
+  ): string {
+    const now = new Date().toISOString();
+    const links = [
+      xmlLink('self', `${BASE}/authors/${author.id}`, OPDS_MIME_NAV),
+      xmlLink('start', BASE, OPDS_MIME_NAV),
+      xmlLink('up', `${BASE}/authors`, OPDS_MIME_NAV),
+      ...this.searchLinks(),
+    ];
+    const entries = [
+      this.navEntry(
+        `urn:bookorbit:author:${author.id}:all`,
+        'All Books',
+        `${totalBooks} books`,
+        `${BASE}/catalog?authorId=${author.id}`,
+        now,
+        OPDS_MIME_ACQ,
+      ),
+      ...series.map((s) =>
+        this.navEntry(
+          `urn:bookorbit:author:${author.id}:series:${s.id}`,
+          s.name,
+          `${s.bookCount} books`,
+          `${BASE}/catalog?authorId=${author.id}&seriesId=${s.id}`,
+          now,
+          OPDS_MIME_ACQ,
+        ),
+      ),
+    ];
+
+    return this.wrapFeed(author.name, `urn:bookorbit:author:${author.id}:series`, now, links, entries);
   }
 
   generateSeriesNavigation(items: { id?: number; name: string; bookCount: number }[]): string {

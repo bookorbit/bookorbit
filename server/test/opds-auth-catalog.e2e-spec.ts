@@ -1066,6 +1066,132 @@ describe('OPDS auth and catalog (e2e)', { timeout: 120_000 }, () => {
     });
   });
 
+  describe('per-author series collapse navigation', () => {
+    it('gates /authors links on seriesCollapsePreferences.authorPages and scopes series counts and up links per author', async () => {
+      const [visibleAuthor] = await ctx.db
+        .select({ id: schema.authors.id })
+        .from(schema.authors)
+        .where(eq(schema.authors.name, visibleAuthorName))
+        .limit(1);
+      const [hiddenAuthor] = await ctx.db
+        .select({ id: schema.authors.id })
+        .from(schema.authors)
+        .where(eq(schema.authors.name, hiddenAuthorName))
+        .limit(1);
+      const [visibleSeries] = await ctx.db
+        .select({ id: schema.bookSeries.id })
+        .from(schema.bookSeries)
+        .where(eq(schema.bookSeries.name, visibleSeriesName))
+        .limit(1);
+      expect(visibleAuthor).toBeDefined();
+      expect(hiddenAuthor).toBeDefined();
+      expect(visibleSeries).toBeDefined();
+
+      // Add a co-author on one book in the shared series to verify per-author counts.
+      const coAuthorName = `Co Author ${randomUUID().slice(0, 8)}`;
+      await linkBookAuthor(visibleBookAlpha.bookId, coAuthorName);
+      const [coAuthor] = await ctx.db.select({ id: schema.authors.id }).from(schema.authors).where(eq(schema.authors.name, coAuthorName)).limit(1);
+      expect(coAuthor).toBeDefined();
+
+      const [originalOwner] = await ctx.db
+        .select({ settings: schema.users.settings })
+        .from(schema.users)
+        .where(eq(schema.users.id, owner.userId))
+        .limit(1);
+
+      const findEntry = ($: ReturnType<typeof load>, entryId: string) => $('entry').filter((_i, el) => $(el).children('id').text() === entryId);
+
+      try {
+        // Default (flag false/unset): /authors links straight to the acquisition catalog.
+        const flatAuthors = await opdsGet('/api/v1/opds/authors?page=1&size=100', ownerCredentials);
+        expect(flatAuthors.statusCode).toBe(200);
+        const $flat = load(flatAuthors.body, { xmlMode: true });
+        const flatLink = findEntry($flat, `urn:bookorbit:author:${visibleAuthor!.id}`).find('link[rel="subsection"]');
+        expect(flatLink.attr('href')).toBe(`/api/v1/opds/catalog?authorId=${visibleAuthor!.id}`);
+        expect(flatLink.attr('type')).toBe('application/atom+xml;profile=opds-catalog;kind=acquisition');
+
+        // Enable authorPages collapse preference for owner.
+        await ctx.db
+          .update(schema.users)
+          .set({
+            settings: {
+              ...(originalOwner?.settings ?? {}),
+              seriesCollapsePreferences: { global: false, libraries: {}, collections: {}, authorPages: true },
+            },
+          })
+          .where(eq(schema.users.id, owner.userId));
+
+        const collapsedAuthors = await opdsGet('/api/v1/opds/authors?page=1&size=100', ownerCredentials);
+        expect(collapsedAuthors.statusCode).toBe(200);
+        const $collapsed = load(collapsedAuthors.body, { xmlMode: true });
+        const collapsedLink = findEntry($collapsed, `urn:bookorbit:author:${visibleAuthor!.id}`).find('link[rel="subsection"]');
+        expect(collapsedLink.attr('href')).toBe(`/api/v1/opds/authors/${visibleAuthor!.id}`);
+        expect(collapsedLink.attr('type')).toBe('application/atom+xml;profile=opds-catalog;kind=navigation');
+
+        // Follow the per-author series navigation feed.
+        const authorNav = await opdsGet(`/api/v1/opds/authors/${visibleAuthor!.id}`, ownerCredentials);
+        expect(authorNav.statusCode).toBe(200);
+        expect(authorNav.headers['content-type']).toContain('kind=navigation');
+        const $nav = load(authorNav.body, { xmlMode: true });
+        expect($nav('feed > link[rel="up"]').attr('href')).toBe('/api/v1/opds/authors');
+        const allEntry = findEntry($nav, `urn:bookorbit:author:${visibleAuthor!.id}:all`);
+        expect(allEntry.find('title').text()).toBe('All Books');
+        expect(allEntry.find('content').text()).toBe('2 books');
+        expect(allEntry.find('link[rel="subsection"]').attr('href')).toBe(`/api/v1/opds/catalog?authorId=${visibleAuthor!.id}`);
+
+        const seriesEntry = findEntry($nav, `urn:bookorbit:author:${visibleAuthor!.id}:series:${visibleSeries!.id}`);
+        expect(seriesEntry.find('title').text()).toBe(visibleSeriesName);
+        expect(seriesEntry.find('content').text()).toBe('2 books');
+        const seriesHref = seriesEntry.find('link[rel="subsection"]').attr('href');
+        expect(seriesHref).toBe(`/api/v1/opds/catalog?authorId=${visibleAuthor!.id}&seriesId=${visibleSeries!.id}`);
+
+        // Co-author shares the same series but only has 1 visible book in it.
+        const coAuthorNav = await opdsGet(`/api/v1/opds/authors/${coAuthor!.id}`, ownerCredentials);
+        expect(coAuthorNav.statusCode).toBe(200);
+        const $coNav = load(coAuthorNav.body, { xmlMode: true });
+        expect(findEntry($coNav, `urn:bookorbit:author:${coAuthor!.id}:series:${visibleSeries!.id}`).find('content').text()).toBe('1 books');
+
+        // Following the series link returns books and points up back to /authors/:authorId.
+        const seriesCatalog = await opdsGet(seriesHref!, ownerCredentials);
+        expect(seriesCatalog.statusCode).toBe(200);
+        const $catalog = load(seriesCatalog.body, { xmlMode: true });
+        expect($catalog('feed > link[rel="up"]').attr('href')).toBe(`/api/v1/opds/authors/${visibleAuthor!.id}`);
+        expect($catalog('opensearch\\:totalResults').text()).toBe('2');
+
+        // Author whose books live only in an inaccessible library returns 404.
+        const hiddenNav = await opdsGet(`/api/v1/opds/authors/${hiddenAuthor!.id}`, ownerCredentials);
+        expectError(hiddenNav, 404, 'Author not found');
+
+        // Author whose visible books are excluded by content filters also returns 404.
+        const [excludedTag] = await ctx.db
+          .insert(schema.tags)
+          .values({ name: `opds-exclude-${randomUUID().slice(0, 8)}` })
+          .returning({ id: schema.tags.id });
+        await ctx.db.insert(schema.bookTags).values({ bookId: visibleBookAlpha.bookId, tagId: excludedTag.id });
+        await ctx.db.insert(schema.userContentFilterTags).values({
+          userId: owner.userId,
+          tagId: excludedTag.id,
+          filterType: 'exclude',
+        });
+        try {
+          const filteredCoAuthorNav = await opdsGet(`/api/v1/opds/authors/${coAuthor!.id}`, ownerCredentials);
+          expectError(filteredCoAuthorNav, 404, 'Author not found');
+        } finally {
+          await ctx.db.delete(schema.userContentFilterTags).where(eq(schema.userContentFilterTags.userId, owner.userId));
+          await ctx.db.delete(schema.bookTags).where(eq(schema.bookTags.tagId, excludedTag.id));
+          await ctx.db.delete(schema.tags).where(eq(schema.tags.id, excludedTag.id));
+        }
+      } finally {
+        await ctx.db
+          .update(schema.users)
+          .set({ settings: originalOwner?.settings ?? {} })
+          .where(eq(schema.users.id, owner.userId));
+        await ctx.db.delete(schema.bookAuthors).where(eq(schema.bookAuthors.authorId, coAuthor!.id));
+        await ctx.db.delete(schema.authors).where(eq(schema.authors.id, coAuthor!.id));
+      }
+    });
+  });
+
   async function attachContentFileToBook(
     bookId: number,
     library: CreatedLibrary,

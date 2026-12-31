@@ -280,6 +280,29 @@ describe('OpdsBookService', () => {
     expect(seriesChain.innerJoin).toHaveBeenCalledWith(bookSeriesMemberships, expect.anything());
   });
 
+  it('returns per-author series navigation scoped to accessible libraries and title order', async () => {
+    const { service, userPreferences } = makeService([
+      [],
+      [{ id: 12, name: 'Frank Herbert', totalBooks: 6 }],
+      [{ id: 42, name: 'Dune', bookCount: 4 }],
+    ]);
+    const accessSpy = vi.spyOn(service, 'getAccessibleLibraryIds');
+
+    accessSpy.mockResolvedValueOnce([]);
+    await expect(service.getAuthorSeriesNavigation(1, 12)).resolves.toBeNull();
+
+    accessSpy.mockResolvedValueOnce([1]);
+    await expect(service.getAuthorSeriesNavigation(1, 999)).resolves.toBeNull();
+
+    accessSpy.mockResolvedValueOnce([1]);
+    await expect(service.getAuthorSeriesNavigation(1, 12)).resolves.toEqual({
+      author: { id: 12, name: 'Frank Herbert' },
+      series: [{ id: 42, name: 'Dune', bookCount: 4 }],
+      totalBooks: 6,
+    });
+    expect(userPreferences.getTitleOrderMode).toHaveBeenCalledWith(1);
+  });
+
   it.each([
     { userId: 7, isPublic: false, allowed: true },
     { userId: 999, isPublic: true, allowed: true },
