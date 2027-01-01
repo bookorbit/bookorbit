@@ -81,6 +81,10 @@ describe('OpdsService', () => {
       ['collections', () => service.generateCollectionsNavigation([{ id: 1, name: 'Favourites', bookCount: 2 }])],
       ['smart scopes', () => service.generateSmartScopesNavigation([{ id: 1, name: 'Unread', icon: null }])],
       ['authors', () => service.generateAuthorsNavigation([{ id: 1, name: 'Brandon Sanderson', bookCount: 2 }])],
+      [
+        'author series',
+        () => service.generateAuthorSeriesNavigation({ id: 1, name: 'Brandon Sanderson' }, [{ id: 10, name: 'Mistborn', bookCount: 3 }], 5),
+      ],
       ['series', () => service.generateSeriesNavigation([{ id: 1, name: 'Mistborn', bookCount: 2 }])],
       ['acquisition', () => service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 0, 1, 50, `${BASE}/catalog`, 'tok')],
     ];
@@ -191,6 +195,63 @@ describe('OpdsService', () => {
       expect(xml).not.toContain('rel="previous"');
       expect(xml).not.toContain('rel="first"');
       expect(xml).not.toContain('rel="next"');
+    });
+
+    it('links authors to the per-author series navigation feed when collapseSeries is enabled', () => {
+      const xml = service.generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 1, 50, false, 1, true);
+
+      expect(xml).toContain(`href="${BASE}/authors/12"`);
+      expect(xml).toContain('type="application/atom+xml;profile=opds-catalog;kind=navigation"');
+      expect(xml).not.toContain(`href="${BASE}/catalog?authorId=12"`);
+    });
+  });
+
+  describe('generateAuthorSeriesNavigation', () => {
+    it('lists All Books first followed by each series scoped to authorId and seriesId', () => {
+      const xml = service.generateAuthorSeriesNavigation(
+        { id: 4, name: 'Agatha Christie' },
+        [
+          { id: 10, name: 'Hercule Poirot', bookCount: 98 },
+          { id: 11, name: 'Miss Marple', bookCount: 12 },
+        ],
+        222,
+      );
+
+      expect(xml).toContain('<title>Agatha Christie</title>');
+      expect(xml).toContain('<id>urn:bookorbit:author:4:series</id>');
+      expect(xml).toContain(`<link rel="self" href="${BASE}/authors/4"`);
+      expect(xml).toContain(`<link rel="start" href="${BASE}"`);
+      expect(xml).toContain(`<link rel="up" href="${BASE}/authors"`);
+
+      const allIndex = xml.indexOf('<title>All Books</title>');
+      const poirotIndex = xml.indexOf('<title>Hercule Poirot</title>');
+      const marpleIndex = xml.indexOf('<title>Miss Marple</title>');
+      expect(allIndex).toBeGreaterThan(-1);
+      expect(poirotIndex).toBeGreaterThan(allIndex);
+      expect(marpleIndex).toBeGreaterThan(poirotIndex);
+
+      expect(xml).toContain(`<id>urn:bookorbit:author:4:all</id>`);
+      expect(xml).toContain('222 books');
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=4"`);
+      expect(xml).toContain(`<id>urn:bookorbit:author:4:series:10</id>`);
+      expect(xml).toContain('98 books');
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=4&amp;seriesId=10"`);
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=4&amp;seriesId=11"`);
+    });
+
+    it('escapes special characters in author and series names', () => {
+      const xml = service.generateAuthorSeriesNavigation({ id: 9, name: "O'Brien & Co." }, [{ id: 2, name: '<Book & Film>', bookCount: 1 }], 1);
+
+      expect(xml).toContain('<title>O&apos;Brien &amp; Co.</title>');
+      expect(xml).toContain('<title>&lt;Book &amp; Film&gt;</title>');
+    });
+
+    it('still includes All Books when an author has no series', () => {
+      const xml = service.generateAuthorSeriesNavigation({ id: 5, name: 'Solo Author' }, [], 3);
+
+      expect(xml).toContain('<title>All Books</title>');
+      expect(xml).toContain('3 books');
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=5"`);
     });
   });
 

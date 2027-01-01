@@ -790,6 +790,57 @@ export class OpdsBookService {
       .orderBy(keyOrderBy(seriesNameKey(titleOrder), 'ASC'), bookSeries.id);
   }
 
+  async getAuthorSeriesNavigation(
+    userId: number,
+    authorId: number,
+    isSuperuser = false,
+    contentFilters?: ContentFilterRules,
+  ): Promise<{
+    author: { id: number; name: string };
+    series: { id: number; name: string; bookCount: number }[];
+    totalBooks: number;
+  } | null> {
+    const accessibleIds = await this.getAccessibleLibraryIds(userId, isSuperuser);
+    if (accessibleIds.length === 0) return null;
+
+    const filterClauses = !isSuperuser && contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
+    const bookJoin = and(eq(books.id, bookAuthors.bookId), eq(books.status, 'present'), inArray(books.libraryId, accessibleIds), ...filterClauses)!;
+
+    const [authorRow] = await this.db
+      .select({
+        id: authors.id,
+        name: authors.name,
+        totalBooks: sql<number>`count(DISTINCT ${books.id})::int`,
+      })
+      .from(authors)
+      .innerJoin(bookAuthors, eq(bookAuthors.authorId, authors.id))
+      .innerJoin(books, bookJoin)
+      .where(eq(authors.id, authorId))
+      .groupBy(authors.id, authors.name);
+
+    if (!authorRow || authorRow.totalBooks === 0) return null;
+
+    const titleOrder = await this.userPreferences.getTitleOrderMode(userId);
+    const seriesRows = await this.db
+      .select({
+        id: bookSeries.id,
+        name: bookSeries.name,
+        bookCount: sql<number>`count(DISTINCT ${books.id})::int`,
+      })
+      .from(bookSeries)
+      .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.seriesId, bookSeries.id))
+      .innerJoin(bookAuthors, and(eq(bookAuthors.bookId, bookSeriesMemberships.bookId), eq(bookAuthors.authorId, authorId)))
+      .innerJoin(books, bookJoin)
+      .groupBy(bookSeries.id, bookSeries.name)
+      .orderBy(keyOrderBy(seriesNameKey(titleOrder), 'ASC'), bookSeries.id);
+
+    return {
+      author: { id: authorRow.id, name: authorRow.name },
+      series: seriesRows,
+      totalBooks: authorRow.totalBooks,
+    };
+  }
+
   async getDistinctAuthorsPage(
     userId: number,
     opts: {

@@ -31,6 +31,7 @@ async function makeController() {
     generateCollectionsNavigation: vi.fn().mockReturnValue('<collections />'),
     generateSmartScopesNavigation: vi.fn().mockReturnValue('<smartScopes />'),
     generateAuthorsNavigation: vi.fn().mockReturnValue('<authors />'),
+    generateAuthorSeriesNavigation: vi.fn().mockReturnValue('<author-series />'),
     generateSeriesNavigation: vi.fn().mockReturnValue('<series />'),
     generateAcquisitionFeed: vi.fn().mockReturnValue('<feed />'),
     generateOpenSearchDescription: vi.fn().mockReturnValue('<search />'),
@@ -40,6 +41,11 @@ async function makeController() {
     getUserCollections: vi.fn().mockResolvedValue([{ id: 4, name: 'Favorites', bookCount: 2 }]),
     getUserSmartScopes: vi.fn().mockResolvedValue([{ id: 7, name: 'Unread', icon: 'sparkles' }]),
     getDistinctAuthorsPage: vi.fn().mockResolvedValue({ items: [{ id: 12, name: 'Frank Herbert', bookCount: 3 }], hasNext: false, total: 1 }),
+    getAuthorSeriesNavigation: vi.fn().mockResolvedValue({
+      author: { id: 12, name: 'Frank Herbert' },
+      series: [{ id: 5, name: 'Dune', bookCount: 3 }],
+      totalBooks: 5,
+    }),
     getDistinctSeries: vi.fn().mockResolvedValue([
       { name: null, bookCount: 1 },
       { name: 'Dune', bookCount: 2 },
@@ -149,7 +155,7 @@ describe('OpdsController', () => {
     await controller.authors(user, 2, 10, makeReply());
 
     expect(opdsBookService.getDistinctAuthorsPage).toHaveBeenCalledWith(8, { limit: 10, offset: 10, details: false }, false, undefined);
-    expect(opdsService.generateAuthorsNavigation).toHaveBeenCalledWith([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 2, 10, false, 11);
+    expect(opdsService.generateAuthorsNavigation).toHaveBeenCalledWith([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 2, 10, false, 11, false);
 
     await controller.authors(user, 0, 200, makeReply());
     expect(opdsBookService.getDistinctAuthorsPage).toHaveBeenLastCalledWith(8, { limit: 100, offset: 0, details: false }, false, undefined);
@@ -159,7 +165,36 @@ describe('OpdsController', () => {
     const items = [{ id: 12, name: 'Frank Herbert', bookCount: 3 }];
     opdsBookService.getDistinctAuthorsPage.mockResolvedValueOnce({ items, hasNext: false, total: 50_002 });
     await controller.authors(user, 50_002, 1, makeReply());
-    expect(opdsService.generateAuthorsNavigation).toHaveBeenLastCalledWith(items, 50_002, 1, false, 50_002);
+    expect(opdsService.generateAuthorsNavigation).toHaveBeenLastCalledWith(items, 50_002, 1, false, 50_002, false);
+
+    const collapsedUser = { userId: 8, isSuperuser: false, collapseAuthorSeries: true } as never;
+    opdsBookService.getDistinctAuthorsPage.mockResolvedValueOnce({ items, hasNext: false, total: 1 });
+    await controller.authors(collapsedUser, 1, 50, makeReply());
+    expect(opdsService.generateAuthorsNavigation).toHaveBeenLastCalledWith(items, 1, 50, false, 1, true);
+  });
+
+  it('authorSeries returns navigation XML for a visible author and rejects invalid or hidden ids', async () => {
+    const { controller, opdsBookService, opdsService } = await makeController();
+    const user = { userId: 8, isSuperuser: false } as never;
+    const reply = makeReply();
+
+    await controller.authorSeries(user, '12', reply);
+
+    expect(opdsBookService.getAuthorSeriesNavigation).toHaveBeenCalledWith(8, 12, false, undefined);
+    expect(opdsService.generateAuthorSeriesNavigation).toHaveBeenCalledWith(
+      { id: 12, name: 'Frank Herbert' },
+      [{ id: 5, name: 'Dune', bookCount: 3 }],
+      5,
+    );
+    expect(reply.type).toHaveBeenCalledWith('application/atom+xml;profile=opds-catalog;kind=navigation; charset=utf-8');
+    expect(reply.send).toHaveBeenCalledWith('<author-series />');
+
+    opdsBookService.getAuthorSeriesNavigation.mockResolvedValueOnce(null);
+    await expect(controller.authorSeries(user, '999', makeReply())).rejects.toThrow(NotFoundException);
+
+    await expect(controller.authorSeries(user, 'abc', makeReply())).rejects.toThrow(BadRequestException);
+    await expect(controller.authorSeries(user, '0', makeReply())).rejects.toThrow(BadRequestException);
+    await expect(controller.authorSeries(user, '2147483648', makeReply())).rejects.toThrow(BadRequestException);
   });
 
   it('per-author catalog carries the sort facet group and an up link back to /authors', async () => {
@@ -457,6 +492,24 @@ describe('OpdsController', () => {
     expect(call[1]).toBe('urn:bookorbit:catalog:authorId:12');
     expect(call[6]).toBe('/api/v1/opds/catalog?authorId=12&page=1&size=50&sort=title_asc');
     expect(call[10]).toBe('/api/v1/opds/authors');
+
+    const collapsedUser = { userId: 7, isSuperuser: false, sortOrder: 'recent', coverToken: 'token', collapseAuthorSeries: true } as never;
+    await controller.catalog(
+      collapsedUser,
+      1,
+      50,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      makeReply(),
+      '5',
+      'series_asc',
+      '12',
+    );
+    expect(opdsService.generateAcquisitionFeed.mock.calls[1][10]).toBe('/api/v1/opds/authors/12');
   });
 
   it.each(['abc', '0', '-3', '1.5', '2147483648', '9007199254740991'])('rejects an invalid authorId (%s)', async (authorId) => {

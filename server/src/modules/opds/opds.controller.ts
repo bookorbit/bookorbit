@@ -113,7 +113,21 @@ export class OpdsController {
       user.contentFilters,
     );
     if (!isOffsetWithinLimit(offset) && offset >= total) throw new BadRequestException('Author page exceeds the available results');
-    const xml = this.opdsService.generateAuthorsNavigation(items, clampedPage, clampedSize, hasNext, total);
+    const xml = this.opdsService.generateAuthorsNavigation(items, clampedPage, clampedSize, hasNext, total, Boolean(user.collapseAuthorSeries));
+    this.sendXml(reply, xml, OPDS_MIME_NAV);
+  }
+
+  @Get('authors/:authorId')
+  async authorSeries(@OpdsUser() user: OpdsRequestUser, @Param('authorId') authorIdStr: string, @Res() reply: FastifyReply) {
+    const authorId = this.parseOptionalPositiveInt('authorId', authorIdStr)!;
+    if (authorId > MAX_AUTHOR_ID) {
+      throw new BadRequestException(`authorId must be at most ${MAX_AUTHOR_ID}`);
+    }
+
+    const data = await this.opdsBookService.getAuthorSeriesNavigation(user.userId, authorId, user.isSuperuser, user.contentFilters);
+    if (!data) throw new NotFoundException('Author not found');
+
+    const xml = this.opdsService.generateAuthorSeriesNavigation(data.author, data.series, data.totalBooks);
     this.sendXml(reply, xml, OPDS_MIME_NAV);
   }
 
@@ -190,7 +204,7 @@ export class OpdsController {
     const feedId = filterSuffix ? `urn:bookorbit:catalog:${filterSuffix}` : 'urn:bookorbit:catalog';
 
     const feedTitle = q ? `Search: ${q}` : 'Catalog';
-    const upPath = this.resolveUpPath(filters);
+    const upPath = this.resolveUpPath(filters, Boolean(user.collapseAuthorSeries));
     const xml = this.opdsService.generateAcquisitionFeed(
       feedTitle,
       feedId,
@@ -429,9 +443,12 @@ export class OpdsController {
   }
 
   // Combined filters link back to the most specific browse dimension.
-  private resolveUpPath(filters: Record<string, string | number>): string {
+  private resolveUpPath(filters: Record<string, string | number>, collapseAuthorSeries = false): string {
     const BASE = '/api/v1/opds';
-    if (filters.author || filters.authorId !== undefined) return `${BASE}/authors`;
+    if (filters.authorId !== undefined) {
+      return collapseAuthorSeries ? `${BASE}/authors/${filters.authorId}` : `${BASE}/authors`;
+    }
+    if (filters.author) return `${BASE}/authors`;
     if (filters.series || filters.seriesId !== undefined) return `${BASE}/series`;
     if (filters.collectionId !== undefined) return `${BASE}/collections`;
     if (filters.smartScopeId !== undefined) return `${BASE}/smart-scopes`;

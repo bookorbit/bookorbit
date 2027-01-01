@@ -268,6 +268,38 @@ describe('OPDS 1.2 conformance', () => {
 
       expect(linkByRel(feed, 'last')).toMatchObject({ '@_href': `${BASE}/authors?page=10&size=10`, '@_type': OPDS_MIME_NAV });
     });
+
+    it('emits navigation-typed author subsection links when collapseSeries is true', () => {
+      const xml = service.generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 1, 50, false, 1, true);
+      const feed = parseFeed(xml);
+
+      assertFeedEssentials(xml, feed);
+      expect(linkByRel(entries(feed)[0], 'subsection')).toMatchObject({
+        '@_href': `${BASE}/authors/12`,
+        '@_type': OPDS_MIME_NAV,
+      });
+    });
+  });
+
+  it('generates a conformant per-author series navigation feed', () => {
+    const xml = service.generateAuthorSeriesNavigation(
+      { id: 12, name: 'Frank Herbert' },
+      [
+        { id: 1, name: 'Dune', bookCount: 6 },
+        { id: 2, name: 'Pandora', bookCount: 4 },
+      ],
+      10,
+    );
+
+    assertNavigationFeed(xml, {
+      'All Books': OPDS_MIME_ACQ,
+      Dune: OPDS_MIME_ACQ,
+      Pandora: OPDS_MIME_ACQ,
+    });
+
+    const feed = parseFeed(xml);
+    expect(linkByRel(feed, 'self')).toMatchObject({ '@_href': `${BASE}/authors/12`, '@_type': OPDS_MIME_NAV });
+    expect(linkByRel(feed, 'up')).toMatchObject({ '@_href': `${BASE}/authors`, '@_type': OPDS_MIME_NAV });
   });
 
   it('generates conformant sort facets on an acquisition feed', () => {

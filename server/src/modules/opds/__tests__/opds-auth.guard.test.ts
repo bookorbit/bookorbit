@@ -179,4 +179,25 @@ describe('OpdsAuthGuard', () => {
     const svc = (guard as unknown as { opdsUserService: { validateCredentials: vi.Mock } }).opdsUserService;
     expect(svc.validateCredentials).toHaveBeenCalledWith('reader', 'pa:ss:word');
   });
+
+  it('sets collapseAuthorSeries from seriesCollapsePreferences.authorPages', async () => {
+    const collapsedGuard = makeGuard({
+      fullUser: { ...FULL_USER, settings: { seriesCollapsePreferences: { authorPages: true } } },
+    });
+    const collapsed = mockContext(basicHeader('reader', 'pass'));
+    await collapsedGuard.canActivate(collapsed.context);
+    expect((collapsed.request.opdsUser as OpdsRequestUser).collapseAuthorSeries).toBe(true);
+
+    const flatGuard = makeGuard({
+      fullUser: { ...FULL_USER, settings: { seriesCollapsePreferences: { authorPages: false } } },
+    });
+    const flat = mockContext(basicHeader('reader', 'pass'));
+    await flatGuard.canActivate(flat.context);
+    expect((flat.request.opdsUser as OpdsRequestUser).collapseAuthorSeries).toBe(false);
+
+    const defaultGuard = makeGuard();
+    const defaulted = mockContext(basicHeader('reader', 'pass'));
+    await defaultGuard.canActivate(defaulted.context);
+    expect((defaulted.request.opdsUser as OpdsRequestUser).collapseAuthorSeries).toBe(false);
+  });
 });
