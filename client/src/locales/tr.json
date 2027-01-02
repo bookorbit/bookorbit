@@ -4,14 +4,19 @@
     "seriesLabel": "Kısa Ad",
     "editSeries": "Kısa Adı Düzenle",
     "reset": "Otomatik moda sıfırla",
+    "generatedWithLanguage": "\tOtomatik oluşturuldu · {language}",
     "source": {
+      "auto": "Otomatik oluşturuldu",
       "embedded": "İçe aktarıldı",
       "manual": "Manuel pasifleştirme"
     },
     "seriesSaved": "Kısa ad kaydedildi",
     "seriesSaveFailed": "Kısa Ad kaydedilemedi",
     "bulk": {
-      "action": "Kısa Başlıkları Sıfırla"
+      "action": "Kısa Başlıkları Sıfırla",
+      "confirmSelected": "{count, plural, one {Seçilen kitabın sıralama başlığını otomatik ayara döndür.} other {Seçilen # kitabın sıralama başlıklarını otomatik ayara döndür.}}",
+      "completed": "{reset} sıfırlandı, {unchanged} değişmedi, {failed} başarısız oldu",
+      "failed": "Sıralama başlıkları sıfırlanamadı"
     }
   },
   "common": {
@@ -34,6 +39,10 @@
     "show": "Göster",
     "hide": "Gizle",
     "undo": "Geri Al",
+    "uploadErrors": {
+      "unreadable": "Tarayıcı bu dosyayı okuyamadı. Dosyanın bu cihazda açıldığından emin olun, ardından buraya sürükleyin.",
+      "incompleteEpub": "Bu klasör veya .zip dosyası eksiksiz bir EPUB değil. İçinde bir kitap varsa doğrudan o kitabı yükleyin."
+    },
     "appStores": {
       "appStore": "App Store'dan indirin",
       "googlePlay": "Google Play'den indirin"
@@ -47,18 +56,38 @@
     }
   },
   "discover": {
+    "title": "Kütüphanenizin ötesinde",
+    "admin": "Okurların “Kütüphane dışındaki kitapları keşfet” izni olmalı ve etkin içerik filtreleri bulunmamalıdır. BookOrbit, aşağıda etkinleştirilen kaynaklara yalnızca bir okur öneri istediğinde bağlanır.",
     "settings": {
       "title": "Keşif",
+      "description": "“Kütüphanenizin ötesinde” bölümünün nerede görüneceğini seçin. Keşif özelliği, üst verilerin alınmasından bağımsız çalışır.",
       "enable": "Keşfi Etkinleştir",
       "sources": "Kaynaklar",
       "audible": "Sesli",
-      "book": "Kitap ayrıntıları"
+      "audibleHint": "Sesli kitap kataloğundaki benzer sesli kitaplar.",
+      "marketplace": "Sesli kitap mağazası",
+      "goodreads": "Goodreads",
+      "goodreadsHint": "Goodreads okurlarının da beğendiği kitaplar. Goodreads herkese açık bir API sunmadığından BookOrbit herkese açık sayfaları okur. Bu nedenle aramalar daha yavaş olabilir ve önceden haber verilmeksizin durabilir.",
+      "noSource": "En az bir kaynağı etkinleştirin veya keşif özelliğini kapatın.",
+      "locations": "Önerilerin gösterileceği yerler",
+      "book": "Kitap ayrıntıları",
+      "dashboard": "Genel bakış",
+      "dashboardHint": "Raf varsayılan olarak görünür. Okurlar “Genel bakışı özelleştir” bölümünde rafı taşıyabilir veya kaldırabilir.",
+      "saved": "Keşif ayarları kaydedildi",
+      "loadFailed": "Keşif ayarları yüklenemedi.",
+      "saveFailed": "Keşif ayarları kaydedilemedi. Tekrar deneyin."
     },
+    "clear": "Keşif önerilerini temizle",
+    "clearHint": "Tüm kaynaklardan alınan benzer kitap listelerini önbellekten silin. Bir sonraki aramada güncel öneriler alınacak.",
+    "clearTitle": "Keşif önerileri temizlensin mi?",
+    "privacy": "Öneri istediğinizde BookOrbit, aramada kullanılan her kitabın kimliğini veya başlığıyla yazarını şu kaynaklara gönderir: {sources}. Genel bakış sayfasındaki öneriler için birden fazla kitap kullanılabilir. Puanlarınız ve okuma geçmişiniz bu sunucuda kalır. Bu bildirim yalnızca bir kez gösterilir.",
+    "dashboard": "Favorilerinize, son okuduklarınıza ve kütüphanenize göre seçilen, kütüphanenizde bulunmayan benzer kitaplar.",
     "show": "Önerileri göster",
     "more": "Daha fazla öneri",
     "moreShort": "Daha fazla",
     "intro": "Favorilerinize, son okumalarınıza ve kütüphanenize göre kitapları bulun.",
     "why": "Neden bu kitap?",
+    "seriesBook": "{series}, {index}. kitap",
     "notForYou": "Sana göre değil mi?",
     "alreadyRead": "Zaten okundu",
     "muteAuthor": "{name} tarafından yazılan kitapları gizleyin",
@@ -73,22 +102,30 @@
     "unsavedToast": "Kaydedilenlerden kaldırıldı.",
     "saveFailed": "Kaydedilenler güncellenemedi.",
     "moreLikeThis": "Bunun gibi daha fazlası",
+    "setAside": "Kullanma",
+    "setAsideLabel": "{title} kitabına dayalı önerileri durdur",
+    "setAsideToast": "{title} artık önerilere temel alınmayacak.",
     "loading": "Benzer kitaplar aranıyor…",
     "requested": "Talep edildi",
     "notInterested": "İlgilenmiyorum",
+    "hideBook": "{title} ile ilgilenmiyorum",
     "hidden": "Öneriler gizlendi",
     "allHidden": "Daha fazla gösterilecek öneri yok.",
     "hideFailed": "Bu öneri gizlenemiyor.",
     "undoFailed": "Bu öneri geri yüklenemiyor.",
+    "cooldown": "Aramalara kısa bir süre ara verildi. Birazdan tekrar deneyin.",
     "partial": "Bazı öneriler yüklenemedi.",
+    "noMatch": "Şu kaynaklarda eşleşen kitap bulunamadı: {sources}.",
     "empty": "Bu başlıklar ile eşleşen kitap bulunamadı.",
     "allOwned": "Önerilen tüm kitaplar kütüphanelerinizde zaten mevcut.",
     "unavailable": "Öneriler geçici olarak kullanılamıyor.",
     "rating": "5 üzerinden {score}",
     "ratingOn": "{source}'da 5 üzerinden {score} puan",
+    "viewOn": "{source} üzerinde görüntüle",
     "source": "{sources} tarafından önerildi",
     "hours": "{hours} sa {minutes} dk",
     "narrators": "{names} tarafından seslendirilen",
+    "duration": "{minutes, plural, one {# dakika} other {# dakika}}",
     "favorite": "Buna yüksek puan verdiğiniz için: {title}",
     "finished": "Bunu bitirdiğiniz için: {title}",
     "owned": "Buna sahip olduğunuz için: {title}",
@@ -108,6 +145,7 @@
       "yourReadingHint": "Favoriler ve okuduğun kitaplar",
       "aCollection": "Koleksiyon",
       "aScope": "Akıllı bir hedef",
+      "pickedBooks": "{count, plural, one {# kitap seçildi} other {# kitap seçildi}}",
       "likeTitle": "{title} başlığını beğen",
       "collections": "Koleksiyonlar",
       "scopes": "Akıllı hedefler",
@@ -116,6 +154,7 @@
       "noBooksFound": "Kütüphanenizde eşleşen kitap yok.",
       "chosenBooks": "Seçilen kitaplar",
       "removeBook": "{title} adlı kitabı kaldır",
+      "usePicked": "{count, plural, one {# kitabı kullan} other {# kitabı kullan}}",
       "format": "Biçim",
       "formats": {
         "all": "Tümü",
@@ -125,6 +164,24 @@
       "rating": "En düşük derecelendirme",
       "anyRating": "Herhangi bir derecelendirme",
       "atLeast": "{rating}+",
+      "siteRatingCutoff": "{source} {rating}+",
+      "ratingMatch": {
+        "label": "Puan eşleştirme",
+        "available": {
+          "label": "Mevcut puanları kontrol et",
+          "hint": "Her alt sınır yalnızca ilgili sitede puan almış kitaplar için geçerlidir. Bir alt sınır belirlendiğinde puanlanmamış kitaplar gizlenir."
+        },
+        "all": {
+          "label": "Seçilen tüm puan koşulları sağlansın",
+          "hint": "Kitabın, alt sınır belirlenen her sitede bu sınıra ulaşması gerekir."
+        },
+        "any": {
+          "label": "Puan koşullarından birinin sağlanması yeterli olsun",
+          "hint": "Kitabın, alt sınır belirlenen sitelerden birinde bu sınıra ulaşması yeterlidir."
+        }
+      },
+      "skipSequels": "Serinin sonraki kitaplarını atla",
+      "intro": "Seçtiğiniz kitaplara göre şu kaynaklardan öneri alınır: {sources}.",
       "filteredOut": "Bu filtrelere uyan hiçbir içerik bulunamadı.",
       "clearFilters": "Filtreleri temizle",
       "filtering": "Yüklenen önerilerden {shown} / {total} tanesi gösteriliyor.",
@@ -137,9 +194,37 @@
       "notInterested": "İlgilenmiyorum",
       "readElsewhere": "Zaten okundu",
       "restore": "Geri yükle",
+      "restoreBook": "{title} kitabını yeniden göster",
       "restoreAll": "Tümünü geri yükle",
       "restoreAllTitle": "Gizli kitapların hepsini geri yüklemek ister misiniz?",
-      "kindAuthor": "Yazar"
+      "restoreAllBody": "Gizlediğiniz veya okundu olarak işaretlediğiniz tüm kitaplar yeniden önerilebilir. Gizlediğiniz yazarlar ve seriler gizli kalır.",
+      "hiddenNames": "Gizlenen yazarlar ve seriler",
+      "hiddenNamesEmpty": "Gizlenen yazar veya seri yok.",
+      "kindAuthor": "Yazar",
+      "kindSeries": "Seriler",
+      "restoreName": "{name} yeniden gösterilsin",
+      "setAside": "Önerilerde kullanılmayan kitaplar",
+      "setAsideHint": "Keşif özelliği artık genel bakış ve kitap sayfalarındaki önerileri bu kitaplara dayandırmaz.",
+      "setAsideEmpty": "Beğendiğiniz her kitap yeni önerilere temel olabilir.",
+      "useAgain": "Yeniden kullan",
+      "useAgainLabel": "{title} kitabını önerilerde yeniden kullan",
+      "soonIntro": "Yüksek puan verdiğiniz veya bitirdiğiniz kitapların yazarlarına ait, Audible’da bulunan yeni ve yakında çıkacak sesli kitaplar.",
+      "soonShow": "Yeni kitapları kontrol et",
+      "soonNoAuthors": "Bir yazarın yeni kitaplarını görmek için kitaplarından birine yüksek puan verin veya birini bitirin.",
+      "comingSoon": "Yakında çıkacak",
+      "justOut": "Yeni çıktı",
+      "moreAuthors": "Daha fazla yazarı kontrol et"
+    },
+    "sheet": {
+      "ratingCount": "{n, plural, one {{count} değerlendirme} other {{count} değerlendirme}}",
+      "listeningTime": "Dinleme süresi",
+      "hoursMinutes": "{hours} sa. {minutes} dk",
+      "minutes": "{minutes} dk",
+      "book": "Kitap",
+      "format": "Biçim",
+      "readMoreOn": "Devamını {source} üzerinden oku",
+      "released": "Yayın tarihi: {date}",
+      "comingOut": "Çıkış tarihi: {date}"
     }
   },
   "settings": {
@@ -466,7 +551,59 @@
         },
         "detailCoverTint": {
           "title": "Kapakta kitap ayrıntı rengi",
-          "hint": "Kitap ayrıntıları sayfasında, kapaktan alınan renkler, resim ve başlığın arka planında soluk bir şekilde görünür"
+          "hint": "Kitap ayrıntıları sayfasında, kapaktan alınan renkler, resim ve başlığın arka planında soluk bir şekilde görünür",
+          "off": {
+            "label": "Kapalı",
+            "hint": "Düz kart arka planı"
+          },
+          "single": {
+            "label": "Tek renk",
+            "hint": "Yalnızca kapağın baskın rengi"
+          },
+          "duotone": {
+            "label": "İki renk",
+            "hint": "Kapakta belirgin bir vurgu rengi varsa onu da ekler"
+          }
+        },
+        "shadow": {
+          "title": "Kapak gölgesinin yoğunluğu",
+          "hint": "Izgara, liste, tablo ve genel bakıştaki küçük kapak görsellerinin altındaki gölgenin derinliğini ayarlar",
+          "default": {
+            "label": "Varsayılan",
+            "hint": "Mevcut yükseklik ve derinlik"
+          },
+          "strong": {
+            "label": "Güçlü",
+            "hint": "Kapakların altında raf etkisi veren daha koyu bir gölge"
+          }
+        },
+        "overlays": {
+          "title": "Kapak üzerindeki bilgiler",
+          "hint": "Kitap kapağı kartlarında doğrudan gösterilecek üst verileri seçin",
+          "progressBar": {
+            "label": "İlerleme çubuğu",
+            "hint": "Alt kenar boyunca uzanan ince renkli çizgi"
+          },
+          "format": {
+            "label": "Dosya formatı",
+            "hint": "Sağ alt köşede biçime göre renklendirilmiş EPUB, PDF veya CBZ rozeti"
+          },
+          "rating": {
+            "label": "Puan",
+            "hint": "Sol alt köşede yıldızlı puan göstergesi"
+          },
+          "readStatus": {
+            "label": "Okuma durumu",
+            "hint": "Sol üst köşede güncel okuma durumunu gösteren renkli simge"
+          },
+          "seriesPosition": {
+            "label": "Seri numarası",
+            "hint": "Sağ üst köşede kitabın serideki sırasını gösteren rozet (ör. #3, #1.5)"
+          },
+          "lockStatus": {
+            "label": "Kilit durumu",
+            "hint": "Sağ üst köşedeki üst veri kilidi simgesi kilitliyken turuncu, açıkken yeşildir"
+          }
         }
       }
     },
