@@ -765,7 +765,9 @@
           "hint": "Regroupe les livres d'une même série sur une seule carte dans les bibliothèques et les collections"
         },
         "bookRequests": {
-          "hint": "Affiche les pages, les invitations et les paramètres de demandes de livres de ce compte. Les demandes existantes continuent d'être traitées même si cette fonctionnalité est masquée."
+          "showLabel": "Afficher Book Radar",
+          "hint": "Affiche les pages, les invitations et les paramètres de demandes de livres de ce compte. Les demandes existantes continuent d'être traitées même si cette fonctionnalité est masquée.",
+          "updateFailed": "Impossible de modifier la visibilité de Book Radar"
         },
         "ratings": {
           "title": "Notes",
@@ -3818,8 +3820,8 @@
         "weightRegular": "Régulier",
         "weightMedium": "Moyen",
         "weightSemiBold": "Semi-gras",
-        "weightBold": "Audacieux",
-        "weightExtraBold": "Extra audacieux",
+        "weightBold": "Gras",
+        "weightExtraBold": "Extra gras",
         "weightBlack": "Noir",
         "renameFamilyFailed": "Échec du renommage de la famille de polices",
         "renamedTo": "Renommé en « {name} »",
@@ -4779,10 +4781,12 @@
       "tabs": {
         "file-naming": "Nommage des fichiers",
         "book-dock": "Book Dock",
+        "bookRadar": "Book Radar",
         "maintenance": "Entretien",
         "audit-log": "Journal d'audit"
       },
       "requests": {
+        "heading": "Book Radar",
         "subtitle": "Où les versions sont trouvées, ce qui les récupère, et ce qui se passe une fois qu'elles sont arrivées.",
         "tabs": {
           "sources": "Sources",
@@ -5940,6 +5944,7 @@
         "notifications": "Notifications",
         "restrictions": "Restrictions",
         "libraryBooks": "Bibliothèque et livres",
+        "bookRadar": "Book Radar",
         "bookDock": "Book Dock",
         "devices": "Appareils",
         "readingIntegrations": "Intégrations de lecture",
@@ -6802,6 +6807,7 @@
       "AiSettings": "Paramètres IA",
       "Author": "Auteur",
       "AppSettings": "Paramètres de l'application",
+      "NotificationChannel": "Canal de notification",
       "Genre": "Genre",
       "Tag": "Balise",
       "KoboDevice": "Appareil Kobo",
@@ -6954,7 +6960,16 @@
       "EntityManagerSplit": "Diviser l'entité",
       "EntityManagerDismiss": "Ignorer le doublon",
       "EntityManagerUndismiss": "Restaurer le doublon rejeté",
+      "EntityManagerUndo": "Fusion de nom annulée",
+      "EntityManagerSortName": "Nom de tri de l'auteur modifié",
+      "EntityManagerRuleChange": "Fusions mémorisées modifiées",
+      "EntityManagerGenreBlock": "Genres bloqués modifiés",
       "AppSettingsUpdate": "Mettre à jour les paramètres de l'application",
+      "NotificationChannelCreate": "Créer un canal de notification",
+      "NotificationChannelUpdate": "Modifier le canal de notification",
+      "NotificationChannelDelete": "Supprimer le canal de notification",
+      "NotificationChannelOpenToReaders": "Autoriser les lecteurs à utiliser ce canal",
+      "NotificationChannelCloseToReaders": "Retirer aux lecteurs l'accès à ce canal",
       "KoboDeviceRegister": "Enregistrer l'appareil Kobo",
       "KoboDeviceRename": "Renommer l'appareil Kobo",
       "KoboDeviceRemove": "Supprimer l'appareil Kobo",
@@ -7660,6 +7675,7 @@
       "noFallback": "Les livres sans langue nécessitent un choix de langue.",
       "wordHighlighting": "Mot (expérimental)",
       "readAloudDetails": "Chaque livre doit avoir un EPUB simple et des pistes de livre audio. Les pistes sont utilisées dans l'ordre du livre. Les livres qui nécessitent un choix de source ou de langue, ou qui ont déjà une lecture synchronisée ou une tâche, sont ignorés.",
+      "syncOnlyDetails": "Chaque livre doit disposer d'un EPUB standard et de pistes audio correspondantes. Aucun nouveau fichier n'est ajouté. Les pistes audio sont traitées dans l'ordre du livre. Les livres nécessitant un choix de source ou de langue, ou disposant déjà d'une lecture audio synchronisée, de données de synchronisation enregistrées ou d'une tâche en cours, sont ignorés.",
       "storyGuideDetails": "Les formats de livre numérique admis sont {formats}. Le fournisseur d'IA configuré reçoit le texte intégral des livres admis. Les guides existants et les générations en cours sont ignorés.",
       "previewSkipped": "{count, plural, one {# livre devrait être ignoré.} other {# livres devraient être ignorés.} many {# livres devraient être ignorés.}}",
       "previewReason": "{count, plural, one {# livre} other {# livres} many {# livres}} · {reason}",
@@ -7694,6 +7710,7 @@
       },
       "reasons": {
         "already-read-along": "A déjà une lecture synchronisée.",
+        "already-aligned": "Les données de synchronisation sont déjà enregistrées.",
         "no_audiobook": "Aucune piste de livre audio pour ce livre.",
         "single_file_library": "Cette bibliothèque n'autorise qu'un seul fichier par livre.",
         "worker_not_configured": "Aucun worker de lecture synchronisée n'est configuré.",
@@ -8350,6 +8367,7 @@
         "renamedTo": "Renommé en {name}",
         "fileRenamed": "Fichier renommé",
         "renameFailed": "Échec du changement de nom",
+        "copyInFolder": "Les fichiers n'ont pas été renommés : un autre exemplaire de ce livre utilise le même dossier. S'il s'agit du même ouvrage, fusionnez les fiches à l'aide de la fonction « Livres en double ».",
         "autoWriteAndRenameDisabled": "L'écriture automatique et le renommage sont désactivés dans les paramètres de la bibliothèque. Les modifications ne seront pas automatiquement synchronisées lors des prochaines sauvegardes.",
         "autoWriteDisabled": "L'écriture automatique est désactivée dans les paramètres de la bibliothèque. Les modifications ne seront pas automatiquement synchronisées lors des prochaines sauvegardes.",
         "autoRenameDisabled": "Le renommage automatique est désactivé dans les paramètres de la bibliothèque. Les modifications ne seront pas automatiquement synchronisées lors des prochaines sauvegardes.",
@@ -8489,7 +8507,8 @@
         },
         "readAloudInvite": {
           "chip": "Lecture synchronisée",
-          "title": "Créer une lecture synchronisée à partir de l'EPUB et du livre audio de ce livre"
+          "title": "Créer une lecture synchronisée à partir de l'EPUB et du livre audio de ce livre",
+          "syncOnlyTitle": "Surligner le texte de cet EPUB pendant la lecture du livre audio"
         },
         "finished": "Terminé",
         "resetFileProgress": "Réinitialiser la progression du fichier",
@@ -8519,6 +8538,9 @@
           "loadFailedShort": "Échec de la vérification",
           "loadFailed": "Impossible de vérifier la synchronisation de la progression de la lecture synchronisée.",
           "noneYet": "Pas encore d'EPUB à lecture synchronisée. Créez-en un pour synchroniser les positions entre le livre audio et le texte.",
+          "noneYetSyncOnly": "Le livre audio et le texte ne sont pas encore synchronisés. Configurez la lecture audio synchronisée pour partager une même position de lecture et surligner le texte au rythme de la narration.",
+          "setUp": "Configurer la lecture audio synchronisée",
+          "setUpAgain": "Reconfigurer",
           "enabledDescription": "Les positions du livre audio, du lecteur web, de Kobo et de KOReader restent synchronisées.",
           "disabledDescription": "Chaque format conserve sa propre position de lecture.",
           "epubCopiesDescription": "Les positions du lecteur web, de Kobo et de KOReader restent synchronisées entre les exemplaires EPUB. Ajoutez des fichiers de livre audio correspondants pour synchroniser aussi le livre audio.",
@@ -8526,7 +8548,8 @@
             "no_media_overlay_epub": "Un EPUB à lecture synchronisée contenant des superpositions audio est nécessaire.",
             "no_audio_files": "Des fichiers de livre audio autonomes correspondants sont nécessaires.",
             "missing_duration": "Les métadonnées de durée audio sont incomplètes.",
-            "durationMismatch": "Les durées ne concordent pas suffisamment : livre audio {audio}, EPUB à lecture synchronisée {overlay}."
+            "durationMismatch": "Les durées ne concordent pas suffisamment : livre audio {audio}, EPUB à lecture synchronisée {overlay}.",
+            "source_changed": "L'EPUB ou le livre audio a été modifié après leur synchronisation initiale. Les positions de lecture ne sont donc plus synchronisées. Configurez à nouveau la synchronisation pour la rétablir."
           },
           "enable": "Activer",
           "disable": "Désactiver",
@@ -9130,6 +9153,15 @@
           "dialog": {
             "title": "Créer une lecture synchronisée",
             "description": "Fait correspondre la narration au texte du livre numérique et ajoute un EPUB qui surligne le texte au rythme de l'audio.",
+            "descriptionChoice": "Aligne la narration sur le texte de l'ebook.",
+            "output": {
+              "legend": "Type de sortie",
+              "readAlong": "EPUB avec lecture audio synchronisée",
+              "readAlongHint": "Ajoute un EPUB dont le texte est surligné au rythme de la narration. La progression de lecture est également synchronisée.",
+              "syncOnly": "Synchronisation audio-texte sans création de fichier",
+              "syncOnlyHint": "Surligne le texte de cet EPUB pendant la lecture du livre audio et synchronise leur position de lecture. Aucun nouveau fichier n'est ajouté.",
+              "syncOnlyDone": "Synchronisation déjà configurée le {date}. Une nouvelle exécution remplacera les données de synchronisation enregistrées."
+            },
             "sources": "Sources",
             "ebook": "Livre numérique",
             "ebookHint": "Choisissez l'EPUB simple qui correspond à la narration.",
@@ -9170,6 +9202,7 @@
             "sentenceHint": "Surligne une phrase à la fois. Recommandé.",
             "word": "Mot",
             "wordHint": "Surligne chaque mot. Plus long, et produit un fichier plus volumineux.",
+            "wordHintNoFile": "Surligne chaque mot. Le traitement est plus long.",
             "experimental": "Expérimental",
             "model": "Modèle vocal : {model}",
             "mmsNote": "MMS prend en charge les langues sans modèle QuartzNet15x5. Il est plus lent, surtout sur CPU, et la première tâche MMS télécharge jusqu'à 1,2 Go.",
@@ -9236,7 +9269,21 @@
             "cancelPrompt": "Annuler la création ?",
             "keepRunning": "Continuer",
             "warnings": "Avertissements",
-            "live": "Lecture synchronisée : {status}"
+            "live": "Lecture synchronisée : {status}",
+            "syncOnly": {
+              "heading": "Synchronisation audio-texte sans création de fichier",
+              "live": "Lecture audio synchronisée : {status}",
+              "progress": "Configuration de la lecture audio synchronisée",
+              "reviewDescription": "{percent} du texte a pu être aligné sur la narration audio. Vérifiez les chapitres avant d'utiliser les données de synchronisation.",
+              "reviewDescriptionPlain": "Vérifiez les chapitres avant d'utiliser les données de synchronisation.",
+              "completeTitle": "Synchronisation audio-texte prête",
+              "completeWarningsTitle": "Synchronisation audio-texte prête, avec des avertissements",
+              "complete": "Le texte de l'EPUB est désormais surligné au rythme de la narration du livre audio. Les deux supports partagent la même position de lecture.",
+              "failedTitle": "Échec de la synchronisation audio-texte",
+              "discardedTitle": "Données de synchronisation abandonnées",
+              "nothingAdded": "Aucune donnée de synchronisation n'a été enregistrée pour ce livre.",
+              "expiredDescription": "Les données de synchronisation n'ont pas été vérifiées dans le délai de 14 jours. Elles n'ont donc pas été enregistrées."
+            }
           },
           "stageDetail": {
             "file": "Fichier {current} sur {total}",
@@ -9254,6 +9301,7 @@
             "validating": "Vérification du résultat",
             "awaiting_review": "En attente de revue",
             "publishing": "Ajout de la lecture synchronisée à ce livre",
+            "savingTimings": "Enregistrement des données de synchronisation",
             "completed": "Terminé",
             "working": "En cours"
           },
@@ -9263,7 +9311,8 @@
             "text": "Texte",
             "align": "Alignement",
             "check": "Vérification",
-            "publish": "Publication"
+            "publish": "Publication",
+            "save": "Enregistrer"
           },
           "review": {
             "heading": "Chapitres",
@@ -9301,6 +9350,7 @@
             "pending": "{count, plural, one {# modification n'est pas encore appliquée.} other {# modifications ne sont pas encore appliquées.} many {# modifications ne sont pas encore appliquées.}} La resynchronisation ne relance que l'étape de mise en correspondance.",
             "resync": "Resynchroniser",
             "publishAnyway": "Publier quand même",
+            "useAnyway": "Utiliser quand même",
             "discard": "Abandonner",
             "discardPrompt": "Abandonner ce résultat ?",
             "keep": "Le garder"
@@ -9342,6 +9392,7 @@
               "file_added": "Enregistrée comme nouveau fichier",
               "file_replaced": "La lecture synchronisée existante a été remplacée",
               "file_already_attached": "Le livre avait déjà ce fichier",
+              "alignment_saved": "Données de synchronisation enregistrées",
               "audio_cover_embedded": "Couverture du livre audio ajoutée au fichier",
               "audio_cover_failed": "Impossible d'ajouter la couverture du livre audio au fichier",
               "replace_target_missing": "La lecture synchronisée à remplacer avait disparu : un nouveau fichier a été ajouté",
@@ -9356,7 +9407,11 @@
               "retry_requested": "Nouvelle tentative demandée",
               "resync_requested": "Resynchronisation demandée",
               "review_reminder_sent": "Rappel envoyé : la revue expire bientôt",
-              "review_expired": "Abandonnée après 14 jours sans revue"
+              "review_expired": "Abandonnée après 14 jours sans revue",
+              "syncOnly": {
+                "publish_requested": "Enregistrement des données de synchronisation",
+                "published": "Les données de synchronisation sont prêtes"
+              }
             }
           },
           "warnings": {
@@ -9400,6 +9455,12 @@
               "discarded": "La lecture synchronisée a été abandonnée lors de la revue.",
               "cancelled": "La tâche a été annulée.",
               "unknown": "Un problème est survenu lors de la création de la lecture synchronisée."
+            },
+            "syncOnlyJob": {
+              "invalid_output": "Impossible d'associer les données de synchronisation à cet EPUB.",
+              "publication_failed": "Impossible d'enregistrer les données de synchronisation.",
+              "discarded": "Les données de synchronisation ont été rejetées lors de la vérification.",
+              "unknown": "Une erreur est survenue lors de la configuration de la lecture audio synchronisée."
             }
           }
         },
@@ -10357,7 +10418,7 @@
       },
       "richDescription": {
         "linkProtocolError": "Utilisez http, https ou mailto.",
-        "bold": "Audacieux",
+        "bold": "Gras",
         "italic": "Italique",
         "underline": "Souligner",
         "strikethrough": "Barré",
@@ -11600,6 +11661,8 @@
     "report": {
       "bookTitle": "Échec de la récupération des métadonnées",
       "authorTitle": "Enrichissements d'auteurs ayant échoué",
+      "authorScope": "La nouvelle tentative inclut tous les échecs actuels sur toutes les exécutions et pages.",
+      "authorLoadFailed": "Impossible de charger la liste des auteurs en échec.",
       "noFailedItems": "Aucun élément échoué.",
       "retryAllFailed": "Réessayer, tout a échoué",
       "bookFallback": "Livre n° {id}",
@@ -11638,6 +11701,9 @@
     "bulkEditAction": "Modification groupée",
     "applyFetched": "Appliquer les métadonnées récupérées",
     "retryErrors": "Réessayer les fichiers en erreur",
+    "fileError": {
+      "stopsServer": "Le serveur s'est arrêté à chaque tentative de lecture de ce fichier. Celui-ci a donc été mis de côté. Son traitement nécessite peut-être plus de mémoire que le serveur n'en dispose."
+    },
     "discardDialog": {
       "title": "{count, plural, =0 {Supprimer aucun fichier ?} one {Supprimer le fichier sélectionné ?} other {Supprimer les # fichiers sélectionnés ?} many {Supprimer les # fichiers sélectionnés ?}}",
       "description": "{count, plural, =0 {Aucun fichier n'est sélectionné.} one {Cette action supprime définitivement le fichier sélectionné du disque. Cette action est irréversible.} other {Cette action supprime définitivement les # fichiers sélectionnés du disque. Cette action est irréversible.} many {Cette action supprime définitivement les # fichiers sélectionnés du disque. Cette action est irréversible.}}",
@@ -12997,6 +13063,7 @@
       "submittedAudiobook": "Demandé. Le livre audio sera ajouté à ce livre lorsqu'il arrivera",
       "submittedEbook": "Demandé. Le livre numérique sera ajouté à ce livre lorsqu'il arrivera"
     },
+    "featureName": "Book Radar",
     "tagline": "Demandez les livres que la bibliothèque n'a pas encore.",
     "tabsShort": {
       "search": "Demander",
@@ -14747,7 +14814,18 @@
       "ANNOTATION_IMPORT_EMPTY": "Ce fichier ne contient aucun passage surligné.",
       "ANNOTATION_IMPORT_TOO_MANY_ROWS": "Le fichier contient trop de passages surlignés. Divisez-le en fichiers plus petits.",
       "STORY_GUIDE_IMPORTS_FULL": "Trop de guides de lecture importés sont en attente. Statuez d'abord sur certains d'entre eux.",
-      "STORY_GUIDE_EXPORT_UNREADABLE": "Le fichier du livre ne peut pas être lu pour le moment : son guide ne peut donc pas être exporté."
+      "STORY_GUIDE_EXPORT_UNREADABLE": "Le fichier du livre ne peut pas être lu pour le moment : son guide ne peut donc pas être exporté.",
+      "SECRET_REQUIRED": "Le secret enregistré ne peut pas être utilisé ici. Saisissez-le à nouveau.",
+      "CHANNEL_INVALID": "La configuration de ce canal est incomplète ou incorrecte.",
+      "CHANNEL_LIMIT_REACHED": "Le nombre maximal de canaux est de {limit}. Supprimez-en un avant de continuer.",
+      "SERVICE_UNAVAILABLE": "Ce serveur ne peut pas envoyer de notifications via ce service.",
+      "ADDRESS_NOT_ALLOWED": "BookOrbit n'envoie pas de notifications à cette adresse.",
+      "ADDRESS_NOT_PUBLIC": "Seules les adresses accessibles depuis Internet sont autorisées ici.",
+      "CHANNEL_NOT_ACTIVE": "Ce canal est désactivé ou en pause. Activez-le d'abord.",
+      "CHANNEL_NOT_CONFIRMED": "Confirmez d'abord ce canal. Aucune notification ne lui sera envoyée avant sa confirmation.",
+      "CODE_WRONG": "Ce code est incorrect.",
+      "SERVICE_UNREACHABLE": "Le service ne répond pas actuellement. Réessayez plus tard.",
+      "DEVICE_ADDRESS_OUTDATED": "Ce navigateur doit être reconfiguré pour recevoir des notifications. Réessayez."
     }
   },
   "hardcover": {
@@ -14879,7 +14957,7 @@
       },
       "toast": {
         "importFailed": "Échec de l'importation de l'état de lecture de Hardcover",
-        "imported": "{count, plural, =0 {aucun statut de lecture importé{progress}} one {# lire le statut importé{progress}} other {# lire les statuts importés{progress}} many {# lire les statuts importés{progress}}}",
+        "imported": "{count, plural, =0 {aucun statut de lecture importé{progress}} one {# statut de lecture importé{progress}} other {# statuts de lecture importés{progress}} many {# statuts de lecture importés{progress}}}",
         "progressUpdates": "{count, plural, =0 {aucune mise à jour de la progression} one {# mise à jour de la progression} other {# mises à jour de la progression} many {# mises à jour de la progression}}"
       }
     },
@@ -16403,7 +16481,9 @@
       "viewRequests": "Voir les demandes",
       "openLibrary": "Ouvrir la bibliothèque",
       "openBook": "Ouvrir le livre",
-      "emailSettings": "Paramètres e-mail"
+      "viewFailedAuthors": "Voir les auteurs en échec",
+      "emailSettings": "Paramètres e-mail",
+      "channelSettings": "Ouvrir le canal"
     },
     "empty": "Aucune notification pour l'instant",
     "emptyTitle": "Vous êtes à jour",
@@ -16421,6 +16501,14 @@
       "failedTitle": "Échec de la lecture synchronisée : {title}",
       "reviewExpiringTitle": "Vérification de la lecture synchronisée bientôt expirée : {title}",
       "reviewExpiringMessage": "La lecture synchronisée générée sera supprimée dans quelques jours si vous ne la vérifiez pas.",
+      "syncOnly": {
+        "readyTitle": "Lecture audio synchronisée prête : {title}",
+        "needsReviewTitle": "Synchronisation audio-texte à vérifier : {title}",
+        "needsReviewMessage": "Une partie du texte n'a pas pu être synchronisée avec l'audio. Vérifiez l'alignement avant d'utiliser les données de synchronisation.",
+        "failedTitle": "Échec de la lecture audio synchronisée : {title}",
+        "reviewExpiringTitle": "Vérification de la synchronisation bientôt expirée : {title}",
+        "reviewExpiringMessage": "Les données de synchronisation seront supprimées dans quelques jours si elles ne sont pas vérifiées."
+      },
       "untitledBook": "Livre sans titre"
     },
     "bookDock": {
@@ -16536,6 +16624,9 @@
         "bookRequests": {
           "label": "Demandes de livres",
           "description": "Lorsqu'une demande de livre est envoyée, tranchée, ou que le livre devient disponible."
+        },
+        "channels": {
+          "label": "Canaux de notification"
         }
       }
     },
@@ -16627,6 +16718,11 @@
       "discardedTitle": "Importation de la demande de livre abandonnée",
       "discardedMessage": "« {title} » : le fichier importé a été écarté lors de la vérification"
     },
+    "channels": {
+      "pausedTitle": "Canal de notification mis en pause : {name}",
+      "pausedTitleUnknown": "Canal de notification mis en pause",
+      "pausedMessage": "Aucun message ne sera envoyé tant que le canal ne fonctionnera pas à nouveau."
+    },
     "review": {
       "held_on_request": "la version a été mise en attente de vérification avant d'être classée",
       "below_threshold": "le fichier importé ne correspond pas assez à la demande",
@@ -16636,6 +16732,40 @@
       "multiple_books": "{count, plural, one {cette version contient # livre distinct, il faut donc en choisir un} other {cette version contient # livres distincts, il faut donc en choisir un} many {cette version contient # livres distincts, il faut donc en choisir un}}",
       "release_too_large": "cette version est plus profonde ou plus volumineuse que ce que BookOrbit lit : l'importer risque de ne prendre qu'une partie du livre",
       "no_destination_folder": "la bibliothèque de destination n'a aucun dossier où classer le livre"
+    }
+  },
+  "notificationChannels": {
+    "tabs": {
+      "channels": "Canaux",
+      "log": "Historique des envois"
+    },
+    "mine": {
+      "tabs": {
+        "channels": "Vos canaux"
+      },
+      "title": "Vos canaux",
+      "hint": "Recevez des notifications même lorsque BookOrbit est fermé."
+    },
+    "services": {
+      "telegram": {
+        "openToReaders": "Autoriser les lecteurs à utiliser ce bot",
+        "openToReadersHint": "Ils appuient sur Démarrer dans Telegram. Le jeton reste masqué.",
+        "token": "Jeton du bot",
+        "chat": "Conversation",
+        "privateChat": "Conversation privée",
+        "channel": "Canal",
+        "group": "Groupe",
+        "looking": "Recherche des conversations",
+        "waitsForToken": "Saisissez d'abord le jeton.",
+        "linkedTo": "Votre conversation",
+        "anotherChat": "Utiliser une autre conversation",
+        "confirm": {
+          "title": "Connecter votre compte Telegram",
+          "open": "Ouvrir Telegram",
+          "check": "J'ai appuyé sur Démarrer",
+          "checking": "Recherche de votre conversation"
+        }
+      }
     }
   },
   "reader": {
@@ -16954,8 +17084,15 @@
       "groups": {
         "panels": "Panneaux",
         "reading": "Lecture",
-        "actions": "Actions"
+        "actions": "Actions",
+        "followAlong": "Pendant la lecture du livre audio"
       },
+      "keys": {
+        "space": "Espace"
+      },
+      "playPause": "Lecture/Pause",
+      "prevNextSentence": "Phrase précédente/suivante",
+      "slowerFaster": "Ralentir/Accélérer",
       "toggleToc": "Basculer la table des matières",
       "toggleSearch": "Activer/désactiver la recherche",
       "toggleHelp": "Afficher/masquer cette aide",
@@ -17088,6 +17225,9 @@
     "sheet": {
       "expand": "Agrandir le panneau",
       "collapse": "Réduire le panneau"
+    },
+    "followAlong": {
+      "backToVoice": "Revenir à la voix"
     },
     "narration": {
       "fallbackTitle": "Narration",
@@ -18875,7 +19015,8 @@
       "deleteFailed": "La suppression n'a pas abouti. Réessayez.",
       "noBooksInLibrary": "Aucun livre dans cette bibliothèque",
       "noBooksInLibraryHint": "Choisissez une autre bibliothèque, ou toutes.",
-      "loadError": "Impossible de charger cette page."
+      "loadError": "Impossible de charger cette page.",
+      "openInNameCleanup": "Ouvrir dans le nettoyage de nom"
     }
   },
   "tools": {
@@ -18883,7 +19024,8 @@
       "bulkRename": "Renommer en masse",
       "duplicateBooks": "Livres en double",
       "missingResources": "Ressources manquantes",
-      "chapterHealth": "Santé des chapitres"
+      "chapterHealth": "Santé des chapitres",
+      "nameCleanup": "Nettoyage de nom"
     },
     "entityTypes": {
       "authors": "Auteurs",
@@ -19470,6 +19612,157 @@
         "cancel": "Impossible de modifier les recherches.",
         "dismiss": "Impossible d'écarter la vérification."
       }
+    },
+    "names": {
+      "types": "Types",
+      "remembered": "Mémorisé",
+      "railLabel": "Types de noms",
+      "show": "Afficher",
+      "rowsPerPage": "Lignes par page",
+      "rowsPerPageValue": "Lignes par page : {count}",
+      "clearSearch": "Effacer la recherche",
+      "closeSearch": "Fermer la recherche",
+      "loadFailed": "Impossible de charger les noms",
+      "today": "Aujourd'hui",
+      "yesterday": "Hier",
+      "select": "Sélectionner {name}",
+      "moreFor": "Plus pour {name}",
+      "renameName": "Renommer {name}",
+      "splitName": "Fractionner {name}",
+      "mergeWithName": "Fusionner avec {name}",
+      "leaveOut": "Exclure {name}",
+      "addName": "Ajouter un nom",
+      "suggestions": "Noms correspondant",
+      "updateFiles": "Mettre aussi à jour les fichiers du livre",
+      "rememberIt": "S'en souvenir",
+      "alsoFiles": "{count, plural, one {Également mettre à jour le fichier du livre} other {Également mettre à jour les # fichiers du livre}}",
+      "deleteAll": "Supprimer tout {count}",
+      "bookCount": "{count, plural, one {# livre} other {# livres}}",
+      "sections": {
+        "author": "Auteurs",
+        "genre": "Genres",
+        "tag": "Étiquettes",
+        "narrator": "Narrateurs",
+        "series": "Séries",
+        "publisher": "Éditeurs",
+        "language": "Langues",
+        "merges": "Fusions",
+        "kept-apart": "Écarté",
+        "blocked-genres": "Genres bloqués"
+      },
+      "sectionsLong": {
+        "merges": "Fusions mémorisées",
+        "kept-apart": "Écarté",
+        "blocked-genres": "Genres bloqués"
+      },
+      "kind": {
+        "author": "Auteur",
+        "genre": "Genre",
+        "tag": "Étiquette",
+        "narrator": "Narrateur",
+        "series": "Séries",
+        "publisher": "Éditeur",
+        "language": "Langue"
+      },
+      "count": {
+        "author": "{count, plural, one {# auteur} other {# auteurs}}",
+        "genre": "{count, plural, one {# genre} other {# genres}}",
+        "tag": "{count, plural, one {# étiquette} other {# étiquettes}}",
+        "narrator": "{count, plural, one {# narrateur} other {# narrateurs}}",
+        "series": "{count, plural, one {# série} other {# séries}}",
+        "publisher": "{count, plural, one {# éditeur} other {# éditeurs}}",
+        "language": "{count, plural, one {# langue} other {# langues}}"
+      },
+      "search": {
+        "author": "Rechercher des auteurs",
+        "genre": "Rechercher des genres",
+        "tag": "Rechercher des étiquettes",
+        "narrator": "Rechercher des narrateurs",
+        "series": "Rechercher des séries",
+        "publisher": "Rechercher des éditeurs",
+        "language": "Rechercher des langues",
+        "merges": "Rechercher des fusions",
+        "kept-apart": "Rechercher des noms",
+        "blocked-genres": "Rechercher des genres"
+      },
+      "filters": {
+        "all": "Tout",
+        "same": "Même nom",
+        "similar": "Similaires",
+        "several": "Plusieurs noms en un seul",
+        "empty": "Aucun livre"
+      },
+      "states": {
+        "same": "Même nom",
+        "similar": "Similaire",
+        "several": "Plusieurs noms",
+        "empty": "Aucun livre"
+      },
+      "columns": {
+        "name": "Nom",
+        "sortName": "Nom de tri",
+        "books": "Livres",
+        "status": "Statut",
+        "actions": "Actions",
+        "becomes": "Devient",
+        "keep": "Nom à conserver",
+        "joins": "Rejoint",
+        "looksLike": "Similaire à",
+        "arrivesAs": "Arrive en tant que",
+        "kind": "Type",
+        "since": "Depuis",
+        "keptApartFrom": "Écarté de",
+        "neverAdded": "Jamais ajouté à nouveau",
+        "takenOff": "Retiré"
+      },
+      "actions": {
+        "open": "Afficher les détails",
+        "rename": "Renommer",
+        "sort-name": "Modifier le nom de tri",
+        "merge": "Fusionner avec...",
+        "mergeNow": "Fusionner",
+        "split": "Diviser",
+        "keep-apart": "Écarter",
+        "delete": "Supprimer"
+      },
+      "openPage": {
+        "author": "Ouvrir la page de l'auteur",
+        "genre": "Ouvrir la page du genre",
+        "tag": "Ouvrir la page d'étiquette",
+        "narrator": "Afficher tous les livres",
+        "series": "Ouvrir la page de série",
+        "publisher": "Afficher tous les livres"
+      },
+      "panel": {
+        "similar": "Noms similaires",
+        "showBooks": "{count, plural, one {Afficher le livre} other {Afficher les # livres}}"
+      },
+      "sortName": {
+        "notSet": "Non défini",
+        "use": "Utilisez \"{sortName}\"",
+        "fieldFor": "Nom de tri pour {name}",
+        "filledIn": "Rempli à partir du nom. Les listes triées par auteur ont mis {name} sous {letter}.",
+        "place": "Les listes triées par auteur ont mis {name} sous {letter}."
+      },
+      "rename": {
+        "fieldFor": "Nouveau nom pour {name}",
+        "title": {
+          "author": "Renommer l'auteur",
+          "genre": "Renommer le genre",
+          "tag": "Renommer l’étiquette",
+          "narrator": "Renommer le narrateur",
+          "series": "Renommer la série",
+          "publisher": "Renommer l'éditeur",
+          "language": "Renommer la langue"
+        },
+        "joins": "{count, plural, =0 {{name} existe déjà sans livres.} one {{name} existe déjà avec un livre.} other {{name} existe déjà avec # livres.}} {books, plural, =0 {Cela fusionne les deux.} one {Cela fusionne les deux, sur le livre.} other {Cela fusionne les deux, sur # livres.}}",
+        "joinsOnSave": "{count, plural, =0 {{name} existe déjà sans livre.} one {{name} existe déjà avec un livre.} other {{name} existe déjà avec # livres.}} {books, plural, =0 {L'enregistrement fusionne les deux.} one {L'enregistrement fusionne les deux, sur le livre.} other {L'enregistrement fusionne les deux, sur # livres.}}"
+      },
+      "merge": {
+        "title": {
+          "author": "{count, plural, =0 {Ne fusionner aucun auteur} one {Fusionner un auteur} other {Fusionner # auteurs}}"
+        }
+      }
     }
   },
   "views": {
@@ -19990,6 +20283,12 @@
         "position": "#{position} dans les lectures synchronisées",
         "completed": "Lecture synchronisée ajoutée au livre.",
         "completedWarnings": "Lecture synchronisée ajoutée, avec des avertissements.",
+        "completedKinds": {
+          "sync-only": "Lecture audio synchronisée prête."
+        },
+        "completedWarningsKinds": {
+          "sync-only": "Lecture audio synchronisée prête, avec des avertissements."
+        },
         "review": "Prête à vérifier sur la page du livre.",
         "reviewUntil": "Prête à vérifier sur la page du livre jusqu'au {date}."
       },
@@ -20240,6 +20539,7 @@
     "system": {
       "file-naming": "Nommage des fichiers",
       "book-dock": "Book Dock",
+      "bookRadar": "Book Radar",
       "maintenance": "Entretien",
       "audit-log": "Journal d'audit"
     },
@@ -20253,6 +20553,7 @@
     "smartScopes": "Listes intelligentes",
     "collections": "Collections",
     "missingResources": "Ressources manquantes",
+    "bookRadar": "Book Radar",
     "bookRequestDetail": "Demande",
     "bookRequestReleases": "Choisir une version",
     "tts": "Synthèse vocale",
@@ -21063,7 +21364,8 @@
       },
       "links": {
         "indexers": "Sources",
-        "clients": "Clients de téléchargement"
+        "clients": "Clients de téléchargement",
+        "radar": "Book Radar"
       },
       "map": {
         "asked": "Demandé",

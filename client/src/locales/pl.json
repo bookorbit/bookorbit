@@ -1,4 +1,25 @@
 {
+  "titleSorting": {
+    "bookLabel": "Tytuł sortowania",
+    "seriesLabel": "Nazwa sortowania",
+    "editSeries": "Edytuj nazwę sortowania",
+    "reset": "Przywróć automatyczną",
+    "generatedWithLanguage": "Wygenerowano automatycznie · {language}",
+    "source": {
+      "auto": "Wygenerowano automatycznie",
+      "embedded": "Z importu",
+      "manual": "Ustawiono ręcznie"
+    },
+    "seriesSaved": "Zapisano nazwę sortowania",
+    "seriesSaveFailed": "Nie udało się zapisać nazwy sortowania",
+    "bulk": {
+      "action": "Przywróć automatyczne tytuły sortowania",
+      "confirmSelected": "{count, plural, one {Ręczny tytuł sortowania zaznaczonej książki zostanie zastąpiony automatycznym.} few {Ręczne tytuły sortowania # zaznaczonych książek zostaną zastąpione automatycznymi.} many {Ręczne tytuły sortowania # zaznaczonych książek zostaną zastąpione automatycznymi.} other {Ręczne tytuły sortowania # zaznaczonych książek zostaną zastąpione automatycznymi.}}",
+      "confirmMatching": "{count, plural, one {Ręczny tytuł sortowania pasującej książki zostanie zastąpiony automatycznym.} few {Ręczne tytuły sortowania wszystkich # książek pasujących do tego wyboru zostaną zastąpione automatycznymi.} many {Ręczne tytuły sortowania wszystkich # książek pasujących do tego wyboru zostaną zastąpione automatycznymi.} other {Ręczne tytuły sortowania wszystkich # książek pasujących do tego wyboru zostaną zastąpione automatycznymi.}}",
+      "completed": "Przywrócono: {reset}, bez zmian: {unchanged}, błędy: {failed}",
+      "failed": "Nie udało się przywrócić automatycznych tytułów sortowania"
+    }
+  },
   "common": {
     "resetSortAria": "Zresetuj sortowanie do ustawień domyślnych",
     "save": "Zapisz",
@@ -512,6 +533,22 @@
       },
       "behavior": {
         "title": "Zachowanie biblioteki",
+        "titleOrder": {
+          "title": "Kolejność tytułów",
+          "hint": "Wybierz sposób porządkowania książek i serii. W obu wariantach liczby są sortowane naturalnie.",
+          "library": {
+            "label": "Porządek biblioteczny",
+            "hint": "Używa tytułu sortowania i nazwy sortowania, np. „Hobbit, The”."
+          },
+          "original": {
+            "label": "Porządek oryginalnych tytułów",
+            "hint": "Używa wyświetlanych tytułów i nazw serii, np. „The Hobbit”."
+          },
+          "saved": "Zapisano kolejność tytułów",
+          "saveFailed": "Nie udało się zapisać kolejności tytułów",
+          "loadFailed": "Nie udało się wczytać kolejności tytułów",
+          "retry": "Spróbuj ponownie"
+        },
         "highlightPeek": {
           "label": "Otwieraj wyróżnione fragmenty w trybie podglądu",
           "hint": "Przejście do wyróżnionego fragmentu nie zmienia postępu czytania ani statusu lektury"
@@ -6366,6 +6403,7 @@
       "BookBulkSetMetadataLock": "Ustaw blokady metadanych",
       "BookBulkEditMetadata": "Edytuj metadane książki",
       "BookBulkMoveLibrary": "Zbiorcze przeniesienie książek do biblioteki",
+      "BookBulkResetSortTitle": "Przywróć automatyczne tytuły sortowania książek",
       "BookMerge": "Scalenie książek",
       "BookLink": "Powiązanie książki",
       "BookUnlink": "Usunięcie powiązania książki",
@@ -15501,6 +15539,12 @@
       "chartHint": "Wybierz miesiąc, aby zobaczyć lektury w Historii"
     }
   },
+  "readingSession": {
+    "form": {
+      "page": "Strona",
+      "of": "z"
+    }
+  },
   "scanner": {
     "filesProgress": "{processed}/{total} plików",
     "booksFound": "{count, plural, =0 {nie znaleziono żadnych książek} one {# znaleziona książka} other {# znalezione książki} few {Znaleziono # książki} many {Znaleziono # książek}}",
@@ -17197,7 +17241,8 @@
       "labels": {
         "book-refresh-metadata": "Odświeżanie metadanych",
         "author-refresh-metadata": "Odświeżanie metadanych autora",
-        "book-move": "Przenoszenie książek"
+        "book-move": "Przenoszenie książek",
+        "book-reset-sort-title": "Przywracanie automatycznych tytułów sortowania"
       },
       "count": "{processed}/{total}",
       "waiting": "Oczekuje na rozpoczęcie",
